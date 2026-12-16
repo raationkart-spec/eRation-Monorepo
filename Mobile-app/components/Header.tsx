@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ChevronDown, Search, User, Mic } from "lucide-react-native";
+import { ChevronDown, Search, User, Mic, MapPin, Zap } from "lucide-react-native";
 import { useLocationStore } from "../store/useLocationStore";
 import { SEMART_COLORS } from "../lib/theme";
 
@@ -45,28 +45,33 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.locationBtn}
-          onPress={onOpenLocationModal}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.deliveryTag}>⚡ 10 min delivery</Text>
-          <View style={styles.pincodeRow}>
-            <Text style={styles.pincodeText} numberOfLines={1}>
-              {pincode} · {city}
-            </Text>
-            <ChevronDown size={13} color={SEMART_COLORS.muted} />
+        <View style={styles.topRight}>
+          <View style={styles.deliveryBadge}>
+            <Zap size={11} color={SEMART_COLORS.orange} fill={SEMART_COLORS.orange} />
+            <Text style={styles.deliveryTag}>10 min</Text>
           </View>
-        </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.avatarBtn}
-          onPress={() => router.push("/(tabs)/profile")}
-          activeOpacity={0.8}
-        >
-          <User size={18} color={SEMART_COLORS.navy} />
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.avatarBtn}
+            onPress={() => router.push("/(tabs)/profile")}
+            activeOpacity={0.8}
+          >
+            <User size={18} color={SEMART_COLORS.navy} />
+          </TouchableOpacity>
+        </View>
       </View>
+
+      <TouchableOpacity
+        style={styles.locationBtn}
+        onPress={onOpenLocationModal}
+        activeOpacity={0.8}
+      >
+        <MapPin size={14} color={SEMART_COLORS.orange} />
+        <Text style={styles.pincodeText} numberOfLines={1}>
+          {pincode} · {city}
+        </Text>
+        <ChevronDown size={14} color={SEMART_COLORS.muted} />
+      </TouchableOpacity>
 
       {showSearch ? (
         <View style={styles.searchBar}>
@@ -125,27 +130,39 @@ const styles = StyleSheet.create({
   brandDot: {
     color: SEMART_COLORS.orange,
   },
-  locationBtn: {
-    flex: 1,
-    alignItems: "flex-start",
-    paddingLeft: 4,
-  },
-  deliveryTag: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: SEMART_COLORS.navy,
-  },
-  pincodeRow: {
+  topRight: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
-    marginTop: 1,
+    gap: 8,
+  },
+  deliveryBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.orangeSoftBorder,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  deliveryTag: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: SEMART_COLORS.orange,
+  },
+  locationBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 8,
+    paddingVertical: 2,
   },
   pincodeText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: SEMART_COLORS.muted,
-    maxWidth: 130,
+    flexShrink: 1,
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: SEMART_COLORS.navy,
   },
   avatarBtn: {
     width: 38,
