@@ -24,6 +24,7 @@ import {
 } from "@/lib/pos/payload";
 
 const ALLOWED_PAYMENT_METHODS: PaymentMethod[] = ["CASH", "UPI", "CARD", "OTHER"];
+export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
   try {

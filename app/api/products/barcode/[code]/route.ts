@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { rateLimit } from "@/lib/rateLimit";
+import { verifyMobileToken } from "@/lib/auth/mobileToken";
 
 export async function GET(
   request: NextRequest,
@@ -9,9 +10,18 @@ export async function GET(
 ) {
   try {
     const session = await auth();
-    const userId = (session?.user as any)?.id || request.headers.get("x-user-id");
-    const role = (session?.user as any)?.role || request.headers.get("x-user-role");
-    const isAuth = Boolean(session?.user || userId || role);
+    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
+    const allowTestHeaders = process.env.NODE_ENV === "test";
+
+    const userId =
+      (session?.user as any)?.id ||
+      mobileAuth?.sub ||
+      (allowTestHeaders ? request.headers.get("x-user-id") : null);
+    const role =
+      (session?.user as any)?.role ||
+      mobileAuth?.role ||
+      (allowTestHeaders ? request.headers.get("x-user-role") : null);
+    const isAuth = Boolean(session?.user || mobileAuth || userId || role);
 
     if (!isAuth) {
       return NextResponse.json({ error: "Unauthorized: Authentication required" }, { status: 401 });

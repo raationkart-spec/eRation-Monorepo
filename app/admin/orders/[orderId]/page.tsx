@@ -12,6 +12,7 @@ import {
 } from "@/lib/format";
 import { AdminTableSkeleton } from "@/components/skeletons";
 import { useHydrated } from "@/lib/useHydrated";
+import { generateOnlineOrderSlipHtml } from "@/lib/pos/receiptFormatter";
 import type { Order, OrderStatus } from "@/lib/types";
 
 const NEXT: Record<OrderStatus, OrderStatus | null> = {
@@ -112,59 +113,69 @@ export default function AdminOrderDetail({
     }
   };
 
-  const handlePrintPickingSlip = () => {
-    const printWindow = window.open("", "_blank", "width=600,height=800");
-    if (!printWindow) return;
-    const itemsHtml = order.items
-      .map(
-        (it) => `
-      <tr>
-        <td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>${it.name}</strong><br/><small style="color: #666;">${it.unit}</small></td>
-        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; font-size: 14px;"><strong>× ${it.quantity}</strong></td>
-        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">₹${(it.price / 100).toFixed(2)}</td>
-        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">[ &nbsp; ]</td>
-      </tr>`
-      )
-      .join("");
+  const handlePrintPickingSlip = async () => {
+    const slipData = {
+      orderNumber: order.orderNumber,
+      channel: (order as any).channel || "ONLINE_MOBILE",
+      customerName: order.customerName,
+      customerPhone: order.customerPhone,
+      addressLine: order.address
+        ? `${order.address.line1}, ${order.address.city} - ${order.address.pincode}`
+        : (order as any).addressLine || "N/A",
+      paymentMethod: order.paymentMethod,
+      subtotal: order.subtotal,
+      deliveryFee: order.deliveryFee,
+      platformFee: (order as any).platformFee || 0,
+      discount: order.discount || 0,
+      tokenDiscount: (order as any).tokenDiscount || 0,
+      total: order.total,
+      notes: order.notes || null,
+      createdAt: order.createdAt,
+      items: order.items.map((it) => ({
+        name: it.name,
+        unit: it.unit,
+        quantity: it.quantity,
+        price: it.price,
+        subtotal: it.subtotal ?? it.price * it.quantity,
+        itemCode: (it as any).itemCode || null,
+      })),
+    };
 
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Warehouse Picking Slip - ${order.orderNumber}</title>
-          <style>
-            body { font-family: sans-serif; padding: 20px; font-size: 12px; }
-            h1 { font-size: 18px; margin-bottom: 4px; }
-            .meta { color: #555; margin-bottom: 16px; font-size: 11px; line-height: 1.5; }
-            table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-            th { background: #f4f4f4; text-align: left; padding: 8px; font-size: 11px; border-bottom: 2px solid #ddd; }
-          </style>
-        </head>
-        <body>
-          <h1>QuickCart — Order Picking Slip</h1>
-          <div class="meta">
-            Order: <strong>#${order.orderNumber}</strong> | Customer: <strong>${order.customerName}</strong> (${order.customerPhone})<br/>
-            Destination: ${order.address ? `${order.address.line1}, ${order.address.city} - ${order.address.pincode}` : ((order as any).addressLine || "N/A")}<br/>
-            Payment: ${order.paymentMethod} (${order.paymentStatus})
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Item Details</th>
-                <th style="text-align: center;">Qty</th>
-                <th style="text-align: right;">Rate</th>
-                <th style="text-align: center;">Picked</th>
-              </tr>
-            </thead>
-            <tbody>${itemsHtml}</tbody>
-          </table>
-          <script>
-            window.onload = function() { window.print(); setTimeout(() => window.close(), 500); };
-          </script>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
+    if (
+      typeof window !== "undefined" &&
+      (window as any).quickcartDesktop?.isElectron &&
+      (window as any).quickcartDesktop?.printOrderSlip
+    ) {
+      await (window as any).quickcartDesktop.printOrderSlip(slipData);
+      return;
+    }
+
+    const html = generateOnlineOrderSlipHtml(slipData, "80mm");
+    const iframe = document.createElement("iframe");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      setTimeout(() => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+        } finally {
+          setTimeout(() => {
+            if (iframe.parentNode) document.body.removeChild(iframe);
+          }, 1200);
+        }
+      }, 200);
+    }
   };
 
   return (

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 
+export const maxDuration = 30;
+
 async function requireAdmin() {
   const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
   return authCheck.authorized;

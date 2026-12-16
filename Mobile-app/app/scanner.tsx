@@ -22,6 +22,7 @@ import type { Product } from "../lib/types";
 export default function BarcodeScannerScreen() {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
+  const authToken = useAuthStore((s) => s.authToken);
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
   const [scanned, setScanned] = useState(false);
@@ -95,7 +96,7 @@ export default function BarcodeScannerScreen() {
     Vibration.vibrate(100);
 
     try {
-      const product = await api.getProductByBarcode(data, user.role, user.id);
+      const product = await api.getProductByBarcode(data, authToken);
       if (product) {
         setResolvedProduct(product);
         setIsOffline(false);

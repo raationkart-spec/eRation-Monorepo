@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
+import { verifyMobileToken } from "@/lib/auth/mobileToken";
+
+export const maxDuration = 30;
 
 export async function POST(
   request: NextRequest,
@@ -25,10 +28,14 @@ export async function POST(
     const emailParam = (body?.email || searchParams.get("email"))?.toLowerCase()?.trim();
     const phoneParam = (body?.phone || searchParams.get("phone"))?.trim();
 
+    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
+    const sessionRole = (session?.user as any)?.role || mobileAuth?.role;
+    const authenticatedUserId = session?.user?.id || mobileAuth?.sub || null;
+
     let isOwner = false;
-    if ((session?.user as any)?.role === "ADMIN") {
+    if (sessionRole === "ADMIN" || sessionRole === "MANAGER") {
       isOwner = true;
-    } else if (session?.user?.id && order.userId && order.userId === session.user.id) {
+    } else if (authenticatedUserId && order.userId && order.userId === authenticatedUserId) {
       isOwner = true;
     } else {
       // Guest or tokenless verification: strictly require matching phone or user email

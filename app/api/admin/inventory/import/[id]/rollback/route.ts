@@ -3,14 +3,22 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { ProductSnapshot } from "@/lib/inventory/types";
 
+export const maxDuration = 30;
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await auth();
-    const role = (session?.user as any)?.role || request.headers.get("x-user-role");
-    const isAuth = Boolean(session?.user || request.headers.get("x-user-id") || request.headers.get("x-user-role"));
+    const allowTestHeaders = process.env.NODE_ENV === "test";
+    const role =
+      (session?.user as any)?.role ||
+      (allowTestHeaders ? request.headers.get("x-user-role") : null);
+    const isAuth = Boolean(
+      session?.user ||
+        (allowTestHeaders && (request.headers.get("x-user-id") || request.headers.get("x-user-role")))
+    );
 
     if (!isAuth) {
       return NextResponse.json({ error: "Unauthorized: Authentication required" }, { status: 401 });

@@ -32,7 +32,7 @@ export default function CheckoutPage() {
   const { lines, subtotal, deliveryFee, platformFee, total } = useCartComputed();
 
   const [selectedId, setSelectedId] = useState<string>("");
-  const [paymentMethod, setPaymentMethod] = useState<"COD" | "GPAY">("COD");
+  const [paymentMethod, setPaymentMethod] = useState<"COD">("COD");
   const [placing, setPlacing] = useState(false);
   const [checkoutIdempotencyKey, setCheckoutIdempotencyKey] = useState<string>(
     () => `web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
@@ -190,7 +190,7 @@ export default function CheckoutPage() {
         pincode: targetAddress.pincode,
       },
       status: "PLACED",
-      paymentMethod: paymentMethod === "GPAY" ? "UPI" : "COD",
+      paymentMethod: "COD",
       paymentStatus: "PENDING",
       subtotal,
       deliveryFee,
@@ -237,7 +237,7 @@ export default function CheckoutPage() {
           state: targetAddress.state,
           pincode: targetAddress.pincode,
         },
-        paymentMethod: paymentMethod === "GPAY" ? "UPI" : "COD",
+        paymentMethod: "COD",
         customerName: user.name,
         customerPhone: user.phone ?? targetAddress.phone,
         couponCode: appliedCoupon?.code,
@@ -394,25 +394,6 @@ export default function CheckoutPage() {
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Wallet size={18} className="text-slate-500" /> Pay Using
           </h2>
-
-          <div
-            onClick={() => setPaymentMethod("GPAY")}
-            className={`flex cursor-pointer items-center justify-between rounded-xl border p-3.5 transition-all ${
-              paymentMethod === "GPAY"
-                ? "border-orange-500 bg-orange-50/40"
-                : "border-slate-200 bg-white hover:bg-slate-50"
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-8 w-10 items-center justify-center rounded border border-slate-200 bg-white font-extrabold text-blue-600 text-2xs">
-                GPay
-              </div>
-              <span className="text-xs font-bold text-slate-900">Google Pay / UPI</span>
-            </div>
-            <div className={`h-5 w-5 rounded-full border-2 flex items-center justify-center ${paymentMethod === "GPAY" ? "border-orange-600 bg-orange-600 text-white" : "border-slate-300"}`}>
-              {paymentMethod === "GPAY" && <Check size={12} />}
-            </div>
-          </div>
 
           <div
             onClick={() => setPaymentMethod("COD")}

@@ -4,6 +4,8 @@ import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { runWithTransactionRetry } from "@/lib/inventory/concurrency";
 import { adjustProductStockAtomic } from "@/lib/inventory/ledger";
 
+export const maxDuration = 30;
+
 const ALLOWED_TYPES = new Set([
   "RESTOCK_PURCHASE",
   "MANUAL_ADJUSTMENT",

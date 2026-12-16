@@ -225,7 +225,7 @@ export const api = {
   /**
    * Native Google Sign-In verification with Next.js backend
    */
-  async googleNativeLogin(idToken: string): Promise<{ success: boolean; user?: any; error?: string }> {
+  async googleNativeLogin(idToken: string): Promise<{ success: boolean; token?: string; user?: any; error?: string }> {
     try {
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/auth/google-native`, {
         method: "POST",
@@ -233,7 +233,7 @@ export const api = {
       });
       if (res.ok) {
         const data = await res.json();
-        return { success: true, user: data.user };
+        return { success: true, token: data.token, user: data.user };
       }
       const errData = await res.json().catch(() => ({}));
       return { success: false, error: errData.error || "Failed to authenticate with Google" };
@@ -248,7 +248,7 @@ export const api = {
   async truecallerLogin(
     authorizationCode: string,
     codeVerifier: string
-  ): Promise<{ success: boolean; user?: any; error?: string }> {
+  ): Promise<{ success: boolean; token?: string; user?: any; error?: string }> {
     try {
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/auth/truecaller`, {
         method: "POST",
@@ -260,7 +260,7 @@ export const api = {
       });
       if (res.ok) {
         const data = await res.json();
-        return { success: true, user: data.user };
+        return { success: true, token: data.token, user: data.user };
       }
       const errData = await res.json().catch(() => ({}));
       return { success: false, error: errData.error || "Failed to authenticate with Truecaller" };
@@ -430,16 +430,13 @@ export const api = {
   },
 
   /**
-   * Lookup product by barcode or itemCode
+   * Lookup product by barcode or itemCode using signed mobile Bearer JWT
    */
-  async getProductByBarcode(code: string, userRole?: string, userId?: string): Promise<Product | null> {
+  async getProductByBarcode(code: string, authToken?: string | null): Promise<Product | null> {
     try {
       const headers: Record<string, string> = {};
-      if (userRole) {
-        headers["x-user-role"] = userRole;
-      }
-      if (userId) {
-        headers["x-user-id"] = userId;
+      if (authToken) {
+        headers["Authorization"] = `Bearer ${authToken}`;
       }
       const res = await fetchWithTimeout(
         `${API_BASE_URL}/api/products/barcode/${encodeURIComponent(code)}`,
