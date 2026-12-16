@@ -2,8 +2,8 @@ import Link from "next/link";
 import { ShieldCheck, ArrowLeft, Lock, FileText, Mail } from "lucide-react";
 
 export const metadata = {
-  title: "Privacy Policy | QuickCart",
-  description: "QuickCart Privacy Policy and Google User Data usage guidelines.",
+  title: "Privacy Policy | Semart",
+  description: "Semart Privacy Policy and Google User Data usage guidelines.",
 };
 
 export default function PrivacyPage() {
@@ -30,7 +30,7 @@ export default function PrivacyPage() {
             Privacy Policy
           </h1>
           <p className="text-xs text-slate-500">
-            QuickCart Grocery Delivery • Siliguri, West Bengal
+            Semart Grocery Delivery • Siliguri, West Bengal
           </p>
         </div>
       </div>
@@ -39,7 +39,7 @@ export default function PrivacyPage() {
         <section className="space-y-2">
           <h2 className="text-base font-bold text-slate-900">1. Overview</h2>
           <p>
-            QuickCart (&quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you visit our website (<strong>https://quickcart-nu-nine.vercel.app</strong>) or use our mobile application.
+            Semart (&quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you visit our website (<strong>https://quickcart-nu-nine.vercel.app</strong>) or use our mobile application.
           </p>
         </section>
 
@@ -67,7 +67,7 @@ export default function PrivacyPage() {
         <section className="space-y-2">
           <h2 className="text-base font-bold text-slate-900">4. Google User Data & Security</h2>
           <p>
-            QuickCart adheres strictly to the Google API Services User Data Policy. We never sell, rent, or trade your Google user data to third parties or advertising networks. All sensitive credentials and tokens are securely transmitted using HTTPS encryption and stored using industry-standard protocols.
+            Semart adheres strictly to the Google API Services User Data Policy. We never sell, rent, or trade your Google user data to third parties or advertising networks. All sensitive credentials and tokens are securely transmitted using HTTPS encryption and stored using industry-standard protocols.
           </p>
         </section>
 

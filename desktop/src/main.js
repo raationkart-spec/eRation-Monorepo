@@ -135,7 +135,7 @@ function createMainWindow() {
     height: 800,
     minWidth: 1024,
     minHeight: 700,
-    title: "QuickCart Cashier POS",
+    title: "Semart Cashier POS",
     backgroundColor: "#0f172a",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -163,7 +163,7 @@ function createMainWindow() {
       <body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;text-align:center;padding:24px;">
         <div style="font-size:40px;margin-bottom:12px;">⚡</div>
         <h1 style="margin:0 0 8px;font-size:20px;">Store Network Temporarily Unavailable</h1>
-        <p style="margin:0 0 20px;color:#94a3b8;font-size:14px;">QuickCart POS is automatically reconnecting every 3 seconds...</p>
+        <p style="margin:0 0 20px;color:#94a3b8;font-size:14px;">Semart POS is automatically reconnecting every 3 seconds...</p>
         <p style="margin:0;color:#64748b;font-size:12px;">${escapeHtml(errorDescription || "Connection interrupted")}</p>
       </body></html>`;
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -387,7 +387,7 @@ function buildOnlineOrderSlipHtml(order, rawPaperWidth = "80mm") {
 </head>
 <body>
   <div style="text-align:center;">
-    <div style="font-size:15px; font-weight:bold;">QUICKCART SUPERMARKET</div>
+    <div style="font-size:15px; font-weight:bold;">SEMART SUPERMARKET</div>
     <div style="font-size:12px; font-weight:bold;">ONLINE ORDER PACKING SLIP</div>
     <div style="font-size:11px;">Order: <strong>${escapeHtml(order?.orderNumber)}</strong></div>
     <div style="font-size:10px;">${escapeHtml(dateStr)} IST</div>

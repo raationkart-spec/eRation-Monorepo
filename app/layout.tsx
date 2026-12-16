@@ -5,7 +5,7 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], display: "swap" });
 
 export const metadata: Metadata = {
-  title: "QuickCart — Groceries in minutes",
+  title: "Semart — Groceries in minutes",
   description: "Zepto-style grocery delivery. Fresh groceries delivered to your door.",
 };
 

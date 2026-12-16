@@ -97,7 +97,7 @@ function VerifyInner() {
           >
             <ChevronLeft size={22} />
           </button>
-          <span className="text-xl font-black text-white">QuickCart</span>
+          <span className="text-xl font-black text-white">Semart</span>
           <div className="w-10" />
         </div>
       </div>

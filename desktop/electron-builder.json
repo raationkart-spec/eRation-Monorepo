@@ -1,6 +1,6 @@
 {
-  "appId": "com.quickcart.pos",
-  "productName": "QuickCart POS",
+  "appId": "com.semart.pos",
+  "productName": "Semart POS",
   "directories": {
     "output": "dist"
   },
@@ -34,6 +34,6 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "QuickCart POS"
+    "shortcutName": "Semart POS"
   }
 }

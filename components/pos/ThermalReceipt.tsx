@@ -19,6 +19,11 @@ export function ThermalReceipt({ receipt, paperWidth = "80mm" }: ThermalReceiptP
     >
       {/* Header */}
       <div className="text-center pb-2">
+        <img
+          src="/semart-logo.png"
+          alt="Semart"
+          className="h-10 w-10 mx-auto mb-1 object-contain grayscale contrast-200"
+        />
         <h1 className="text-base font-extrabold uppercase tracking-tight">
           {receipt.storeName}
         </h1>
@@ -135,7 +140,7 @@ export function ThermalReceipt({ receipt, paperWidth = "80mm" }: ThermalReceiptP
         <p className="font-bold">*** THANK YOU FOR SHOPPING ***</p>
         <p>Please visit again!</p>
         <p className="text-3xs text-gray-500 pt-1">
-          POS Powered by QuickCart
+          POS Powered by Semart
         </p>
       </div>
 

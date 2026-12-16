@@ -56,7 +56,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow QuickCart to access camera to scan product barcodes."
+          "cameraPermission": "Allow Semart to access camera to scan product barcodes."
         }
       ],
       [

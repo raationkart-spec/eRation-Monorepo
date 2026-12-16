@@ -153,7 +153,7 @@ export default function AccountPage() {
       </div>
 
       <p className="text-center text-2xs font-semibold text-slate-400">
-        QuickCart Instant Grocery Platform · v1.0
+        Semart Instant Grocery Platform · v1.0
       </p>
     </div>
   );

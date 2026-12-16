@@ -2,8 +2,8 @@ import Link from "next/link";
 import { FileText, ArrowLeft, CheckCircle2, AlertCircle, ShoppingBag, Shield } from "lucide-react";
 
 export const metadata = {
-  title: "Terms of Service | QuickCart",
-  description: "QuickCart grocery delivery terms of service and user agreements.",
+  title: "Terms of Service | Semart",
+  description: "Semart grocery delivery terms of service and user agreements.",
 };
 
 export default function TermsPage() {
@@ -30,7 +30,7 @@ export default function TermsPage() {
             Terms of Service
           </h1>
           <p className="text-xs text-slate-500">
-            QuickCart Grocery Delivery • Siliguri, West Bengal
+            Semart Grocery Delivery • Siliguri, West Bengal
           </p>
         </div>
       </div>
@@ -39,14 +39,14 @@ export default function TermsPage() {
         <section className="space-y-2">
           <h2 className="text-base font-bold text-slate-900">1. Acceptance of Terms</h2>
           <p>
-            By accessing or using the QuickCart website, mobile application, or ordering services, you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use our services.
+            By accessing or using the Semart website, mobile application, or ordering services, you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use our services.
           </p>
         </section>
 
         <section className="space-y-2">
           <h2 className="text-base font-bold text-slate-900">2. Service Eligibility & Delivery Area</h2>
           <p>
-            QuickCart provides grocery and daily essentials delivery exclusively within designated serviceable pincodes in <strong>Siliguri, West Bengal</strong>. We reserve the right to verify delivery addresses before accepting and dispatching orders.
+            Semart provides grocery and daily essentials delivery exclusively within designated serviceable pincodes in <strong>Siliguri, West Bengal</strong>. We reserve the right to verify delivery addresses before accepting and dispatching orders.
           </p>
         </section>
 
@@ -76,7 +76,7 @@ export default function TermsPage() {
         <section className="space-y-2">
           <h2 className="text-base font-bold text-slate-900">6. Modifications to the Service</h2>
           <p>
-            QuickCart reserves the right to modify or discontinue any feature, delivery slot, or promotion at any time without prior notice.
+            Semart reserves the right to modify or discontinue any feature, delivery slot, or promotion at any time without prior notice.
           </p>
         </section>
 

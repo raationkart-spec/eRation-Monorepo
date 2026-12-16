@@ -511,12 +511,14 @@ export default function POSPage() {
       {/* POS Top Bar */}
       <header className="bg-slate-900 text-white px-5 py-3 border-b border-slate-800 flex items-center justify-between shrink-0 shadow-md">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-500 text-white font-black text-lg shadow-sm">
-            ⚡
-          </div>
+          <img
+            src="/semart-logo.png"
+            alt="Semart"
+            className="h-9 w-9 rounded-xl bg-white p-1 object-contain shadow-sm"
+          />
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-sm font-extrabold tracking-tight">QuickCart POS</span>
+              <span className="text-sm font-extrabold tracking-tight">Semart POS</span>
               <span className="text-3xs font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30 px-1.5 py-0.5 rounded">
                 COUNTER 1
               </span>

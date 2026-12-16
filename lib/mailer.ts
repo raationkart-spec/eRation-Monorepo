@@ -5,7 +5,7 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
   const pass = process.env.APP_PASSWORD || process.env.SMTP_PASS || "tznowozavibfpglo";
   const host = process.env.SMTP_HOST || "smtp.gmail.com";
   const port = Number(process.env.SMTP_PORT || 465);
-  const fromName = process.env.SMTP_FROM_NAME || "QuickCart Verification";
+  const fromName = process.env.SMTP_FROM_NAME || "Semart Verification";
   const fromEmail = user;
   const from = `"${fromName}" <${fromEmail}>`;
 
@@ -22,7 +22,7 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
       },
     });
 
-    const textContent = `Your QuickCart verification code is: ${otp}\n\nThis code will expire in 10 minutes. If you did not request this code, please ignore this email.`;
+    const textContent = `Your Semart verification code is: ${otp}\n\nThis code will expire in 10 minutes. If you did not request this code, please ignore this email.`;
 
     const htmlContent = `
     <!DOCTYPE html>
@@ -30,7 +30,7 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
       <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Your QuickCart Verification Code</title>
+        <title>Your Semart Verification Code</title>
       </head>
       <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
         <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="min-width: 100%; background-color: #f8fafc; padding: 40px 16px;">
@@ -43,7 +43,7 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
                     <div style="display: inline-block; background-color: #ffffff; padding: 12px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-bottom: 12px;">
                       <span style="font-size: 36px; line-height: 1;">🛒</span>
                     </div>
-                    <h1 style="color: #ffffff; font-size: 26px; font-weight: 800; margin: 0; letter-spacing: -0.5px;">QuickCart</h1>
+                    <h1 style="color: #ffffff; font-size: 26px; font-weight: 800; margin: 0; letter-spacing: -0.5px;">Semart</h1>
                     <p style="color: #ffedd5; font-size: 14px; margin: 6px 0 0 0; font-weight: 500;">Fresh groceries delivered to your door</p>
                   </td>
                 </tr>
@@ -53,7 +53,7 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
                   <td style="padding: 36px 32px; text-align: center;">
                     <h2 style="color: #0f172a; font-size: 20px; font-weight: 700; margin: 0 0 8px 0;">Verify Your Account</h2>
                     <p style="color: #64748b; font-size: 15px; line-height: 1.5; margin: 0 0 28px 0;">
-                      Use the 6-digit verification code below to complete your sign in on QuickCart.
+                      Use the 6-digit verification code below to complete your sign in on Semart.
                     </p>
 
                     <!-- OTP Code Card -->
@@ -75,8 +75,8 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
                 <!-- Footer -->
                 <tr>
                   <td style="background-color: #f1f5f9; padding: 20px 32px; text-align: center; border-top: 1px solid #e2e8f0;">
-                    <p style="color: #64748b; font-size: 12px; margin: 0 0 4px 0;">© ${new Date().getFullYear()} QuickCart Commerce Inc. All rights reserved.</p>
-                    <p style="color: #94a3b8; font-size: 11px; margin: 0;">QuickCart Instant Grocery Delivery</p>
+                    <p style="color: #64748b; font-size: 12px; margin: 0 0 4px 0;">© ${new Date().getFullYear()} Semart Commerce Inc. All rights reserved.</p>
+                    <p style="color: #94a3b8; font-size: 11px; margin: 0;">Semart Instant Grocery Delivery</p>
                   </td>
                 </tr>
               </table>
@@ -91,7 +91,7 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
       from,
       replyTo: user,
       to: email,
-      subject: `${otp} is your QuickCart verification code`,
+      subject: `${otp} is your Semart verification code`,
       text: textContent,
       html: htmlContent,
     });

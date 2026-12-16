@@ -111,12 +111,14 @@ export default function AdminLayout({
   const Sidebar = (
     <nav className="flex h-full w-64 flex-col bg-slate-900 text-slate-200">
       <div className="flex items-center gap-2.5 px-5 py-5 text-white border-b border-slate-800">
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-500 text-xl font-black shadow-md">
-          ⚡
-        </span>
+        <img
+          src="/semart-logo.png"
+          alt="Semart"
+          className="h-9 w-9 rounded-xl bg-white p-1 object-contain shadow-md"
+        />
         <div>
           <span className="text-base font-extrabold tracking-tight block leading-none">
-            QuickCart
+            Semart
           </span>
           <span className="text-2xs font-bold text-orange-400 tracking-wider">
             ADMIN PORTAL

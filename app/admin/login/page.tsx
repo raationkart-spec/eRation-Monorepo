@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, ShieldCheck } from "lucide-react";
+import { Lock } from "lucide-react";
 import { signIn } from "next-auth/react";
 import { useAuth } from "@/lib/store";
 
@@ -54,11 +54,11 @@ export default function AdminLoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-slate-900 px-6">
       <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-float">
         <div className="mb-5 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-50 text-brand-dark">
-            <ShieldCheck size={26} />
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFF7EE] p-2 border border-orange-100">
+            <img src="/semart-logo.png" alt="Semart" className="h-10 w-10 object-contain" />
           </div>
           <h1 className="text-xl font-bold text-slate-900">
-            QuickCart Staff Portal
+            Semart Staff Portal
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             Staff sign-in — authorized personnel only

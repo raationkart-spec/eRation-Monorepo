@@ -31,7 +31,7 @@ export function formatReceipt(options: FormatReceiptOptions): ReceiptData {
     cashierName,
     tendered,
     changeDue,
-    storeName = "QuickCart Supermarket",
+    storeName = "Semart Supermarket",
     storeAddress = "Station Feeder Road, Siliguri, West Bengal - 734001",
     storePhone = "+91 98765 43210",
   } = options;
@@ -257,7 +257,7 @@ export interface OnlineOrderSlipData {
 export function generateOnlineOrderSlipHtml(
   order: OnlineOrderSlipData,
   paperWidth: "58mm" | "80mm" = "80mm",
-  storeName = "QuickCart Supermarket"
+  storeName = "Semart Supermarket"
 ): string {
   const safePaperWidth = paperWidth === "58mm" ? "58mm" : "80mm";
   const bodyWidth = safePaperWidth === "58mm" ? "52mm" : "72mm";

@@ -40,7 +40,7 @@ export default function BarcodeScannerScreen() {
         <AlertTriangle size={48} color="#ea580c" />
         <Text style={styles.titleText}>Sign In Required</Text>
         <Text style={styles.subtitleText}>
-          QuickCart barcode scanner requires an active customer account. Please sign in to scan products and view live pricing.
+          Semart barcode scanner requires an active customer account. Please sign in to scan products and view live pricing.
         </Text>
         <TouchableOpacity
           style={styles.primaryBtn}
@@ -71,7 +71,7 @@ export default function BarcodeScannerScreen() {
         <AlertTriangle size={48} color="#ea580c" />
         <Text style={styles.titleText}>Camera Access Required</Text>
         <Text style={styles.subtitleText}>
-          QuickCart needs camera access to scan physical product barcodes.
+          Semart needs camera access to scan physical product barcodes.
         </Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={requestPermission}>
           <Text style={styles.primaryBtnText}>Grant Permission</Text>
@@ -293,7 +293,7 @@ export default function BarcodeScannerScreen() {
                   <Text style={styles.notFoundTitle}>Network Connection Error</Text>
                   <Text style={styles.notFoundCode}>Scanned Code: {notFoundCode}</Text>
                   <Text style={styles.notFoundHelp}>
-                    Could not reach QuickCart servers. Please verify your Wi-Fi or mobile data connection and try again.
+                    Could not reach Semart servers. Please verify your Wi-Fi or mobile data connection and try again.
                   </Text>
                   <TouchableOpacity
                     style={styles.primaryBtn}
@@ -310,7 +310,7 @@ export default function BarcodeScannerScreen() {
                   <Text style={styles.notFoundTitle}>Product Not Found</Text>
                   <Text style={styles.notFoundCode}>Code: {notFoundCode}</Text>
                   <Text style={styles.notFoundHelp}>
-                    This item code is not currently registered in QuickCart catalog.
+                    This item code is not currently registered in Semart catalog.
                   </Text>
                   <TouchableOpacity
                     style={styles.primaryBtn}

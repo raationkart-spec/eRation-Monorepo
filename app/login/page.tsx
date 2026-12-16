@@ -97,7 +97,7 @@ function LoginInner() {
             ⚡ DELIVERED ALL ACROSS SILIGURI
           </span>
           <h1 className="mt-2 text-4xl font-black tracking-tight text-white drop-shadow-md">
-            QuickCart
+            Semart
           </h1>
         </div>
       </div>

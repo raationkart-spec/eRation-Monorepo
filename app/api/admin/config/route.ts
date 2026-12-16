@@ -32,7 +32,7 @@ export async function PUT(request: NextRequest) {
         deliveryFee: Number(deliveryFee || 3900),
         freeDeliveryThreshold: Number(freeDeliveryThreshold || 39900),
         minOrderValue: Number(minOrderValue || 9900),
-        storeName: storeName || "QuickCart",
+        storeName: storeName || "Semart",
         isStoreOpen: isStoreOpen !== undefined ? Boolean(isStoreOpen) : true,
       },
     });

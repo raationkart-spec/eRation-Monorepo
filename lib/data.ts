@@ -54,7 +54,7 @@ export const PRODUCTS: Product[] = [];
 export const BANNERS: Banner[] = [];
 
 export const DEFAULT_CONFIG = {
-  store_name: "QuickCart Siliguri",
+  store_name: "Semart Siliguri",
   store_phone: "+91 98000 12345",
   store_email: "support@quickcart.in",
   store_address: "Hill Cart Road, Siliguri, West Bengal 734001",
