@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Semart",
-    "slug": "semart-mobile",
+    "slug": "semart",
     "version": "1.0.0",
     "runtimeVersion": {
       "policy": "appVersion"
@@ -34,7 +34,8 @@
         "backgroundColor": "#ffffff"
       },
       "package": "com.semart.app",
-      "versionCode": 6,
+      "versionCode": 7,
+      "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json"
     },
     "web": {
@@ -56,6 +57,18 @@
         "expo-camera",
         {
           "cameraPermission": "Allow QuickCart to access camera to scan product barcodes."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "buildArchs": ["arm64-v8a", "armeabi-v7a"],
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "useLegacyPackaging": true,
+            "extraProguardRules": "-keep class com.truecaller.** { *; }\n-keep class expo.modules.truecaller.** { *; }\n-keep class com.google.android.gms.** { *; }\n-keep class expo.modules.updates.** { *; }\n-dontwarn com.truecaller.**"
+          }
         }
       ]
     ],
