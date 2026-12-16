@@ -29,6 +29,7 @@ export default function CheckoutScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
+  const authToken = useAuthStore((s) => s.authToken);
   const tokenBalance = useAuthStore((s) => s.tokenBalance);
   const setTokenBalance = useAuthStore((s) => s.setTokenBalance);
 
@@ -278,11 +279,14 @@ export default function CheckoutScreen() {
     let earnedCoins = Math.floor(itemTotal / 1000);
 
     try {
-      const res = await api.createOrder({
-        ...orderPayload,
-        tokensToRedeem: tokensApplied,
-        idempotencyKey: checkoutIdempotencyKey,
-      });
+      const res = await api.createOrder(
+        {
+          ...orderPayload,
+          tokensToRedeem: tokensApplied,
+          idempotencyKey: checkoutIdempotencyKey,
+        },
+        authToken
+      );
 
       if (!res.success) {
         setPlacing(false);
@@ -450,30 +454,16 @@ export default function CheckoutScreen() {
           </View>
 
           <TouchableOpacity
-            style={[styles.payOption, paymentMethod === "COD" && styles.payOptionActive]}
+            style={[styles.payOption, styles.payOptionActive]}
             onPress={() => setPaymentMethod("COD")}
             activeOpacity={0.8}
           >
-            <View style={[styles.radio, paymentMethod === "COD" && styles.radioSelected]}>
-              {paymentMethod === "COD" ? <Check size={12} color="#ffffff" /> : null}
+            <View style={[styles.radio, styles.radioSelected]}>
+              <Check size={12} color="#ffffff" />
             </View>
             <View>
               <Text style={styles.payOptionTitle}>Cash on Delivery (COD)</Text>
-              <Text style={styles.payOptionSub}>Pay cash/UPI at doorstep</Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.payOption, paymentMethod === "UPI" && styles.payOptionActive]}
-            onPress={() => setPaymentMethod("UPI")}
-            activeOpacity={0.8}
-          >
-            <View style={[styles.radio, paymentMethod === "UPI" && styles.radioSelected]}>
-              {paymentMethod === "UPI" ? <Check size={12} color="#ffffff" /> : null}
-            </View>
-            <View>
-              <Text style={styles.payOptionTitle}>UPI Instant Payment (Demo)</Text>
-              <Text style={styles.payOptionSub}>Google Pay, PhonePe, Paytm</Text>
+              <Text style={styles.payOptionSub}>Pay cash or UPI at doorstep on delivery</Text>
             </View>
           </TouchableOpacity>
         </View>

@@ -5,10 +5,11 @@ import type { User } from "../lib/types";
 
 interface AuthState {
   user: User | null;
+  authToken: string | null;
   tokenBalance: number;
   setTokenBalance: (tokenBalance: number) => void;
   setUser: (user: User | null) => void;
-  loginWithBackend: (user: Partial<User>) => void;
+  loginWithBackend: (user: Partial<User>, token?: string | null) => void;
   loginWithPhone: (phone: string, name?: string) => void;
   loginWithGoogle: () => void;
   logout: () => void;
@@ -19,10 +20,11 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
+      authToken: null,
       tokenBalance: 0,
       setTokenBalance: (tokenBalance) => set({ tokenBalance }),
       setUser: (user) => set({ user }),
-      loginWithBackend: (userData) =>
+      loginWithBackend: (userData, token) =>
         set((state) => ({
           user: {
             id: userData.id || state.user?.id || "u_" + Date.now(),
@@ -32,6 +34,7 @@ export const useAuthStore = create<AuthState>()(
             role: userData.role || state.user?.role || "CUSTOMER",
             image: userData.image || state.user?.image,
           },
+          ...(token ? { authToken: token } : {}),
           ...(typeof userData.tokenBalance === "number" ? { tokenBalance: userData.tokenBalance } : {}),
         })),
       loginWithPhone: (phone, name) =>
@@ -53,7 +56,7 @@ export const useAuthStore = create<AuthState>()(
             role: "CUSTOMER",
           },
         }),
-      logout: () => set({ user: null, tokenBalance: 0 }),
+      logout: () => set({ user: null, authToken: null, tokenBalance: 0 }),
       updateName: (name) =>
         set((s) => (s.user ? { user: { ...s.user, name } } : s)),
     }),

@@ -41,12 +41,11 @@ export default function AdminOrderDetail({
   const fetchOrderDetail = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/orders");
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`);
       if (res.ok) {
         const data = await res.json();
-        const found = (data.orders || []).find((o: Order) => o.id === orderId);
-        if (found) {
-          setDbOrder(found);
+        if (data.order) {
+          setDbOrder(data.order);
         }
       }
     } catch (err) {

@@ -22,20 +22,32 @@ export default function AdminDashboard() {
   const addOrder = useShop((s) => s.addOrder);
 
   const [dbOrders, setDbOrders] = useState<Order[]>([]);
+  const [dashboardStats, setDashboardStats] = useState<{
+    todayRevenue: number;
+    todayOrderCount: number;
+    pendingOrdersCount: number;
+    lowStockCount: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchOrders = async () => {
     try {
-      const res = await fetch("/api/admin/orders");
+      const res = await fetch("/api/admin/dashboard");
       if (res.ok) {
         const data = await res.json();
-        if (data.orders && Array.isArray(data.orders)) {
-          setDbOrders(data.orders);
-          data.orders.forEach((o: Order) => addOrder(o));
+        setDashboardStats({
+          todayRevenue: data.todayRevenue || 0,
+          todayOrderCount: data.todayOrderCount || 0,
+          pendingOrdersCount: data.pendingOrdersCount || 0,
+          lowStockCount: Array.isArray(data.lowStockProducts) ? data.lowStockProducts.length : 0,
+        });
+        if (data.recentOrders && Array.isArray(data.recentOrders)) {
+          setDbOrders(data.recentOrders);
+          data.recentOrders.forEach((o: Order) => addOrder(o));
         }
       }
     } catch (err) {
-      console.warn("Failed to fetch database orders:", err);
+      console.warn("Failed to fetch database metrics:", err);
     } finally {
       setLoading(false);
     }
@@ -61,12 +73,17 @@ export default function AdminDashboard() {
   const todayOrders = orders.filter(
     (o) => new Date(o.createdAt).toDateString() === today
   );
-  const todayRevenue = todayOrders
-    .filter((o) => o.status !== "CANCELLED")
-    .reduce((n, o) => n + o.total, 0);
-  const pending = orders.filter(
-    (o) => o.status === "PLACED" || o.status === "CONFIRMED" || o.status === "PACKED"
-  ).length;
+  const todayOrderCount = dashboardStats?.todayOrderCount ?? todayOrders.length;
+  const todayRevenue =
+    dashboardStats?.todayRevenue ??
+    todayOrders
+      .filter((o) => o.status !== "CANCELLED")
+      .reduce((n, o) => n + o.total, 0);
+  const pending =
+    dashboardStats?.pendingOrdersCount ??
+    orders.filter(
+      (o) => o.status === "PLACED" || o.status === "CONFIRMED" || o.status === "PACKED"
+    ).length;
   const lowStock = products.filter(
     (p) => p.isActive && p.stockQty <= p.lowStockThreshold
   );
@@ -103,7 +120,7 @@ export default function AdminDashboard() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           label="Today's Orders"
-          value={String(todayOrders.length)}
+          value={String(todayOrderCount)}
           icon={<ShoppingBag size={18} />}
           color="text-blue-600 bg-blue-50"
         />
