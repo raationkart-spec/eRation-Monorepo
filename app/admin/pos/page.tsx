@@ -50,6 +50,9 @@ export default function POSPage() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [heldCart, setHeldCart] = useState<POSCartItem[] | null>(null);
   const [failedPrintCount, setFailedPrintCount] = useState(0);
+  const [webUpdateAvailable, setWebUpdateAvailable] = useState(false);
+  const [desktopUpdateVersion, setDesktopUpdateVersion] = useState<string | null>(null);
+  const initialBuildIdRef = useRef<string | null>(null);
 
   // Local Catalog Cache (zero-Redis 10k+/day optimization: <1ms local USB barcode scans)
   const catalogCacheRef = useRef<Product[]>([]);
@@ -176,6 +179,43 @@ export default function POSPage() {
       refreshPrintQueueStatus();
     }
   }, [isElectron, refreshPrintQueueStatus]);
+
+  // Poll /api/health every 10 minutes to detect new Vercel POS web deployments
+  useEffect(() => {
+    let active = true;
+    const checkBuild = async () => {
+      try {
+        const res = await fetch("/api/health", { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const data = await res.json();
+        const bid = typeof data?.buildId === "string" ? data.buildId : null;
+        if (!bid || bid === "dev") return;
+        if (!initialBuildIdRef.current) {
+          initialBuildIdRef.current = bid;
+        } else if (initialBuildIdRef.current !== bid) {
+          setWebUpdateAvailable(true);
+        }
+      } catch {
+        // ignore transient offline checks
+      }
+      if (typeof window !== "undefined" && window.quickcartDesktop?.getUpdateStatus) {
+        try {
+          const upd = await window.quickcartDesktop.getUpdateStatus();
+          if (active && upd?.status === "downloaded" && upd.version) {
+            setDesktopUpdateVersion(upd.version);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+    checkBuild();
+    const timer = setInterval(checkBuild, 10 * 60 * 1000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   // Instant local search (no network debounce needed when cache is warm)
   useEffect(() => {
@@ -513,6 +553,50 @@ export default function POSPage() {
 
         {/* Right Tools */}
         <div className="flex items-center gap-2">
+          {desktopUpdateVersion && isElectron && (
+            <button
+              type="button"
+              disabled={cartItems.length > 0}
+              onClick={async () => {
+                if (cartItems.length > 0) return;
+                if (window.quickcartDesktop?.installUpdateNow) {
+                  const res = await window.quickcartDesktop.installUpdateNow();
+                  if (!res?.success && res?.error) {
+                    setErrorBanner(res.error);
+                  }
+                }
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              title={
+                cartItems.length > 0
+                  ? "Finish current cart before restarting to apply desktop update"
+                  : `Restart POS to install v${desktopUpdateVersion}`
+              }
+            >
+              <RefreshCw size={14} />
+              <span>Install v{desktopUpdateVersion}</span>
+            </button>
+          )}
+
+          {webUpdateAvailable && !desktopUpdateVersion && (
+            <button
+              type="button"
+              disabled={cartItems.length > 0}
+              onClick={() => {
+                if (cartItems.length === 0) window.location.reload();
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              title={
+                cartItems.length > 0
+                  ? "Finish current cart before reloading POS update"
+                  : "New POS web update ready — click to reload"
+              }
+            >
+              <RefreshCw size={14} />
+              <span>POS Update Ready</span>
+            </button>
+          )}
+
           {failedPrintCount > 0 && isElectron && (
             <button
               type="button"

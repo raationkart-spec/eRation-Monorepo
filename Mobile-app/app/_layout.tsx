@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useAuthStore } from "../store/useAuthStore";
 import { FloatingCartBar } from "../components/FloatingCartBar";
+import { OtaUpdateBanner } from "../components/OtaUpdateBanner";
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -76,6 +77,7 @@ export default function RootLayout() {
             <Stack.Screen name="order-details/[id]" options={{ headerShown: false }} />
           </Stack>
           <FloatingCartBar />
+          <OtaUpdateBanner />
         </View>
       </AuthGuard>
     </SafeAreaProvider>

@@ -8,7 +8,15 @@
     "src/**/*",
     "package.json"
   ],
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "raationkart-spec",
+      "repo": "eRation-Monorepo"
+    }
+  ],
   "win": {
+    "verifyUpdateCodeSignature": false,
     "target": [
       {
         "target": "nsis",

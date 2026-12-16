@@ -11,6 +11,9 @@
     "dist": "electron-builder --win",
     "dist:portable": "electron-builder --win portable"
   },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
   "devDependencies": {
     "electron": "^34.2.0",
     "electron-builder": "^25.1.8"

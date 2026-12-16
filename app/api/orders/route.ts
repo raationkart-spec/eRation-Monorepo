@@ -15,6 +15,8 @@ import {
 } from "@/lib/orders/idempotency";
 import { verifyMobileToken } from "@/lib/auth/mobileToken";
 
+export const maxDuration = 30;
+
 export async function GET(request: NextRequest) {
   try {
     const session = await auth();
@@ -115,31 +117,6 @@ export async function POST(request: NextRequest) {
       validatedIdempotencyKey = keyCheck.cleanKey!;
     }
 
-    // ── Resolve unified userId from session, Bearer JWT, email, or phone ─────
-    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
-    let resolvedUserId: string | null = session?.user?.id ?? mobileAuth?.sub ?? null;
-    if (!resolvedUserId && customerEmail) {
-      const cleanCustEmail = String(customerEmail).toLowerCase().trim();
-      const dbUser = await db.user.findUnique({
-        where: { email: cleanCustEmail },
-        select: { id: true },
-      });
-      resolvedUserId = dbUser?.id ?? null;
-    }
-    if (!resolvedUserId && customerPhone) {
-      const digitsOnly = String(customerPhone).replace(/\D/g, "");
-      const phoneVariants = [
-        `+91${digitsOnly.slice(-10)}`,
-        digitsOnly.slice(-10),
-        `+${digitsOnly}`,
-      ];
-      const dbUser = await db.user.findFirst({
-        where: { phone: { in: phoneVariants } },
-        select: { id: true },
-      });
-      resolvedUserId = dbUser?.id ?? null;
-    }
-
     if (!items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
         { error: "Order must contain at least one item" },
@@ -161,37 +138,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Strict Backend Pincode Validation
-    const dbPincodes = await db.serviceablePincode.findMany({
-      select: { pincode: true },
-    });
-    const allowedPincodes = new Set(
-      dbPincodes.length > 0
-        ? dbPincodes.map((p) => p.pincode.trim())
-        : ["734001", "734003", "734004", "734005", "734006", "734008"]
-    );
-
     const userPincode = address.pincode ? String(address.pincode).trim() : "";
-    if (!userPincode || !allowedPincodes.has(userPincode)) {
-      return NextResponse.json(
-        {
-          error: `Delivery is not available to pincode "${userPincode}". We deliver only to serviceable Siliguri pincodes (${Array.from(allowedPincodes).join(", ")}).`,
-        },
-        { status: 400 }
-      );
-    }
-
-    // Fetch store config for delivery fee calculation
-    const config = await db.storeConfig.findUnique({
-      where: { id: "default" },
-    });
-    const deliveryFeeRate = config?.deliveryFee ?? 2900;
-    const freeThreshold = config?.freeDeliveryThreshold ?? 29900;
-    const platformFee = config?.platformFee ?? 200;
-
     const customerChannel = body.channel === "ONLINE_MOBILE" ? "ONLINE_MOBILE" : "ONLINE_WEB";
 
-    // Compute canonical SHA-256 hash when an Idempotency-Key is supplied
     let requestHash: string | null = null;
     if (validatedIdempotencyKey) {
       requestHash = computeOnlineOrderRequestHash({
@@ -206,24 +155,65 @@ export async function POST(request: NextRequest) {
         couponCode: couponCode ? String(couponCode) : null,
         tokensToRedeem,
       });
+    }
 
-      // Fast pre-check for idempotent replay or payload conflict
-      const existingKey = await db.idempotencyKey?.findUnique?.({
-        where: { key: validatedIdempotencyKey },
-      });
-      if (existingKey) {
-        if (existingKey.requestHash && existingKey.requestHash !== requestHash) {
-          return NextResponse.json(
-            { error: "Conflict: Idempotency-Key already used for a different order payload" },
-            { status: 409 }
-          );
-        }
-        if (existingKey.response) {
-          return NextResponse.json(existingKey.response, {
-            status: existingKey.statusCode || 200,
-            headers: { "X-Idempotent-Replay": "true" },
-          });
-        }
+    // ── Parallelize all pre-transaction reads into 1 DB roundtrip ────────────
+    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
+    const directUserId = session?.user?.id ?? mobileAuth?.sub ?? null;
+
+    const cleanCustEmail = !directUserId && customerEmail ? String(customerEmail).toLowerCase().trim() : null;
+    const digitsOnly = !directUserId && customerPhone ? String(customerPhone).replace(/\D/g, "") : "";
+    const phoneVariants = digitsOnly
+      ? [`+91${digitsOnly.slice(-10)}`, digitsOnly.slice(-10), `+${digitsOnly}`]
+      : [];
+
+    const [emailUser, phoneUser, dbPincodes, config, existingKey] = await Promise.all([
+      cleanCustEmail
+        ? db.user.findUnique({ where: { email: cleanCustEmail }, select: { id: true } })
+        : Promise.resolve(null),
+      phoneVariants.length > 0
+        ? db.user.findFirst({ where: { phone: { in: phoneVariants } }, select: { id: true } })
+        : Promise.resolve(null),
+      db.serviceablePincode.findMany({ select: { pincode: true } }),
+      db.storeConfig.findUnique({ where: { id: "default" } }),
+      validatedIdempotencyKey
+        ? db.idempotencyKey?.findUnique?.({ where: { key: validatedIdempotencyKey } }) ?? Promise.resolve(null)
+        : Promise.resolve(null),
+    ]);
+
+    const resolvedUserId: string | null = directUserId ?? emailUser?.id ?? phoneUser?.id ?? null;
+
+    const allowedPincodes = new Set(
+      dbPincodes.length > 0
+        ? dbPincodes.map((p) => p.pincode.trim())
+        : ["734001", "734003", "734004", "734005", "734006", "734008"]
+    );
+
+    if (!userPincode || !allowedPincodes.has(userPincode)) {
+      return NextResponse.json(
+        {
+          error: `Delivery is not available to pincode "${userPincode}". We deliver only to serviceable Siliguri pincodes (${Array.from(allowedPincodes).join(", ")}).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const deliveryFeeRate = config?.deliveryFee ?? 2900;
+    const freeThreshold = config?.freeDeliveryThreshold ?? 29900;
+    const platformFee = config?.platformFee ?? 200;
+
+    if (existingKey) {
+      if (existingKey.requestHash && existingKey.requestHash !== requestHash) {
+        return NextResponse.json(
+          { error: "Conflict: Idempotency-Key already used for a different order payload" },
+          { status: 409 }
+        );
+      }
+      if (existingKey.response) {
+        return NextResponse.json(existingKey.response, {
+          status: existingKey.statusCode || 200,
+          headers: { "X-Idempotent-Replay": "true" },
+        });
       }
     }
 
@@ -231,39 +221,17 @@ export async function POST(request: NextRequest) {
     const executeOrderTransaction = async () => {
       return await db.$transaction(
         async (tx) => {
-          // Lock idempotency key inside transaction when provided
-          if (validatedIdempotencyKey && requestHash && (tx as any).idempotencyKey?.findUnique) {
-            const innerExisting = await tx.idempotencyKey.findUnique({
-              where: { key: validatedIdempotencyKey },
+          // Reserve idempotency key inside transaction (concurrent duplicates hit P2002 race handler)
+          if (validatedIdempotencyKey && requestHash && typeof (tx as any).idempotencyKey?.create === "function") {
+            await tx.idempotencyKey.create({
+              data: {
+                key: validatedIdempotencyKey,
+                channel: customerChannel,
+                requestHash,
+                statusCode: 201,
+                expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+              },
             });
-            if (innerExisting) {
-              if (innerExisting.requestHash && innerExisting.requestHash !== requestHash) {
-                return {
-                  isReplay: true,
-                  statusCode: 409,
-                  data: {
-                    error: "Conflict: Idempotency-Key already used for a different order payload",
-                  },
-                };
-              }
-              if (innerExisting.response) {
-                return {
-                  isReplay: true,
-                  statusCode: innerExisting.statusCode || 200,
-                  data: innerExisting.response,
-                };
-              }
-            } else if (typeof (tx as any).idempotencyKey?.create === "function") {
-              await tx.idempotencyKey.create({
-                data: {
-                  key: validatedIdempotencyKey,
-                  channel: customerChannel,
-                  requestHash,
-                  statusCode: 201,
-                  expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-                },
-              });
-            }
           }
 
           // Deduct inventory atomically using shared inventory engine (batches fetch, normalizes items, sorts IDs)
@@ -402,52 +370,44 @@ export async function POST(request: NextRequest) {
             },
           });
 
-          // ── Record immutable StockMovement audit rows ────────────────────────
-          await recordStockMovements(
-            tx,
-            inventoryResult.aggregatedItems.map((item) => {
-              const product = inventoryResult.products.get(item.productId)!;
-              return {
-                productId: item.productId,
-                delta: -item.quantity,
-                beforeQty: product.stockQty,
-                afterQty: product.stockQty - item.quantity,
-                type: "SALE_ONLINE",
-                referenceId: newOrder.id,
-                reason: `Online order ${orderNumber} (${customerChannel})`,
-                actorId: resolvedUserId,
-              };
-            })
-          );
-
-          // ── Deduct redeemed tokens atomically ───────────────────────────────
-          if (actualTokensRedeemed > 0 && resolvedUserId) {
-            await tx.user.update({
-              where: { id: resolvedUserId },
-              data: { tokenBalance: { decrement: actualTokensRedeemed } },
-            });
-          }
-
-          // ── Award earned tokens atomically ───────────────────────────────────
-          if (tokensEarned > 0 && resolvedUserId) {
-            await tx.user.update({
-              where: { id: resolvedUserId },
-              data: { tokenBalance: { increment: tokensEarned } },
-            });
-          }
-
           const responsePayload = { order: newOrder, tokensEarned: newOrder.tokensEarned };
+          const netTokenDelta = tokensEarned - actualTokensRedeemed;
 
-          if (validatedIdempotencyKey && typeof (tx as any).idempotencyKey?.update === "function") {
-            await tx.idempotencyKey.update({
-              where: { key: validatedIdempotencyKey },
-              data: {
-                orderId: newOrder.id,
-                response: responsePayload as any,
-                statusCode: 201,
-              },
-            });
-          }
+          // Parallelize independent post-order writes inside the transaction
+          await Promise.all([
+            recordStockMovements(
+              tx,
+              inventoryResult.aggregatedItems.map((item) => {
+                const product = inventoryResult.products.get(item.productId)!;
+                return {
+                  productId: item.productId,
+                  delta: -item.quantity,
+                  beforeQty: product.stockQty,
+                  afterQty: product.stockQty - item.quantity,
+                  type: "SALE_ONLINE",
+                  referenceId: newOrder.id,
+                  reason: `Online order ${orderNumber} (${customerChannel})`,
+                  actorId: resolvedUserId,
+                };
+              })
+            ),
+            netTokenDelta !== 0 && resolvedUserId
+              ? tx.user.update({
+                  where: { id: resolvedUserId },
+                  data: { tokenBalance: { increment: netTokenDelta } },
+                })
+              : Promise.resolve(),
+            validatedIdempotencyKey && typeof (tx as any).idempotencyKey?.update === "function"
+              ? tx.idempotencyKey.update({
+                  where: { key: validatedIdempotencyKey },
+                  data: {
+                    orderId: newOrder.id,
+                    response: responsePayload as any,
+                    statusCode: 201,
+                  },
+                })
+              : Promise.resolve(),
+          ]);
 
           return {
             isReplay: false,
@@ -455,7 +415,7 @@ export async function POST(request: NextRequest) {
             data: responsePayload,
           };
         },
-        { timeout: 10000, maxWait: 3000 }
+        { timeout: 15000, maxWait: 5000 }
       );
     };
 

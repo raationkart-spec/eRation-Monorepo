@@ -58,4 +58,14 @@ contextBridge.exposeInMainWorld("quickcartDesktop", {
    * Returns current desktop application version.
    */
   getVersion: () => ipcRenderer.invoke("pos:get-version"),
+
+  /**
+   * Returns current Electron auto-updater status (`idle | available | downloaded | error`).
+   */
+  getUpdateStatus: () => ipcRenderer.invoke("pos:get-update-status"),
+
+  /**
+   * Restarts and installs a downloaded desktop update (blocked if USB print queue is busy).
+   */
+  installUpdateNow: () => ipcRenderer.invoke("pos:install-update-now"),
 });

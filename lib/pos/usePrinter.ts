@@ -18,6 +18,8 @@ declare global {
       getSettings?: () => Promise<{ printerName?: string; paperWidth?: "58mm" | "80mm"; terminalId?: string }>;
       setSettings?: (settings: { printerName?: string; paperWidth?: "58mm" | "80mm"; terminalId?: string }) => Promise<{ success: boolean }>;
       getVersion?: () => Promise<string>;
+      getUpdateStatus?: () => Promise<{ status: string; version?: string | null; error?: string | null }>;
+      installUpdateNow?: () => Promise<{ success: boolean; error?: string }>;
     };
   }
 }

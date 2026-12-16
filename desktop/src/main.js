@@ -36,6 +36,9 @@ const {
   sanitizeReceiptData,
 } = require("./validation");
 const { SerializedPrintQueue } = require("./printQueue");
+const { createDesktopUpdater } = require("./updater");
+
+let desktopUpdater = null;
 
 let reusablePrintWindow = null;
 let cachedPrinters = [];
@@ -216,6 +219,19 @@ function createMainWindow() {
 
 app.whenReady().then(() => {
   createMainWindow();
+
+  // Initialize silent GitHub Releases auto-updater (packaged Windows NSIS builds only)
+  try {
+    const { autoUpdater } = require("electron-updater");
+    desktopUpdater = createDesktopUpdater({
+      isPackaged: app.isPackaged,
+      autoUpdater,
+      getPrintQueueStatus: () => getPrintQueue().getStatus(),
+    });
+    desktopUpdater.start();
+  } catch (err) {
+    console.warn("electron-updater not available:", err.message);
+  }
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -642,10 +658,26 @@ ipcMain.handle("pos:set-settings", async (event, newSettings) => {
   return writeStoredSettings(newSettings);
 });
 
-// 5. App version
+// 5. App version & Auto-Updater IPC
 ipcMain.handle("pos:get-version", (event) => {
   if (!isSenderAuthorized(event)) {
     throw new Error("Unauthorized IPC sender origin");
   }
   return app.getVersion();
+});
+
+ipcMain.handle("pos:get-update-status", (event) => {
+  if (!isSenderAuthorized(event)) {
+    throw new Error("Unauthorized IPC sender origin");
+  }
+  return desktopUpdater ? desktopUpdater.getStatus() : { status: "idle", version: null, error: null };
+});
+
+ipcMain.handle("pos:install-update-now", (event) => {
+  if (!isSenderAuthorized(event)) {
+    throw new Error("Unauthorized IPC sender origin");
+  }
+  return desktopUpdater
+    ? desktopUpdater.installNow()
+    : { success: false, error: "Updater is not initialized" };
 });
