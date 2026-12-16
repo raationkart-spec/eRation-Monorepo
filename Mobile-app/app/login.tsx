@@ -343,7 +343,7 @@ export default function LoginScreen() {
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+      <StatusBar barStyle="dark-content" backgroundColor="#FFF7EE" />
       <ScrollView
         ref={scrollViewRef}
         contentContainerStyle={[
@@ -572,27 +572,30 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     minHeight: "100%",
     backgroundColor: "#ffffff",
-    justifyContent: "space-between",
   },
   heroSection: {
     width: "100%",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#ffffff",
+    backgroundColor: "#FFF7EE",
+    borderBottomLeftRadius: 32,
+    borderBottomRightRadius: 32,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f2dfd0",
     paddingHorizontal: 24,
-    paddingBottom: 16,
+    paddingBottom: 24,
   },
   badgePill: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#fff4e9",
+    backgroundColor: "#ffffff",
     borderWidth: 1,
     borderColor: "#fac9ad",
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 999,
     gap: 5,
-    marginBottom: 20,
+    marginBottom: 16,
   },
   badgeText: {
     color: "#f65a0a",
@@ -601,14 +604,14 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
   },
   brandLogo: {
-    width: 88,
-    height: 84,
+    width: 96,
+    height: 96,
   },
   brandTitle: {
     fontSize: 30,
     fontWeight: "900",
     color: "#101b2d",
-    marginTop: 10,
+    marginTop: 8,
     letterSpacing: -0.7,
   },
   brandDot: {
@@ -618,16 +621,17 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#ffffff",
     paddingHorizontal: 24,
-    paddingTop: 10,
+    paddingTop: 24,
     paddingBottom: 18,
   },
   bottomCardTight: {
-    paddingTop: 4,
+    paddingTop: 16,
     paddingBottom: 12,
   },
   contentBox: {
     flex: 1,
-    justifyContent: "space-between",
+    justifyContent: "center",
+    gap: 24,
   },
   mainContent: {
     gap: 22,

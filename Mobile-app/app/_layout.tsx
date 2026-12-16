@@ -7,6 +7,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useAuthStore } from "../store/useAuthStore";
 import { FloatingCartBar } from "../components/FloatingCartBar";
 import { OtaUpdateBanner } from "../components/OtaUpdateBanner";
+import { AnimatedSplash } from "../components/AnimatedSplash";
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -45,7 +46,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   if (!isHydrated) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#f97316" />
+        <ActivityIndicator size="large" color="#f65a0a" />
       </View>
     );
   }
@@ -54,15 +55,17 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 }
 
 export default function RootLayout() {
+  const [showSplash, setShowSplash] = useState(true);
+
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <AuthGuard>
         <View style={styles.container}>
           <Stack
             screenOptions={{
               headerShown: false,
-              contentStyle: { backgroundColor: "#f8fafc" },
+              contentStyle: { backgroundColor: "#ffffff" },
               animation: "slide_from_right",
             }}
           >
@@ -78,6 +81,7 @@ export default function RootLayout() {
           </Stack>
           <FloatingCartBar />
           <OtaUpdateBanner />
+          {showSplash ? <AnimatedSplash onFinish={() => setShowSplash(false)} /> : null}
         </View>
       </AuthGuard>
     </SafeAreaProvider>
@@ -91,7 +95,7 @@ const styles = StyleSheet.create({
   },
   loadingContainer: {
     flex: 1,
-    backgroundColor: "#0f172a",
+    backgroundColor: "#FFF7EE",
     alignItems: "center",
     justifyContent: "center",
   },
