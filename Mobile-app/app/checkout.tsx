@@ -37,6 +37,7 @@ export default function CheckoutScreen() {
 
   const items = useCartStore((s) => s.items);
   const clearCart = useCartStore((s) => s.clear);
+  const syncStockLimits = useCartStore((s) => s.syncStockLimits);
 
   const addresses = useShopStore((s) => s.addresses);
   const addAddress = useShopStore((s) => s.addAddress);
@@ -90,6 +91,7 @@ export default function CheckoutScreen() {
           api.getConfig(),
         ]);
         setProducts(prodsRes);
+        syncStockLimits(prodsRes);
         if (typeof serverTokens === "number" && serverTokens > 0) {
           setTokenBalance(serverTokens);
         }

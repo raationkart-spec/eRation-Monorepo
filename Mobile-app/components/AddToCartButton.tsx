@@ -16,6 +16,9 @@ export function AddToCartButton({ product, size = "md" }: AddToCartButtonProps) 
 
   const cartItem = items.find((i) => i.productId === product.id);
   const quantity = cartItem ? cartItem.quantity : 0;
+  const maxStock =
+    typeof product.stockQty === "number" ? Math.min(20, Math.max(0, product.stockQty)) : 20;
+  const atMaxStock = quantity >= maxStock;
   const isOutOfStock = product.availability
     ? product.availability === "OUT_OF_STOCK"
     : typeof product.stockQty === "number"
@@ -54,8 +57,9 @@ export function AddToCartButton({ product, size = "md" }: AddToCartButtonProps) 
       </TouchableOpacity>
       <Text style={styles.quantityText}>{quantity}</Text>
       <TouchableOpacity
-        style={styles.stepperBtn}
-        onPress={() => setQty(product.id, Math.min(20, quantity + 1), product)}
+        style={[styles.stepperBtn, atMaxStock && styles.stepperBtnDisabled]}
+        onPress={() => setQty(product.id, Math.min(maxStock, quantity + 1), product)}
+        disabled={atMaxStock}
         activeOpacity={0.7}
       >
         <Plus size={14} color="#ffffff" />
@@ -96,6 +100,9 @@ const styles = StyleSheet.create({
     height: 24,
     alignItems: "center",
     justifyContent: "center",
+  },
+  stepperBtnDisabled: {
+    opacity: 0.35,
   },
   quantityText: {
     color: "#ffffff",

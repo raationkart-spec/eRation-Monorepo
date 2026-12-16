@@ -33,6 +33,7 @@ import { ChefsChoiceBundle } from "../../components/ChefsChoiceBundle";
 import { ProductCard } from "../../components/ProductCard";
 import { UnserviceableLocationView } from "../../components/UnserviceableLocationView";
 import { Toast } from "../../components/Toast";
+import { useCartStore } from "../../store/useCartStore";
 
 import { useLocationStore } from "../../store/useLocationStore";
 import { api } from "../../lib/api";
@@ -81,6 +82,7 @@ export default function HomeScreen() {
       setCategories(catsRes);
       setBanners(bannersRes);
       setProducts(prodsRes);
+      useCartStore.getState().syncStockLimits(prodsRes);
       setFlashDeals(dealsRes);
     } catch (e) {
       console.log("Error loading homepage data:", e);

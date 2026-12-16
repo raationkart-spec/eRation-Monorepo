@@ -33,6 +33,7 @@ export default function CartScreen() {
 
   const setQty = useCartStore((s) => s.setQty);
   const clear = useCartStore((s) => s.clear);
+  const syncStockLimits = useCartStore((s) => s.syncStockLimits);
 
   const appliedCoupon = useShopStore((s) => s.appliedCoupon);
   const setAppliedCoupon = useShopStore((s) => s.setAppliedCoupon);
@@ -56,6 +57,7 @@ export default function CartScreen() {
           api.getConfig(),
         ]);
         setProducts(prodsRes);
+        syncStockLimits(prodsRes);
         setCoupons(couponsRes);
         if (cfg) {
           setStoreFees({
@@ -187,6 +189,11 @@ export default function CartScreen() {
         <View style={styles.itemsCard}>
           {cartProductMap.map(({ item, product }) => {
             const price = item.overridePrice ?? product.price;
+            const maxStock =
+              typeof product.stockQty === "number"
+                ? Math.min(20, Math.max(0, product.stockQty))
+                : 20;
+            const atMaxStock = item.quantity >= maxStock;
             return (
               <View key={product.id} style={styles.cartRow}>
                 <View style={styles.itemImageWrapper}>
@@ -203,6 +210,11 @@ export default function CartScreen() {
                   </Text>
                   <Text style={styles.itemUnit}>{product.unit}</Text>
                   <Text style={styles.itemPrice}>{formatMoney(price)}</Text>
+                  {atMaxStock && typeof product.stockQty === "number" ? (
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: "#d97706", marginTop: 2 }}>
+                      Max available: {product.stockQty}
+                    </Text>
+                  ) : null}
                 </View>
 
                 <View style={styles.stepperBox}>
@@ -214,8 +226,14 @@ export default function CartScreen() {
                   </TouchableOpacity>
                   <Text style={styles.quantityNum}>{item.quantity}</Text>
                   <TouchableOpacity
-                    style={styles.stepBtn}
-                    onPress={() => setQty(product.id, Math.min(20, item.quantity + 1), product)}
+                    style={[styles.stepBtn, atMaxStock && { opacity: 0.35 }]}
+                    onPress={() => {
+                      if (atMaxStock) {
+                        setToastMessage(`Only ${maxStock} available in stock`);
+                        return;
+                      }
+                      setQty(product.id, Math.min(maxStock, item.quantity + 1), product);
+                    }}
                   >
                     <Text style={styles.stepBtnText}>+</Text>
                   </TouchableOpacity>
