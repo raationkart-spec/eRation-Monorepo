@@ -153,7 +153,8 @@ export interface Order {
   orderNumber: string;
   channel?: "ONLINE_WEB" | "ONLINE_MOBILE" | "POS";
   items: OrderItem[];
-  address: Omit<Address, "id" | "isDefault">;
+  address?: Omit<Address, "id" | "isDefault">;
+  addressLine?: string;
   status: OrderStatus;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;

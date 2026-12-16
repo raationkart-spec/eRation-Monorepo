@@ -82,7 +82,8 @@ export default function OrderDetailsScreen() {
     );
   }
 
-  const statusConfig = ORDER_STATUS_CONFIG[order.status as OrderStatus];
+  const statusConfig =
+    ORDER_STATUS_CONFIG[order.status as OrderStatus] || ORDER_STATUS_CONFIG.PLACED;
   const canCancel = order.status === "PLACED";
 
   const handleCancelOrder = async () => {
@@ -91,8 +92,13 @@ export default function OrderDetailsScreen() {
     try {
       const res = await api.cancelOrder(order.id, user?.email, user?.phone);
       if (res.success && res.order) {
-        setOrder(res.order);
-        useShopStore.getState().upsertOrder(res.order);
+        const mergedOrder: Order = {
+          ...order,
+          ...res.order,
+          address: res.order.address ?? order.address,
+        };
+        setOrder(mergedOrder);
+        useShopStore.getState().upsertOrder(mergedOrder);
         setToastMessage("Order cancelled successfully");
         if (user?.email) {
           api.getTokenBalance(user.email).then((tb) => {
@@ -140,17 +146,24 @@ export default function OrderDetailsScreen() {
             <MapPin size={18} color="#ea580c" />
             <Text style={styles.cardTitle}>Delivery Address</Text>
           </View>
-          <Text style={styles.addrName}>{order.address.name} ({order.address.phone})</Text>
+          <Text style={styles.addrName}>
+            {order.address?.name || order.customerName || "Customer"}
+            {order.address?.phone || order.customerPhone
+              ? ` (${order.address?.phone || order.customerPhone})`
+              : ""}
+          </Text>
           <Text style={styles.addrText}>
-            {order.address.line1}, {order.address.landmark ? `${order.address.landmark}, ` : ""}{order.address.city} - {order.address.pincode}
+            {order.address
+              ? `${order.address.line1}, ${order.address.landmark ? `${order.address.landmark}, ` : ""}${order.address.city} - ${order.address.pincode}`
+              : order.addressLine || ""}
           </Text>
         </View>
 
         {/* Ordered Items List */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Order Items ({order.items.length})</Text>
+          <Text style={styles.cardTitle}>Order Items ({(order.items || []).length})</Text>
           <View style={styles.itemsList}>
-            {order.items.map((item, index) => (
+            {(order.items || []).map((item, index) => (
               <View key={index} style={styles.itemRow}>
                 <View style={styles.itemImageWrapper}>
                   {item.imageUrl ? (
