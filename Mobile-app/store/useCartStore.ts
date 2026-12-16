@@ -89,8 +89,9 @@ export const useCartStore = create<CartState>()(
           const nextItems: CartItem[] = [];
           for (const item of s.items) {
             const liveProd = map.get(item.productId);
-            if (!liveProd) {
-              nextItems.push(item);
+            if (!liveProd || !liveProd.isActive) {
+              // Product was deleted or deactivated in Admin — remove stale item so checkout never fails
+              changed = true;
               continue;
             }
             const maxQty = getMaxAllowedQty(liveProd);

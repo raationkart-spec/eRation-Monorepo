@@ -110,6 +110,13 @@ export default function CheckoutScreen() {
   }, [user?.email, setTokenBalance]);
 
   useEffect(() => {
+    if (user?.name && !formName) setFormName(user.name);
+    if (user?.phone && !formPhone) {
+      setFormPhone(user.phone.replace(/\D/g, "").slice(-10));
+    }
+  }, [user?.name, user?.phone]);
+
+  useEffect(() => {
     if (addresses.length > 0 && !selectedAddressId) {
       const def = addresses.find((a) => a.isDefault) || addresses[0];
       setSelectedAddressId(def.id);
