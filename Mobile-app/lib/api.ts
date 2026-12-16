@@ -255,7 +255,7 @@ export const api = {
         body: JSON.stringify({
           authorizationCode,
           codeVerifier,
-          clientId: process.env.EXPO_PUBLIC_TRUECALLER_CLIENT_ID || "vehpunfwibqmwezricdesqmr9eet09qgwrnyzekapgi",
+          clientId: "vehpunfwibqmwezricdesqmr9eet09qgwrnyzekapgi",
         }),
       });
       if (res.ok) {

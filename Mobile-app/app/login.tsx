@@ -163,7 +163,9 @@ export default function LoginScreen() {
         e.message?.toLowerCase().includes("unknown truecaller error") ||
         e.message?.toLowerCase().includes("partner")
       ) {
-        setErrorMsg("Truecaller is undergoing review or unverified for this build. Please use Google Sign-In or Email OTP.");
+        setErrorMsg(
+          `Truecaller is undergoing review or unverified for this build (${e.code || e.message || "ERR"}). Please use Google Sign-In or Email OTP.`
+        );
       } else {
         setErrorMsg(e.message || "Truecaller verification failed.");
       }
