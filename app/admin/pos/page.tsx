@@ -48,6 +48,7 @@ export default function POSPage() {
   const [onlinePendingCount, setOnlinePendingCount] = useState(0);
   const [canAcceptOnline, setCanAcceptOnline] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [isCatalogMaximized, setIsCatalogMaximized] = useState(false);
   const [heldCart, setHeldCart] = useState<POSCartItem[] | null>(null);
   const [failedPrintCount, setFailedPrintCount] = useState(0);
   const [webUpdateAvailable, setWebUpdateAvailable] = useState(false);
@@ -696,12 +697,43 @@ export default function POSPage() {
         </div>
       )}
 
+      {/* Top Cart Summary Bar (visible when Item Catalog is Maximized) */}
+      {isCatalogMaximized && (
+        <div className="mx-4 mt-3 rounded-xl bg-slate-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-md shrink-0">
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-orange-400">
+              Active Cart
+            </span>
+            <span className="text-sm font-black">
+              {cartItems.reduce((sum, item) => sum + item.quantity, 0)} items · ₹{(subtotal / 100).toFixed(2)}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsCatalogMaximized(false)}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              <Minimize2 size={14} /> Show Full Cart
+            </button>
+            <button
+              type="button"
+              disabled={cartItems.length === 0}
+              onClick={() => setIsPaymentOpen(true)}
+              className="px-3.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-xs font-extrabold transition"
+            >
+              Checkout (F9) →
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Workspace */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-4 p-4 min-h-0 overflow-hidden">
-        {/* Left Column: Product Search & Catalog (60%) */}
+      <div className="flex-1 flex flex-col-reverse lg:flex-row gap-4 p-4 min-h-0 overflow-hidden">
+        {/* Left Column: Product Search & Catalog (60% or 100% when maximized) */}
         <div className="flex-1 flex flex-col min-w-0 bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
           {/* Search Header */}
-          <div className="p-3.5 border-b border-slate-100 flex items-center gap-3 bg-slate-50/70">
+          <div className="p-3.5 border-b border-slate-100 flex items-center gap-2.5 bg-slate-50/70">
             <div className="relative flex-1">
               <Search
                 size={18}
@@ -737,6 +769,22 @@ export default function POSPage() {
             >
               <RefreshCw size={16} />
             </button>
+
+            <button
+              type="button"
+              onClick={() => setIsCatalogMaximized((prev) => !prev)}
+              className={`px-3 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                isCatalogMaximized
+                  ? "bg-orange-500 text-white hover:bg-orange-600"
+                  : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+              }`}
+              title={isCatalogMaximized ? "Restore Cart Panel" : "Maximize Item Picker"}
+            >
+              {isCatalogMaximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              <span className="hidden sm:inline">
+                {isCatalogMaximized ? "Show Cart" : "Maximize Items"}
+              </span>
+            </button>
           </div>
 
           {/* Product Grid */}
@@ -750,7 +798,13 @@ export default function POSPage() {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 xl:grid-cols-4 gap-2.5">
+              <div
+                className={`grid gap-2.5 ${
+                  isCatalogMaximized
+                    ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6"
+                    : "grid-cols-2 sm:grid-cols-3 md:grid-cols-3 xl:grid-cols-4"
+                }`}
+              >
                 {products.map((p) => {
                   const isOutOfStock = p.stockQty <= 0;
                   const isLowStock = p.stockQty > 0 && p.stockQty <= 5;
@@ -823,17 +877,19 @@ export default function POSPage() {
           </div>
         </div>
 
-        {/* Right Column: Active Cart & Checkout (40%) */}
-        <div className="w-full lg:w-[420px] shrink-0 h-full flex flex-col min-h-0">
-          <CartPanel
-            items={cartItems}
-            onUpdateQty={handleUpdateQty}
-            onRemoveItem={handleRemoveItem}
-            onClearCart={handleClearCart}
-            onOpenPayment={() => setIsPaymentOpen(true)}
-            subtotal={subtotal}
-          />
-        </div>
+        {/* Right Column: Active Cart & Checkout (40%, hidden when catalog is maximized) */}
+        {!isCatalogMaximized && (
+          <div className="w-full lg:w-[420px] shrink-0 lg:h-full flex flex-col min-h-0">
+            <CartPanel
+              items={cartItems}
+              onUpdateQty={handleUpdateQty}
+              onRemoveItem={handleRemoveItem}
+              onClearCart={handleClearCart}
+              onOpenPayment={() => setIsPaymentOpen(true)}
+              subtotal={subtotal}
+            />
+          </div>
+        )}
       </div>
 
       {/* Payment Modal */}

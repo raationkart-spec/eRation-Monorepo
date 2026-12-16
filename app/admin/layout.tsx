@@ -97,7 +97,9 @@ export default function AdminLayout({
   // The login screen renders standalone (no sidebar, no gate).
   if (isLoginPage) return <>{children}</>;
 
-  if (!hydrated || status === "loading" || !hasAccess) {
+  // Only block rendering on NextAuth session fetch if we don't already have a cached role in useAuth
+  const isSessionLoading = status === "loading" && !user?.role;
+  if (!hydrated || isSessionLoading || !hasAccess) {
     return (
       <div className="min-h-screen bg-slate-50 p-6">
         <AdminDashboardSkeleton />
