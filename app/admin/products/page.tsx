@@ -152,6 +152,22 @@ export default function AdminProducts() {
     setSelectedIds([]);
   };
 
+  const downloadCsv = (filename: string, headers: string[], rows: (string | number)[][]) => {
+    const csv = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const escapeCsv = (val: string | number | null | undefined) =>
+    `"${String(val ?? "").replace(/"/g, '""')}"`;
+
   const handleExportCSV = () => {
     const headers = [
       "ID",
@@ -167,10 +183,10 @@ export default function AdminProducts() {
     ];
     const rows = filtered.map((p) => [
       p.id,
-      `"${p.name.replace(/"/g, '""')}"`,
+      escapeCsv(p.name),
       p.categorySlug,
-      p.brand || "",
-      p.unit,
+      escapeCsv(p.brand || ""),
+      escapeCsv(p.unit),
       (p.mrp / 100).toFixed(2),
       (p.price / 100).toFixed(2),
       p.stockQty,
@@ -178,16 +194,40 @@ export default function AdminProducts() {
       p.isActive ? "Yes" : "No",
     ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `quickcart_products_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(`semart_products_${Date.now()}.csv`, headers, rows);
+  };
+
+  const handleExportBarTenderCSV = () => {
+    const source =
+      selectedIds.length > 0
+        ? products.filter((p) => selectedIds.includes(p.id))
+        : filtered;
+
+    const headers = [
+      "Barcode",
+      "ItemCode",
+      "ProductName",
+      "Brand",
+      "Unit",
+      "Price",
+      "MRP",
+      "Symbology",
+      "Copies",
+    ];
+    const rows = source.map((p) => [
+      escapeCsv(p.barcode || p.itemCode || p.id),
+      escapeCsv(p.itemCode || ""),
+      escapeCsv(p.name),
+      escapeCsv(p.brand || ""),
+      escapeCsv(p.unit),
+      (p.price / 100).toFixed(2),
+      (p.mrp / 100).toFixed(2),
+      escapeCsv(p.barcodeSymbology || "CODE128"),
+      Math.max(1, p.stockQty || 1),
+    ]);
+
+    downloadCsv(`semart_bartender_labels_${Date.now()}.csv`, headers, rows);
+    showToast(`Exported ${source.length} items for BarTender`);
   };
 
   // Stats calculation
@@ -220,6 +260,13 @@ export default function AdminProducts() {
             className="flex items-center gap-1.5 rounded-lg border border-brand bg-brand-50/70 px-3.5 py-2 text-xs font-bold text-brand-dark shadow-2xs hover:bg-brand-100 transition"
           >
             <Upload size={15} /> Import Sheet (.xlsx)
+          </button>
+          <button
+            onClick={handleExportBarTenderCSV}
+            title="Export CSV formatted for BarTender label printing (uses selected items if checked, else current filter)"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
+          >
+            <Barcode size={15} /> BarTender CSV{selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
           </button>
           <button
             onClick={handleExportCSV}
