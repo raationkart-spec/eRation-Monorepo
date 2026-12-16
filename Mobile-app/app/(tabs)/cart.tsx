@@ -129,7 +129,7 @@ export default function CartScreen() {
 
   const deliveryFee = 3900;
   const freeThreshold = 39900;
-  const platformFee = 500;
+  const platformFee = 200;
   const isFreeDelivery = itemTotal >= freeThreshold;
   const potentialCoins = Math.floor(itemTotal / 1000);
   const grandTotal = Math.max(

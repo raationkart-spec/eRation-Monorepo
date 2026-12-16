@@ -10,6 +10,8 @@ generator client {
 enum Role {
   CUSTOMER
   ADMIN
+  CASHIER
+  MANAGER
 }
 
 enum OrderStatus {
@@ -32,6 +34,15 @@ enum PaymentMethod {
   COD
   RAZORPAY
   UPI
+  CASH
+  CARD
+  OTHER
+}
+
+enum OrderChannel {
+  ONLINE_WEB
+  ONLINE_MOBILE
+  POS
 }
 
 enum DiscountType {
@@ -47,11 +58,15 @@ model User {
   image         String?
   phone         String?   @unique
   role          Role      @default(CUSTOMER)
+  passwordHash  String?
+  isActive      Boolean   @default(true)
   tokenBalance  Int       @default(0)
   accounts      Account[]
   sessions      Session[]
   addresses     Address[]
   orders        Order[]
+  paymentsRecorded Payment[]
+  stockMovements StockMovement[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -130,6 +145,7 @@ model Product {
   orderItems        OrderItem[]
   flashDeals        FlashDeal[]
   bundleItems       BundleItem[]
+  stockMovements    StockMovement[]
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
 }
@@ -204,6 +220,7 @@ model Address {
 model Order {
   id            String             @id @default(cuid())
   orderNumber   String             @unique
+  channel       OrderChannel       @default(ONLINE_WEB)
   userId        String?
   user          User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
   customerName  String
@@ -226,9 +243,12 @@ model Order {
   notes         String?
   items         OrderItem[]
   statusHistory OrderStatusHistory[]
+  payments      Payment[]
+  idempotency   IdempotencyKey?
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
   deliveredAt   DateTime?
+  printedAt     DateTime?
 }
 
 model OrderItem {
@@ -322,5 +342,78 @@ model InventoryImport {
 
   @@index([fileHash])
   @@index([createdAt])
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount         Int           // in paise
+  tenderedAmount Int?          // in paise (CASH tendered)
+  changeAmount   Int?          // in paise (CASH change returned)
+  method         PaymentMethod
+  status         PaymentStatus @default(COLLECTED)
+  reference      String?       // UPI ref / Card last 4 / manual approval note
+  notes          String?
+  recordedById   String?
+  recordedBy     User?         @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  paidAt         DateTime      @default(now())
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([orderId])
+  @@index([recordedById])
+  @@index([createdAt])
+}
+
+model IdempotencyKey {
+  id          String    @id @default(cuid())
+  key         String    @unique
+  channel     String    @default("POS")
+  orderId     String?   @unique
+  order       Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  requestHash String?
+  response    Json?
+  statusCode  Int       @default(200)
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime?
+
+  @@index([expiresAt])
+}
+
+model OrderSequence {
+  prefix     String   @id // e.g. "POS-20261001" or "QC-20261001"
+  currentVal Int      @default(0)
+  updatedAt  DateTime @updatedAt
+}
+
+enum StockMovementType {
+  SALE_ONLINE
+  SALE_POS
+  CANCEL_RESTORE
+  RESTOCK_PURCHASE
+  EXCEL_IMPORT
+  IMPORT_ROLLBACK
+  MANUAL_ADJUSTMENT
+  DAMAGE_SHRINKAGE
+}
+
+model StockMovement {
+  id          String            @id @default(cuid())
+  productId   String
+  product     Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  delta       Int
+  beforeQty   Int
+  afterQty    Int
+  type        StockMovementType
+  referenceId String?
+  reason      String?
+  actorId     String?
+  actor       User?             @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt   DateTime          @default(now())
+
+  @@index([productId, createdAt])
+  @@index([referenceId])
+  @@index([type, createdAt])
 }
 

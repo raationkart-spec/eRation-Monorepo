@@ -39,6 +39,12 @@
         {
           "androidClientId": "vehpunfwibqmwezricdesqmr9eet09qgwrnyzekapgi"
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow QuickCart to access camera to scan product barcodes."
+        }
       ]
     ],
     "scheme": "semart"

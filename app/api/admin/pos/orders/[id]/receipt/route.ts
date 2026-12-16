@@ -1,0 +1,59 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
+import { formatReceipt } from "@/lib/pos/receiptFormatter";
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER", "CASHIER"]);
+    if (!authCheck.authorized) {
+      return authCheck.response!;
+    }
+
+    const { id } = await params;
+    if (!id || typeof id !== "string") {
+      return NextResponse.json({ error: "Order ID is required" }, { status: 400 });
+    }
+
+    // Lookup order by either cuid id or unique orderNumber
+    const order = await db.order.findFirst({
+      where: {
+        OR: [{ id }, { orderNumber: id }],
+      },
+      include: {
+        items: true,
+        payments: {
+          include: {
+            recordedBy: {
+              select: { id: true, name: true, email: true },
+            },
+          },
+        },
+        user: {
+          select: { id: true, name: true, email: true },
+        },
+      },
+    });
+
+    if (!order) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
+    const receipt = formatReceipt({
+      order,
+      payment: order.payments?.[0],
+      cashierName: order.payments?.[0]?.recordedBy?.name || order.user?.name || "Cashier",
+    });
+
+    return NextResponse.json({ success: true, receipt });
+  } catch (error: any) {
+    console.error("GET /api/admin/pos/orders/[id]/receipt error:", error);
+    return NextResponse.json(
+      { error: error.message || "Failed to fetch receipt" },
+      { status: 500 }
+    );
+  }
+}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
 
 export async function POST(
   request: NextRequest,
@@ -24,13 +25,27 @@ export async function POST(
     const emailParam = (body?.email || searchParams.get("email"))?.toLowerCase()?.trim();
     const phoneParam = (body?.phone || searchParams.get("phone"))?.trim();
 
-    const isOwner =
-      !order.userId ||
-      (session?.user?.id && order.userId === session.user.id) ||
-      (emailParam && order.user?.email?.toLowerCase() === emailParam) ||
-      (phoneParam && order.customerPhone?.includes(phoneParam.slice(-10)));
+    let isOwner = false;
+    if ((session?.user as any)?.role === "ADMIN") {
+      isOwner = true;
+    } else if (session?.user?.id && order.userId && order.userId === session.user.id) {
+      isOwner = true;
+    } else {
+      // Guest or tokenless verification: strictly require matching phone or user email
+      const cleanPhone = phoneParam ? phoneParam.replace(/\D/g, "").slice(-10) : "";
+      const orderPhone = order.customerPhone ? order.customerPhone.replace(/\D/g, "").slice(-10) : "";
+      const matchesPhone = Boolean(cleanPhone && orderPhone && cleanPhone === orderPhone);
+      const matchesEmail = Boolean(
+        emailParam &&
+        order.user?.email &&
+        order.user.email.toLowerCase() === emailParam
+      );
+      if (matchesPhone || matchesEmail) {
+        isOwner = true;
+      }
+    }
 
-    if ((session?.user as any)?.role !== "ADMIN" && !isOwner) {
+    if (!isOwner) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
@@ -41,21 +56,64 @@ export async function POST(
       );
     }
 
-    // Atomic cancellation transaction: revert stock & set status
+    // Atomic cancellation transaction: revert stock, tokens, and coupon
     const updatedOrder = await db.$transaction(async (tx) => {
-      for (const item of order.items) {
-        if (item.productId) {
-          await tx.product.update({
-            where: { id: item.productId },
-            data: { stockQty: { increment: item.quantity } },
-          });
-        }
+      // 1. Revert product stock using shared atomic restoration (aggregates duplicate lines, sorts IDs)
+      const validItems = order.items
+        .filter((item) => Boolean(item.productId))
+        .map((item) => ({ productId: item.productId!, quantity: item.quantity }));
+      if (validItems.length > 0) {
+        await restoreInventoryAtomic(tx, validItems, {
+          referenceId: order.id,
+          reason: `Customer cancelled order ${order.orderNumber}`,
+          actorId: order.userId,
+        });
       }
 
+      // 2. Refund redeemed tokens to customer
+      if (order.tokensRedeemed > 0 && order.userId) {
+        await tx.user.update({
+          where: { id: order.userId },
+          data: { tokenBalance: { increment: order.tokensRedeemed } },
+        });
+      }
+
+      // 3. Reverse tokens earned from this order
+      if (order.tokensEarned > 0 && order.userId) {
+        const currentUser = await tx.user.findUnique({
+          where: { id: order.userId },
+          select: { tokenBalance: true },
+        });
+        const currentBalance = currentUser?.tokenBalance ?? 0;
+        const newBalance = Math.max(0, currentBalance - order.tokensEarned);
+        await tx.user.update({
+          where: { id: order.userId },
+          data: { tokenBalance: newBalance },
+        });
+      }
+
+      // 4. Revert coupon usage count
+      if (order.couponCode) {
+        await tx.coupon.updateMany({
+          where: { code: order.couponCode, usedCount: { gt: 0 } },
+          data: { usedCount: { decrement: 1 } },
+        });
+      }
+
+      // 5. Update linked payment records if collected
+      if (order.paymentStatus === "COLLECTED") {
+        await tx.payment.updateMany({
+          where: { orderId: id },
+          data: { status: "REFUNDED" },
+        });
+      }
+
+      // 6. Update order status
       return await tx.order.update({
         where: { id },
         data: {
           status: "CANCELLED",
+          paymentStatus: order.paymentStatus === "COLLECTED" ? "REFUNDED" : order.paymentStatus,
           statusHistory: {
             create: {
               status: "CANCELLED",

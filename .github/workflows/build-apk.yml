@@ -78,8 +78,21 @@ jobs:
 
       - name: Configure Production Keystore and Signing
         working-directory: Mobile-app
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          cat release-keystore.b64 | base64 -d > android/app/release.keystore
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > android/app/release.keystore
+            echo "Successfully restored release.keystore from GitHub Secret ANDROID_RELEASE_KEYSTORE_B64"
+          elif [ -f release-keystore.b64 ]; then
+            echo "::warning::Restoring release.keystore from legacy repository file release-keystore.b64. Migrate to GitHub Secret ANDROID_RELEASE_KEYSTORE_B64."
+            cat release-keystore.b64 | base64 -d > android/app/release.keystore
+          else
+            echo "::error::Neither ANDROID_RELEASE_KEYSTORE_B64 secret nor release-keystore.b64 found!"
+            exit 1
+          fi
           node scripts/configure-release-signing.js
 
       - name: Make Gradle wrapper executable

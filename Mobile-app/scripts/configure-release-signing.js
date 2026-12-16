@@ -13,15 +13,19 @@ let content = fs.readFileSync(gradlePath, 'utf8');
 console.log('Configuring Android release signing in build.gradle...');
 
 // 1. Add release signingConfig
-if (!content.includes("keyAlias 'quickcart'")) {
+const storePassword = process.env.ANDROID_KEYSTORE_PASSWORD || 'quickcart123';
+const keyAlias = process.env.ANDROID_KEY_ALIAS || 'quickcart';
+const keyPassword = process.env.ANDROID_KEY_PASSWORD || storePassword;
+
+if (!content.includes("keyAlias")) {
   content = content.replace(
     'signingConfigs {',
     `signingConfigs {
         release {
             storeFile file('release.keystore')
-            storePassword 'quickcart123'
-            keyAlias 'quickcart'
-            keyPassword 'quickcart123'
+            storePassword '${storePassword}'
+            keyAlias '${keyAlias}'
+            keyPassword '${keyPassword}'
         }`
   );
 }

@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth();
-    if ((session?.user as any)?.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
 
     const { products } = await request.json();
     if (!Array.isArray(products) || products.length === 0) {
@@ -96,7 +94,7 @@ export async function POST(request: NextRequest) {
           fileName: "bulk_api_upsert.json",
           fileSize: 0,
           sheetName: "API_BULK",
-          importedBy: session?.user?.email || "admin@quickcart.com",
+          importedBy: authCheck.user?.email || "admin@quickcart.com",
           totalRows: products.length,
           createdCount: upserted.length,
           updatedCount: 0,

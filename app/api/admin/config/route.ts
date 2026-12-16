@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 
 export async function PUT(request: NextRequest) {
   try {
-    const session = await auth();
-    if ((session?.user as any)?.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authCheck = await assertAuthorizedRoles(["ADMIN"]);
+    if (!authCheck.authorized) return authCheck.response!;
 
     const body = await request.json();
     const {

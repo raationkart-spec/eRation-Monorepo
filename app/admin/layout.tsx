@@ -16,24 +16,46 @@ import {
   Shield,
   Zap,
   UtensilsCrossed,
+  Monitor,
+  Users,
+  Boxes,
+  BarChart3,
 } from "lucide-react";
 import clsx from "clsx";
+import { useSession, signOut } from "next-auth/react";
 import { ToastHost } from "@/components/toast";
 import { useAuth, useCatalog } from "@/lib/store";
 import { useHydrated } from "@/lib/useHydrated";
 import { AdminDashboardSkeleton } from "@/components/skeletons";
 
-const NAV = [
-  { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { href: "/admin/products", label: "Products", icon: Package },
-  { href: "/admin/categories", label: "Categories", icon: FolderTree },
-  { href: "/admin/discounts", label: "Discounts & Coupons", icon: Tag },
-  { href: "/admin/flash-deals", label: "Flash Deals", icon: Zap },
-  { href: "/admin/bundles", label: "Bundles", icon: UtensilsCrossed },
-  { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
-  { href: "/admin/banners", label: "Banners", icon: ImageIcon },
-  { href: "/admin/settings", label: "Settings", icon: Settings },
-];
+const getNavForRole = (userRole?: string) => {
+  if (userRole === "CASHIER") {
+    return [
+      { href: "/admin/pos", label: "POS Counter", icon: Monitor },
+    ];
+  }
+
+  const items = [
+    { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+    { href: "/admin/pos", label: "POS Counter", icon: Monitor },
+    { href: "/admin/inventory", label: "Inventory & Ledger", icon: Boxes },
+    { href: "/admin/products", label: "Products", icon: Package },
+    { href: "/admin/categories", label: "Categories", icon: FolderTree },
+    { href: "/admin/discounts", label: "Discounts & Coupons", icon: Tag },
+    { href: "/admin/flash-deals", label: "Flash Deals", icon: Zap },
+    { href: "/admin/bundles", label: "Bundles", icon: UtensilsCrossed },
+    { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
+    { href: "/admin/banners", label: "Banners", icon: ImageIcon },
+    { href: "/admin/reports", label: "Daily Reports", icon: BarChart3 },
+  ];
+
+  if (userRole === "ADMIN") {
+    items.push({ href: "/admin/staff", label: "Staff Management", icon: Users });
+    items.push({ href: "/admin/settings", label: "Settings", icon: Settings });
+  }
+
+  return items;
+};
 
 export default function AdminLayout({
   children,
@@ -44,25 +66,38 @@ export default function AdminLayout({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const hydrated = useHydrated();
+  const { data: session, status } = useSession();
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
   const config = useCatalog((s) => s.config);
   const isStoreOpen = (config as any).isStoreOpen !== false;
 
   const isLoginPage = pathname === "/admin/login";
-  const isAdmin = user?.role === "ADMIN";
+  const isPosPage = pathname === "/admin/pos";
+  const role = user?.role || (session?.user as any)?.role;
+  const isAdminOrManager = role === "ADMIN" || role === "MANAGER";
+  const hasAccess = isAdminOrManager || (isPosPage && role === "CASHIER");
 
-  // Gate: non-admins are sent to the admin login screen.
+  // Gate: non-admins are sent to login or redirected appropriately.
   useEffect(() => {
-    if (!isLoginPage && hydrated && !isAdmin) {
-      router.replace("/admin/login");
+    if (status === "loading") return;
+    if (isLoginPage) return;
+
+    if (hydrated) {
+      if (!role) {
+        router.replace("/admin/login");
+      } else if (role === "CASHIER" && !isPosPage) {
+        router.replace("/admin/pos");
+      } else if (!hasAccess) {
+        router.replace("/admin/login");
+      }
     }
-  }, [isLoginPage, hydrated, isAdmin, router]);
+  }, [isLoginPage, isPosPage, hydrated, role, hasAccess, status, router]);
 
   // The login screen renders standalone (no sidebar, no gate).
   if (isLoginPage) return <>{children}</>;
 
-  if (!hydrated || !isAdmin) {
+  if (!hydrated || status === "loading" || !hasAccess) {
     return (
       <div className="min-h-screen bg-slate-50 p-6">
         <AdminDashboardSkeleton />
@@ -91,11 +126,11 @@ export default function AdminLayout({
 
       <div className="flex-1 space-y-1 px-3 py-4">
         <div className="px-3 pb-2 text-2xs font-extrabold uppercase tracking-widest text-slate-500">
-          Management
+          {role === "CASHIER" ? "POS Terminal" : "Management"}
         </div>
-        {NAV.map((n) => {
+        {getNavForRole(role).map((n) => {
           const Icon = n.icon;
-          const active = isActive(n.href, n.exact);
+          const active = isActive(n.href, (n as any).exact);
           return (
             <Link
               key={n.href}
@@ -117,17 +152,20 @@ export default function AdminLayout({
 
       <div className="m-3 space-y-2 border-t border-slate-800 pt-3">
         <div className="px-3 py-1 flex items-center justify-between text-xs text-slate-400">
-          <span className="truncate">{user?.email || "Admin User"}</span>
-          <Shield size={14} className="text-orange-400" />
+          <span className="truncate">{user?.email || session?.user?.email || "Staff User"}</span>
+          <span className="text-2xs font-bold px-1.5 py-0.5 rounded bg-slate-800 text-orange-400">
+            {role || "STAFF"}
+          </span>
         </div>
         <button
-          onClick={() => {
+          onClick={async () => {
             logout();
+            await signOut({ redirect: false });
             router.replace("/admin/login");
           }}
           className="flex w-full items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold text-red-400 hover:bg-slate-800/80 transition"
         >
-          <LogOut size={15} /> Log out Admin
+          <LogOut size={15} /> Log out ({role || "Staff"})
         </button>
       </div>
     </nav>

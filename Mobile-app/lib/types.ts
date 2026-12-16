@@ -151,6 +151,7 @@ export interface OrderStatusEvent {
 export interface Order {
   id: string;
   orderNumber: string;
+  channel?: "ONLINE_WEB" | "ONLINE_MOBILE" | "POS";
   items: OrderItem[];
   address: Omit<Address, "id" | "isDefault">;
   status: OrderStatus;

@@ -8,6 +8,9 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "vitest run",
+    "desktop:start": "npm --prefix desktop start",
+    "desktop:dev": "npm --prefix desktop run dev",
+    "desktop:dist": "npm --prefix desktop run dist",
     "postinstall": "prisma generate"
   },
   "dependencies": {

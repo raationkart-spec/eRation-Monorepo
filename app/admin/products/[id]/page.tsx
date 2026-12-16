@@ -41,7 +41,7 @@ export default function EditProductPage({
     const n = parseInt(change);
     if (!n) return;
     try {
-      const nextStock = Math.max(0, product.stockQty + sign * n);
+      const nextStock = product.stockQty + sign * n; // Preserves signed negative inventory
       upsertProduct({ ...product, stockQty: nextStock });
       const res = await fetch("/api/admin/products", {
         method: "PUT",
@@ -54,7 +54,11 @@ export default function EditProductPage({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update stock");
       upsertProduct(data.product);
-      show(`Stock ${sign > 0 ? "added" : "removed"}: ${n} (${reason}) ✅`);
+      show(
+        nextStock < 0
+          ? `Stock adjusted to ${nextStock} units (Shortage: Deficit recorded) ⚠️`
+          : `Stock ${sign > 0 ? "added" : "removed"}: ${n} (${reason}) ✅`
+      );
       setChange("");
     } catch (err: any) {
       show(err.message || "Failed to update stock");

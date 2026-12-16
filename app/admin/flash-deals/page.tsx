@@ -168,7 +168,7 @@ export default function AdminFlashDealsPage() {
         })}
         {deals.length === 0 && (
           <div className="col-span-full py-12 text-center text-slate-400">
-            No flash deals yet. Click "New Flash Deal" above.
+            No flash deals yet. Click &quot;New Flash Deal&quot; above.
           </div>
         )}
       </div>

@@ -10,8 +10,9 @@ export type OrderStatus =
   | "CANCELLED";
 
 export type PaymentStatus = "PENDING" | "COLLECTED" | "FAILED" | "REFUNDED";
-export type PaymentMethod = "COD" | "RAZORPAY" | "UPI";
-export type Role = "CUSTOMER" | "ADMIN";
+export type PaymentMethod = "COD" | "RAZORPAY" | "UPI" | "CASH" | "CARD" | "OTHER";
+export type Role = "CUSTOMER" | "ADMIN" | "CASHIER" | "MANAGER";
+export type OrderChannel = "ONLINE_WEB" | "ONLINE_MOBILE" | "POS";
 
 export interface Category {
   id: string;
@@ -161,9 +162,72 @@ export interface OrderStatusEvent {
   at: string; // ISO
 }
 
+export interface Payment {
+  id: string;
+  orderId: string;
+  amount: number;
+  tenderedAmount?: number | null;
+  changeAmount?: number | null;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  reference?: string | null;
+  notes?: string | null;
+  recordedById?: string | null;
+  recordedByName?: string | null;
+  paidAt: string;
+  createdAt: string;
+}
+
+export interface ReceiptItem {
+  name: string;
+  unit: string;
+  quantity: number;
+  price: number;
+  total: number;
+}
+
+export interface ReceiptData {
+  orderId: string;
+  orderNumber: string;
+  storeName: string;
+  storeAddress: string;
+  storePhone?: string;
+  cashierName?: string;
+  channel: OrderChannel;
+  customerName?: string;
+  customerPhone?: string;
+  createdAt: string;
+  items: ReceiptItem[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  paymentMethod: PaymentMethod;
+  amountPaid: number;
+  tendered?: number;
+  changeDue?: number;
+  reference?: string | null;
+}
+
+export interface POSOrderPayload {
+  idempotencyKey: string;
+  items: Array<{ productId: string; quantity: number }>;
+  payment: {
+    method: "CASH" | "UPI" | "CARD" | "OTHER";
+    amount: number; // paise
+    tendered?: number; // paise
+    reference?: string | null;
+  };
+  customer?: {
+    name?: string;
+    phone?: string;
+  };
+  notes?: string;
+}
+
 export interface Order {
   id: string;
   orderNumber: string;
+  channel?: OrderChannel;
   items: OrderItem[];
   address: Omit<Address, "id" | "isDefault">;
   status: OrderStatus;
@@ -184,6 +248,7 @@ export interface Order {
   statusHistory: OrderStatusEvent[];
   customerName: string;
   customerPhone: string;
+  payments?: Payment[];
 }
 
 export interface User {
