@@ -10,6 +10,10 @@ declare global {
       isElectron: boolean;
       getPrinters: () => Promise<Array<{ name: string; isDefault: boolean; status?: number }>>;
       printReceipt: (receipt: ReceiptData, printerName?: string) => Promise<{ success: boolean; error?: string }>;
+      printOrderSlip?: (order: any, printerName?: string) => Promise<{ success: boolean; error?: string }>;
+      getPrintQueueStatus?: () => Promise<{ queued: number; processing: boolean; failedCount: number; failedJobs: any[] }>;
+      retryFailedPrints?: () => Promise<{ attempted: number; succeeded: number; remaining: number }>;
+      clearFailedPrints?: () => Promise<{ success: boolean; remaining: number }>;
       testPrint: (printerName?: string) => Promise<{ success: boolean; error?: string }>;
       getSettings?: () => Promise<{ printerName?: string; paperWidth?: "58mm" | "80mm"; terminalId?: string }>;
       setSettings?: (settings: { printerName?: string; paperWidth?: "58mm" | "80mm"; terminalId?: string }) => Promise<{ success: boolean }>;

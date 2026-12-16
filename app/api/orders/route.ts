@@ -44,6 +44,9 @@ export async function GET(request: NextRequest) {
       whereClause = { id: "none" };
     }
 
+    const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit")) || 50));
+    const cursor = searchParams.get("cursor")?.trim() || undefined;
+
     const orders = await db.order.findMany({
       where: whereClause,
       include: {
@@ -51,9 +54,15 @@ export async function GET(request: NextRequest) {
         statusHistory: { orderBy: { at: "asc" } },
       },
       orderBy: { createdAt: "desc" },
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
 
-    return NextResponse.json({ orders });
+    const hasMore = orders.length > limit;
+    const pageOrders = hasMore ? orders.slice(0, limit) : orders;
+    const nextCursor = hasMore ? pageOrders[pageOrders.length - 1]?.id : null;
+
+    return NextResponse.json({ orders: pageOrders, nextCursor, hasMore });
   } catch (error) {
     console.error("GET /api/orders error:", error);
     return NextResponse.json(

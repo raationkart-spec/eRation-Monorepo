@@ -32,9 +32,9 @@ export async function POST(request: NextRequest) {
       return authCheck.response!;
     }
 
-    // Rate-limit cashier checkouts: 60 checkouts / minute per cashier user ID
+    // Rate-limit cashier checkouts: 180 checkouts / minute per cashier user ID (busy rush-hour support)
     const cashierId = authCheck.user!.id;
-    if (!rateLimit(`pos-checkout:${cashierId}`, 60, 60 * 1000)) {
+    if (!rateLimit(`pos-checkout:${cashierId}`, 180, 60 * 1000)) {
       return NextResponse.json(
         { error: "Too many checkout requests. Please slow down." },
         { status: 429 }

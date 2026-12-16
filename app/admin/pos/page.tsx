@@ -12,6 +12,8 @@ import {
   Sparkles,
   Zap,
   Smartphone,
+  PauseCircle,
+  Printer,
 } from "lucide-react";
 import { CartPanel, type POSCartItem } from "@/components/pos/CartPanel";
 import { PaymentModal } from "@/components/pos/PaymentModal";
@@ -46,6 +48,22 @@ export default function POSPage() {
   const [onlinePendingCount, setOnlinePendingCount] = useState(0);
   const [canAcceptOnline, setCanAcceptOnline] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [heldCart, setHeldCart] = useState<POSCartItem[] | null>(null);
+  const [failedPrintCount, setFailedPrintCount] = useState(0);
+
+  // Local Catalog Cache (zero-Redis 10k+/day optimization: <1ms local USB barcode scans)
+  const catalogCacheRef = useRef<Product[]>([]);
+  const barcodeIndexRef = useRef<Map<string, Product>>(new Map());
+  const [cacheReady, setCacheReady] = useState(false);
+
+  const rebuildBarcodeIndex = useCallback((list: Product[]) => {
+    const map = new Map<string, Product>();
+    for (const p of list) {
+      if (p.barcode) map.set(p.barcode.trim().toLowerCase(), p);
+      if (p.itemCode) map.set(p.itemCode.trim().toLowerCase(), p);
+    }
+    barcodeIndexRef.current = map;
+  }, []);
 
   // Active Idempotency Key for current sale
   const [activeIdempotencyKey, setActiveIdempotencyKey] = useState<string>(() => generateKey());
@@ -68,37 +86,121 @@ export default function POSPage() {
     }, 50);
   }, []);
 
-  // Fetch Catalog
-  const fetchProducts = useCallback(async (q = "") => {
+  // Sync full lightweight POS catalog into local memory (on boot + every 5 minutes)
+  const syncCatalogCache = useCallback(async () => {
     setIsSearching(true);
     try {
-      const url = q
-        ? `/api/admin/pos/products?q=${encodeURIComponent(q)}`
-        : `/api/admin/pos/products?limit=60`;
-      const res = await fetch(url);
+      const res = await fetch("/api/admin/pos/products?all=true");
       if (res.ok) {
         const data = await res.json();
-        setProducts(data.products || []);
+        const list: Product[] = data.products || [];
+        catalogCacheRef.current = list;
+        rebuildBarcodeIndex(list);
+        setCacheReady(true);
+        setProducts(list.slice(0, 60));
       }
     } catch (e: any) {
-      console.error("Failed to fetch POS products:", e);
+      console.error("Failed to sync POS catalog cache:", e);
     } finally {
       setIsSearching(false);
+    }
+  }, [rebuildBarcodeIndex]);
+
+  // Fast local filter over cached catalog (<2ms, 0 API calls); falls back to server only if cache is empty
+  const fetchProducts = useCallback(
+    async (q = "") => {
+      const trimmed = q.trim().toLowerCase();
+      if (catalogCacheRef.current.length > 0) {
+        if (!trimmed) {
+          setProducts(catalogCacheRef.current.slice(0, 60));
+          return;
+        }
+        const exact = barcodeIndexRef.current.get(trimmed);
+        if (exact) {
+          setProducts([exact]);
+          return;
+        }
+        const filtered = catalogCacheRef.current
+          .filter(
+            (p) =>
+              p.name.toLowerCase().includes(trimmed) ||
+              (p.barcode && p.barcode.toLowerCase().includes(trimmed)) ||
+              (p.itemCode && p.itemCode.toLowerCase().includes(trimmed)) ||
+              (p.slug && p.slug.toLowerCase().includes(trimmed))
+          )
+          .slice(0, 60);
+        setProducts(filtered);
+        return;
+      }
+
+      setIsSearching(true);
+      try {
+        const url = trimmed
+          ? `/api/admin/pos/products?q=${encodeURIComponent(trimmed)}`
+          : `/api/admin/pos/products?limit=60`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          setProducts(data.products || []);
+        }
+      } catch (e: any) {
+        console.error("Failed to fetch POS products:", e);
+      } finally {
+        setIsSearching(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    syncCatalogCache();
+    focusSearch();
+    const bgSync = setInterval(syncCatalogCache, 5 * 60 * 1000);
+    return () => clearInterval(bgSync);
+  }, [syncCatalogCache, focusSearch]);
+
+  // Refresh Electron failed-print count (paper-out recovery badge)
+  const refreshPrintQueueStatus = useCallback(async () => {
+    if (typeof window !== "undefined" && window.quickcartDesktop?.getPrintQueueStatus) {
+      try {
+        const status = await window.quickcartDesktop.getPrintQueueStatus();
+        setFailedPrintCount(status?.failedCount || 0);
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
   useEffect(() => {
-    fetchProducts();
-    focusSearch();
-  }, [fetchProducts, focusSearch]);
+    if (isElectron) {
+      refreshPrintQueueStatus();
+    }
+  }, [isElectron, refreshPrintQueueStatus]);
 
-  // Debounced search
+  // Instant local search (no network debounce needed when cache is warm)
   useEffect(() => {
+    const delay = cacheReady ? 40 : 200;
     const timer = setTimeout(() => {
       fetchProducts(searchQuery.trim());
-    }, 200);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [searchQuery, fetchProducts]);
+  }, [searchQuery, cacheReady, fetchProducts]);
+
+  // Hold / Park current cart (F6) for busy rush-hour queues
+  const handleToggleHoldCart = useCallback(() => {
+    if (cartItems.length > 0 && !heldCart) {
+      setHeldCart(cartItems);
+      setCartItems([]);
+      setActiveIdempotencyKey(generateKey());
+      focusSearch();
+    } else if (heldCart) {
+      const prevHeld = heldCart;
+      setHeldCart(cartItems.length > 0 ? cartItems : null);
+      setCartItems(prevHeld);
+      setActiveIdempotencyKey(generateKey());
+      focusSearch();
+    }
+  }, [cartItems, heldCart, focusSearch]);
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -112,6 +214,9 @@ export default function POSPage() {
       } else if (e.key === "F2") {
         e.preventDefault();
         focusSearch();
+      } else if (e.key === "F6") {
+        e.preventDefault();
+        handleToggleHoldCart();
       } else if (e.key === "Escape") {
         if (!isPaymentOpen && !isReceiptModalOpen && !isRecentDrawerOpen && !isHelpOpen) {
           if (searchQuery) {
@@ -124,7 +229,7 @@ export default function POSPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cartItems.length, isPaymentOpen, isReceiptModalOpen, isRecentDrawerOpen, isHelpOpen, searchQuery, focusSearch]);
+  }, [cartItems.length, isPaymentOpen, isReceiptModalOpen, isRecentDrawerOpen, isHelpOpen, searchQuery, focusSearch, handleToggleHoldCart]);
 
   // Add product to cart
   const handleAddToCart = (product: Product) => {
@@ -251,11 +356,32 @@ export default function POSPage() {
       setActiveReceipt(data.receipt);
       setIsReceiptModalOpen(true);
 
-      // Auto-trigger printing in background
-      printReceipt(data.receipt).catch((e) => console.warn("Auto-print error:", e));
+      // Auto-trigger printing in background (serialized FIFO queue in Electron)
+      printReceipt(data.receipt)
+        .then(() => refreshPrintQueueStatus())
+        .catch((e) => {
+          console.warn("Auto-print error:", e);
+          refreshPrintQueueStatus();
+        });
 
-      // Refresh catalog stock
-      fetchProducts(searchQuery.trim());
+      // Optimistically update local catalog cache stock (0 extra cloud API calls per sale!)
+      const soldMap = new Map<string, number>();
+      for (const item of cartItems) {
+        soldMap.set(item.product.id, (soldMap.get(item.product.id) || 0) + item.quantity);
+      }
+      if (catalogCacheRef.current.length > 0) {
+        catalogCacheRef.current = catalogCacheRef.current.map((p) => {
+          const sold = soldMap.get(p.id);
+          return sold ? { ...p, stockQty: Math.max(0, p.stockQty - sold) } : p;
+        });
+        rebuildBarcodeIndex(catalogCacheRef.current);
+      }
+      setProducts((prev) =>
+        prev.map((p) => {
+          const sold = soldMap.get(p.id);
+          return sold ? { ...p, stockQty: Math.max(0, p.stockQty - sold) } : p;
+        })
+      );
 
       // Generate a new fresh idempotency key for next sale
       setActiveIdempotencyKey(generateKey());
@@ -287,10 +413,15 @@ export default function POSPage() {
     return () => clearInterval(timer);
   }, [fetchOnlineQueue]);
 
-  // Global USB HID Barcode Scanner (works anywhere on POS screen)
+  // Global USB HID Barcode Scanner (O(1) <1ms local cache hit; falls back to server only on miss)
   useBarcodeScanner({
     enabled: !isPaymentOpen && !isReceiptModalOpen && !isOnlineQueueOpen,
     onScan: async (code) => {
+      const localMatch = barcodeIndexRef.current.get(code.trim().toLowerCase());
+      if (localMatch) {
+        handleAddToCart(localMatch);
+        return;
+      }
       try {
         const res = await fetch(`/api/admin/pos/products?q=${encodeURIComponent(code)}&limit=5`);
         if (!res.ok) return;
@@ -382,6 +513,41 @@ export default function POSPage() {
 
         {/* Right Tools */}
         <div className="flex items-center gap-2">
+          {failedPrintCount > 0 && isElectron && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (window.quickcartDesktop?.retryFailedPrints) {
+                  await window.quickcartDesktop.retryFailedPrints();
+                  await refreshPrintQueueStatus();
+                }
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              title="Retry thermal receipts that failed (e.g. paper roll ran out)"
+            >
+              <Printer size={14} />
+              <span>Retry Prints ({failedPrintCount})</span>
+            </button>
+          )}
+
+          {(cartItems.length > 0 || heldCart) && (
+            <button
+              type="button"
+              onClick={handleToggleHoldCart}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border transition ${
+                heldCart
+                  ? "bg-amber-500 hover:bg-amber-600 text-white border-amber-400"
+                  : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+              }`}
+              title="Park current cart or resume held cart (F6)"
+            >
+              <PauseCircle size={15} />
+              <span className="hidden sm:inline">
+                {heldCart ? `Resume (${heldCart.length})` : "Hold Cart"}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {

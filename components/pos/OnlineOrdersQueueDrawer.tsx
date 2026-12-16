@@ -93,8 +93,12 @@ export function OnlineOrdersQueueDrawer({
       }
 
       // Print 80mm RETSOL RTP-81 packing slip ONLY after Admin/Manager accepts
-      const html = generateOnlineOrderSlipHtml(order, paperWidth);
-      printHtmlSlip(html);
+      if (typeof window !== "undefined" && window.quickcartDesktop?.isElectron && window.quickcartDesktop.printOrderSlip) {
+        await window.quickcartDesktop.printOrderSlip(order);
+      } else {
+        const html = generateOnlineOrderSlipHtml(order, paperWidth);
+        printHtmlSlip(html);
+      }
       onRefresh();
     } catch {
       setError("Network error while accepting order");
@@ -103,7 +107,11 @@ export function OnlineOrdersQueueDrawer({
     }
   };
 
-  const handleReprint = (order: OnlineQueueOrder) => {
+  const handleReprint = async (order: OnlineQueueOrder) => {
+    if (typeof window !== "undefined" && window.quickcartDesktop?.isElectron && window.quickcartDesktop.printOrderSlip) {
+      await window.quickcartDesktop.printOrderSlip(order);
+      return;
+    }
     const html = generateOnlineOrderSlipHtml(order, paperWidth);
     printHtmlSlip(html);
   };

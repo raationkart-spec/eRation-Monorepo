@@ -148,6 +148,10 @@ model Product {
   stockMovements    StockMovement[]
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
+
+  @@index([barcode])
+  @@index([isActive, sortOrder, name])
+  @@index([categorySlug, isActive])
 }
 
 model FlashDeal {
@@ -249,6 +253,12 @@ model Order {
   updatedAt     DateTime           @updatedAt
   deliveredAt   DateTime?
   printedAt     DateTime?
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([channel, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([customerPhone])
 }
 
 model OrderItem {
@@ -264,6 +274,9 @@ model OrderItem {
   mrp       Int
   quantity  Int
   subtotal  Int
+
+  @@index([orderId])
+  @@index([productId])
 }
 
 model OrderStatusHistory {

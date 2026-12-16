@@ -42,6 +42,29 @@ export async function generateOrderNumber(
   const dateStr = getStoreLocalDateString();
   const sequenceKey = `${prefix}-${dateStr}`;
 
+  // Fast path: lock-free PostgreSQL native SEQUENCE (zero row-lock contention under 10k+/day bursts)
+  if (typeof (tx as any)?.$queryRaw === "function") {
+    try {
+      const rows = (await (tx as any).$queryRaw`SELECT nextval('order_number_seq')::text AS val`) as Array<{
+        val: string;
+      }>;
+      const parsed = Number(rows?.[0]?.val);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        const padded = parsed > 9999 ? String(parsed) : String(parsed).padStart(4, "0");
+        return `${prefix}-${dateStr}-${padded}`;
+      }
+    } catch (seqErr: any) {
+      // Fall back to OrderSequence table only if the native sequence has not been migrated yet (42P01)
+      const msg = String(seqErr?.message || "");
+      const code = seqErr?.code || seqErr?.meta?.code;
+      const isMissingSequence =
+        code === "42P01" || msg.includes("order_number_seq") || msg.includes("does not exist");
+      if (!isMissingSequence) {
+        throw seqErr;
+      }
+    }
+  }
+
   if (!(tx as any)?.orderSequence?.upsert) {
     throw new Error(
       `OrderSequence model is missing from transaction client. Check that database migrations are applied.`
