@@ -235,72 +235,71 @@ export default function CheckoutScreen() {
     }
 
     setPlacing(true);
-
-    const orderItems = cartProductMap.map(({ item, product }) => {
-      const price = item.overridePrice ?? product.price;
-      return {
-        productId: product.id,
-        name: product.name,
-        unit: product.unit,
-        emoji: product.emoji || "📦",
-        imageUrl: product.imageUrl,
-        price,
-        mrp: product.mrp,
-        quantity: item.quantity,
-        subtotal: price * item.quantity,
-      };
-    });
-
-    const newOrderNumber = "QC" + Math.floor(100000 + Math.random() * 900000);
-    const nowIso = new Date().toISOString();
-
-    const orderPayload: Order = {
-      id: "ord_" + Date.now(),
-      orderNumber: newOrderNumber,
-      channel: "ONLINE_MOBILE",
-      items: orderItems,
-      address: {
-        name: finalAddress.name,
-        phone: finalAddress.phone,
-        line1: finalAddress.line1,
-        line2: finalAddress.line2 || "",
-        landmark: finalAddress.landmark || "",
-        city: finalAddress.city,
-        state: finalAddress.state,
-        pincode: finalAddress.pincode,
-        label: finalAddress.label,
-      },
-      status: "PLACED",
-      paymentMethod,
-      paymentStatus: paymentMethod === "COD" ? "PENDING" : "COLLECTED",
-      subtotal: itemTotal,
-      deliveryFee: actualDeliveryFee,
-      platformFee,
-      discount: appliedCoupon?.discount || 0,
-      couponCode: appliedCoupon?.code,
-      tokenDiscount,
-      tokensEarned: Math.floor(itemTotal / 1000),
-      tokensRedeemed: tokensApplied,
-      total: grandTotal,
-      notes,
-      createdAt: nowIso,
-      statusHistory: [
-        {
-          status: "PLACED",
-          note: "Order received by Semart",
-          at: nowIso,
-        },
-      ],
-      customerName: user?.name || finalAddress.name || "Customer",
-      customerPhone: user?.phone || finalAddress.phone || "",
-      customerEmail: user?.email || "",
-    };
-
-    let serverOrderId = orderPayload.id;
-    let serverOrderNumber = orderPayload.orderNumber;
-    let earnedCoins = Math.floor(itemTotal / 1000);
-
     try {
+      const orderItems = cartProductMap.map(({ item, product }) => {
+        const price = item.overridePrice ?? product.price;
+        return {
+          productId: product.id,
+          name: product.name,
+          unit: product.unit,
+          emoji: product.emoji || "📦",
+          imageUrl: product.imageUrl,
+          price,
+          mrp: product.mrp,
+          quantity: item.quantity,
+          subtotal: price * item.quantity,
+        };
+      });
+
+      const newOrderNumber = "QC" + Math.floor(100000 + Math.random() * 900000);
+      const nowIso = new Date().toISOString();
+
+      const orderPayload: Order = {
+        id: "ord_" + Date.now(),
+        orderNumber: newOrderNumber,
+        channel: "ONLINE_MOBILE",
+        items: orderItems,
+        address: {
+          name: finalAddress.name || formName.trim() || "Customer",
+          phone: finalAddress.phone || formPhone.trim() || "",
+          line1: finalAddress.line1 || "",
+          line2: finalAddress.line2 || "",
+          landmark: finalAddress.landmark || "",
+          city: finalAddress.city || "Siliguri",
+          state: finalAddress.state || "West Bengal",
+          pincode: finalAddress.pincode || "734001",
+          label: finalAddress.label || "Home",
+        },
+        status: "PLACED",
+        paymentMethod,
+        paymentStatus: paymentMethod === "COD" ? "PENDING" : "COLLECTED",
+        subtotal: itemTotal,
+        deliveryFee: actualDeliveryFee,
+        platformFee,
+        discount: appliedCoupon?.discount || 0,
+        couponCode: appliedCoupon?.code,
+        tokenDiscount,
+        tokensEarned: Math.floor(itemTotal / 1000),
+        tokensRedeemed: tokensApplied,
+        total: grandTotal,
+        notes,
+        createdAt: nowIso,
+        statusHistory: [
+          {
+            status: "PLACED",
+            note: "Order received by Semart",
+            at: nowIso,
+          },
+        ],
+        customerName: user?.name || finalAddress.name || "Customer",
+        customerPhone: user?.phone || finalAddress.phone || "",
+        customerEmail: user?.email || "",
+      };
+
+      let serverOrderId = orderPayload.id;
+      let serverOrderNumber = orderPayload.orderNumber;
+      let earnedCoins = Math.floor(itemTotal / 1000);
+
       const res = await api.createOrder(
         {
           ...orderPayload,
@@ -311,7 +310,6 @@ export default function CheckoutScreen() {
       );
 
       if (!res.success) {
-        setPlacing(false);
         const msg = res.error || "Failed to place order. Please try again.";
         setCheckoutError(msg);
         setToastMessage(msg);
@@ -327,30 +325,29 @@ export default function CheckoutScreen() {
       if (typeof res.tokensEarned === "number") {
         earnedCoins = res.tokensEarned;
       }
+
+      const finalizedOrder: Order = {
+        ...orderPayload,
+        id: serverOrderId,
+        orderNumber: serverOrderNumber,
+        tokensEarned: earnedCoins,
+      };
+
+      // Update local token balance
+      setTokenBalance(Math.max(0, tokenBalance - tokensApplied + earnedCoins));
+
+      addOrder(finalizedOrder);
+      clearCart();
+      setAppliedCoupon(null);
+
+      router.replace(`/order-details/${finalizedOrder.id}`);
     } catch (e: any) {
-      setPlacing(false);
-      const msg = e.message || "Network error. Please check your internet connection.";
+      const msg = e?.message || "Could not place order. Please try again.";
       setCheckoutError(msg);
       setToastMessage(msg);
-      return;
+    } finally {
+      setPlacing(false);
     }
-
-    const finalizedOrder: Order = {
-      ...orderPayload,
-      id: serverOrderId,
-      orderNumber: serverOrderNumber,
-      tokensEarned: earnedCoins,
-    };
-
-    // Update local token balance
-    setTokenBalance(Math.max(0, tokenBalance - tokensApplied + earnedCoins));
-
-    addOrder(finalizedOrder);
-    clearCart();
-    setAppliedCoupon(null);
-    setPlacing(false);
-
-    router.replace(`/order-details/${finalizedOrder.id}`);
   };
 
   return (

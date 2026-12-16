@@ -318,7 +318,7 @@ export const api = {
             headers,
             body: JSON.stringify(orderPayload),
           },
-          30000
+          18000
         );
 
       let res: Response;
