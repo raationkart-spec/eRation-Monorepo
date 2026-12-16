@@ -31,6 +31,7 @@ export default function ProductDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [product, setProduct] = useState<Product | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
   useEffect(() => {
     async function loadData() {
@@ -76,8 +77,6 @@ export default function ProductDetailScreen() {
       </SafeAreaView>
     );
   }
-
-  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
   const discount = discountPercent(product.mrp, product.price);
   const savings = Math.max(0, product.mrp - product.price);
