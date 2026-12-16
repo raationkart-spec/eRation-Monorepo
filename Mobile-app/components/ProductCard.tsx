@@ -1,9 +1,9 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet, Image } from "react-native";
 import { useRouter } from "expo-router";
-import { ShoppingBag } from "lucide-react-native";
 import type { Product } from "../lib/types";
 import { discountPercent, formatMoney } from "../lib/format";
+import { SEMART_COLORS } from "../lib/theme";
 import { AddToCartButton } from "./AddToCartButton";
 
 interface ProductCardProps {
@@ -24,7 +24,7 @@ export function ProductCard({ product }: ProductCardProps) {
       <TouchableOpacity
         style={styles.imageContainer}
         onPress={() => router.push(`/product/${product.slug}`)}
-        activeOpacity={0.8}
+        activeOpacity={0.85}
       >
         {discount > 0 ? (
           <View style={styles.discountBadge}>
@@ -33,26 +33,29 @@ export function ProductCard({ product }: ProductCardProps) {
         ) : null}
 
         {product.imageUrl ? (
-          <Image source={{ uri: product.imageUrl }} style={styles.productImage} resizeMode="contain" />
+          <Image
+            source={{ uri: product.imageUrl }}
+            style={styles.productImage}
+            resizeMode="contain"
+          />
         ) : (
-          <ShoppingBag size={34} color="#cbd5e1" />
+          <Text style={styles.emojiFallback}>{product.emoji || "📦"}</Text>
         )}
       </TouchableOpacity>
 
       <TouchableOpacity
         onPress={() => router.push(`/product/${product.slug}`)}
-        activeOpacity={0.8}
+        activeOpacity={0.85}
       >
         <Text style={styles.productTitle} numberOfLines={2}>
           {product.name}
         </Text>
       </TouchableOpacity>
 
-      <Text style={styles.unitText}>{product.unit}</Text>
-
-      {lowStock ? (
-        <Text style={styles.lowStockText}>Only {product.stockQty} left in stock</Text>
-      ) : null}
+      <Text style={styles.unitText} numberOfLines={1}>
+        {product.unit}
+        {lowStock ? ` · Only ${product.stockQty} left` : ""}
+      </Text>
 
       <View style={styles.footerRow}>
         <View style={styles.priceContainer}>
@@ -72,84 +75,81 @@ export function ProductCard({ product }: ProductCardProps) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 14,
-    padding: 8,
-    margin: 3,
+    borderColor: SEMART_COLORS.line,
+    borderRadius: 17,
+    padding: 10,
+    margin: 4,
     flex: 1,
   },
   imageContainer: {
-    height: 95,
-    backgroundColor: "#f8fafc",
-    borderRadius: 10,
+    height: 104,
+    backgroundColor: SEMART_COLORS.imageWell,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
     position: "relative",
-    marginBottom: 6,
+    marginBottom: 8,
   },
   discountBadge: {
     position: "absolute",
-    top: 4,
-    left: 4,
-    backgroundColor: "#ea580c",
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 6,
+    top: 6,
+    left: 6,
+    backgroundColor: SEMART_COLORS.greenBg,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 5,
     zIndex: 2,
   },
   discountText: {
-    color: "#ffffff",
-    fontSize: 8,
+    color: SEMART_COLORS.green,
+    fontSize: 9,
     fontWeight: "900",
   },
   productImage: {
     width: "85%",
     height: "85%",
   },
+  emojiFallback: {
+    fontSize: 42,
+  },
   productTitle: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: "700",
-    color: "#0f172a",
-    minHeight: 32,
-    lineHeight: 16,
+    color: SEMART_COLORS.navy,
+    minHeight: 34,
+    lineHeight: 17,
   },
   unitText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: "600",
-    color: "#94a3b8",
-    marginTop: 1,
-  },
-  lowStockText: {
-    fontSize: 9,
-    fontWeight: "700",
-    color: "#d97706",
-    marginTop: 1,
+    color: SEMART_COLORS.muted,
+    marginTop: 2,
   },
   footerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 6,
-    gap: 2,
+    marginTop: 8,
+    gap: 4,
   },
   priceContainer: {
     flex: 1,
   },
   priceText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   mrpText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: "600",
-    color: "#94a3b8",
+    color: "#89919b",
     textDecorationLine: "line-through",
   },
   buttonWrapper: {
-    minWidth: 62,
+    minWidth: 64,
   },
 });

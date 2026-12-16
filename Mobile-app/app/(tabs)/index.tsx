@@ -26,7 +26,6 @@ import { Header } from "../../components/Header";
 import { PincodeModal } from "../../components/PincodeModal";
 import { BannerCarousel } from "../../components/BannerCarousel";
 import { CategoryChips } from "../../components/CategoryChips";
-import { QuickStories } from "../../components/QuickStories";
 import { BuyItAgain } from "../../components/BuyItAgain";
 import { FlashDeals } from "../../components/FlashDeals";
 import { ChefsChoiceBundle } from "../../components/ChefsChoiceBundle";
@@ -133,16 +132,41 @@ export default function HomeScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#ea580c"]} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#f65a0a"]} />
           }
         >
-          {/* Quick Stories */}
-          <QuickStories />
+          {/* Semart Cream Hero Card */}
+          <View style={styles.heroCard}>
+            <View style={styles.heroLeft}>
+              <Text style={styles.heroEyebrow}>FRESH FINDS • EVERY DAY</Text>
+              <Text style={styles.heroTitle}>
+                Groceries in{"\n"}
+                <Text style={styles.heroAccent}>minutes.</Text>
+              </Text>
+              <Text style={styles.heroSub}>Fresh essentials, delivered in Siliguri.</Text>
+            </View>
+            <View style={styles.heroArtCircle}>
+              <Text style={styles.heroEmoji}>🛍️</Text>
+            </View>
+          </View>
 
-          {/* Promotional Banners */}
-          <BannerCarousel banners={banners} />
+          {/* Promotional Banners (when configured in admin) */}
+          {banners.length > 0 ? <BannerCarousel banners={banners} /> : null}
 
-          {/* Category Chips Bar (only non-empty categories) */}
+          {/* Shop by category (only non-empty categories) */}
+          {nonEmptyCategories.length > 0 ? (
+            <View style={styles.catHeader}>
+              <Text style={styles.sectionTitle}>Shop by category</Text>
+              <TouchableOpacity
+                style={styles.seeAllBtn}
+                onPress={() => router.push("/(tabs)/categories")}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.seeAllText}>See all</Text>
+                <ChevronRight size={14} color="#f65a0a" />
+              </TouchableOpacity>
+            </View>
+          ) : null}
           <CategoryChips categories={nonEmptyCategories} />
 
           {/* Buy It Again */}
@@ -161,7 +185,7 @@ export default function HomeScreen() {
               <View key={section.category.id} style={styles.sectionContainer}>
                 <View style={styles.sectionHeader}>
                   <View style={styles.sectionTitleWrapper}>
-                    <IconComp size={18} color="#ea580c" />
+                    <IconComp size={18} color="#f65a0a" />
                     <Text style={styles.sectionTitle}>{section.category.name}</Text>
                   </View>
 
@@ -170,8 +194,8 @@ export default function HomeScreen() {
                     onPress={() => router.push(`/category/${section.category.slug}`)}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.seeAllText}>SEE ALL</Text>
-                    <ChevronRight size={14} color="#ea580c" />
+                    <Text style={styles.seeAllText}>See all</Text>
+                    <ChevronRight size={14} color="#f65a0a" />
                   </TouchableOpacity>
                 </View>
 
@@ -219,10 +243,71 @@ const styles = StyleSheet.create({
     color: "#64748b",
   },
   scrollContent: {
-    paddingBottom: 24,
+    paddingBottom: 92,
+    paddingTop: 12,
+  },
+  heroCard: {
+    marginHorizontal: 14,
+    backgroundColor: "#fff4e9",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#f2dfd0",
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
+  },
+  heroLeft: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  heroEyebrow: {
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.9,
+    color: "#f65a0a",
+    marginBottom: 4,
+  },
+  heroTitle: {
+    fontSize: 24,
+    fontWeight: "900",
+    color: "#101b2d",
+    lineHeight: 28,
+    letterSpacing: -0.6,
+  },
+  heroAccent: {
+    color: "#f65a0a",
+  },
+  heroSub: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#748091",
+    marginTop: 6,
+  },
+  heroArtCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#f2dfd0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroEmoji: {
+    fontSize: 32,
+  },
+  catHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    marginTop: 16,
   },
   sectionContainer: {
-    marginTop: 16,
+    marginTop: 20,
     paddingHorizontal: 12,
   },
   sectionHeader: {
@@ -238,9 +323,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "900",
-    color: "#0f172a",
+    color: "#101b2d",
+    letterSpacing: -0.3,
   },
   seeAllBtn: {
     flexDirection: "row",
@@ -248,9 +334,9 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   seeAllText: {
-    fontSize: 11,
-    fontWeight: "900",
-    color: "#ea580c",
+    fontSize: 12.5,
+    fontWeight: "800",
+    color: "#f65a0a",
   },
   productGrid: {
     flexDirection: "row",

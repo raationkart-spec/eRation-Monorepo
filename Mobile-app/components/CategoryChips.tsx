@@ -30,6 +30,8 @@ const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; colo
   "staples": Wheat,
 };
 
+const PASTEL_TILES = ["#fff4e9", "#eaf5e9", "#f5f5ef", "#fff1df"];
+
 interface CategoryChipsProps {
   categories: Category[];
   selectedSlug?: string;
@@ -42,6 +44,8 @@ export function CategoryChips({ categories, selectedSlug, onSelect }: CategoryCh
     .filter((c) => c.isActive)
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
+  if (activeCats.length === 0) return null;
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -49,15 +53,16 @@ export function CategoryChips({ categories, selectedSlug, onSelect }: CategoryCh
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {activeCats.map((cat) => {
+        {activeCats.map((cat, idx) => {
           const isSelected = selectedSlug === cat.slug;
-          const IconComp = CATEGORY_ICON_MAP[cat.slug] || Apple;
-          const iconColor = isSelected ? "#c2410c" : "#ea580c";
+          const IconComp = CATEGORY_ICON_MAP[cat.slug] || LayoutGrid;
+          const tileBg = isSelected ? "#fff8f3" : PASTEL_TILES[idx % PASTEL_TILES.length];
+          const iconColor = isSelected ? "#f65a0a" : "#101b2d";
 
           return (
             <TouchableOpacity
               key={cat.id}
-              style={[styles.chip, isSelected && styles.chipSelected]}
+              style={styles.tileWrapper}
               onPress={() => {
                 if (onSelect) {
                   onSelect(cat.slug);
@@ -67,8 +72,19 @@ export function CategoryChips({ categories, selectedSlug, onSelect }: CategoryCh
               }}
               activeOpacity={0.8}
             >
-              <IconComp size={15} color={iconColor} />
-              <Text style={[styles.name, isSelected && styles.nameSelected]}>
+              <View
+                style={[
+                  styles.iconTile,
+                  { backgroundColor: tileBg },
+                  isSelected && styles.iconTileSelected,
+                ]}
+              >
+                <IconComp size={22} color={iconColor} />
+              </View>
+              <Text
+                style={[styles.name, isSelected && styles.nameSelected]}
+                numberOfLines={2}
+              >
                 {cat.name}
               </Text>
             </TouchableOpacity>
@@ -81,34 +97,40 @@ export function CategoryChips({ categories, selectedSlug, onSelect }: CategoryCh
 
 const styles = StyleSheet.create({
   container: {
-    marginVertical: 4,
+    marginTop: 14,
+    marginBottom: 4,
   },
   scrollContent: {
-    paddingHorizontal: 16,
-    gap: 8,
+    paddingHorizontal: 14,
+    gap: 10,
   },
-  chip: {
-    flexDirection: "row",
+  tileWrapper: {
+    width: 74,
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
     gap: 6,
   },
-  chipSelected: {
-    backgroundColor: "#fff7ed",
-    borderColor: "#ea580c",
+  iconTile: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#e9e9e5",
+  },
+  iconTileSelected: {
+    borderColor: "#f65a0a",
+    borderWidth: 1.5,
   },
   name: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "700",
-    color: "#334155",
+    color: "#101b2d",
+    textAlign: "center",
+    lineHeight: 14,
   },
   nameSelected: {
-    color: "#c2410c",
+    color: "#f65a0a",
     fontWeight: "900",
   },
 });

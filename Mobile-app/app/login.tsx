@@ -6,7 +6,6 @@ import {
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
-  Dimensions,
   Platform,
   StatusBar,
   KeyboardAvoidingView,
@@ -27,11 +26,6 @@ import { api } from "../lib/api";
 import { useAuthStore } from "../store/useAuthStore";
 
 WebBrowser.maybeCompleteAuthSession();
-
-const { height: SCREEN_HEIGHT } = Dimensions.get("window");
-
-const HERO_IMAGE_URI =
-  "https://images.unsplash.com/photo-1542838132-92c53300491e?w=800&auto=format&fit=crop&q=70";
 
 const GOOGLE_WEB_CLIENT_ID =
   "148639493611-8ufhbmietb8higbfk0cgge6jijmn7j4o.apps.googleusercontent.com";
@@ -83,22 +77,19 @@ const GoogleIcon = memo(function GoogleIcon() {
 
 const LoginHero = memo(function LoginHero({ topPadding }: { topPadding: number }) {
   return (
-    <View style={styles.heroSection}>
-      <Image
-        source={{ uri: HERO_IMAGE_URI }}
-        style={styles.heroBg}
-        contentFit="cover"
-        cachePolicy="memory-disk"
-        transition={250}
-      />
-      <View style={styles.heroOverlay} />
-      <View style={[styles.brandHeader, { paddingTop: topPadding + 12 }]}>
-        <View style={styles.badgePill}>
-          <Zap size={11} color="#ffffff" fill="#ffffff" />
-          <Text style={styles.badgeText}>DELIVERED ALL ACROSS SILIGURI</Text>
-        </View>
-        <Text style={styles.brandTitle}>Semart</Text>
+    <View style={[styles.heroSection, { paddingTop: topPadding + 28 }]}>
+      <View style={styles.badgePill}>
+        <Zap size={11} color="#f65a0a" fill="#f65a0a" />
+        <Text style={styles.badgeText}>10-MIN DELIVERY • SILIGURI</Text>
       </View>
+      <Image
+        source={require("../assets/semart-logo.png")}
+        style={styles.brandLogo}
+        contentFit="contain"
+      />
+      <Text style={styles.brandTitle}>
+        Semart<Text style={styles.brandDot}>.</Text>
+      </Text>
     </View>
   );
 });
@@ -352,6 +343,7 @@ export default function LoginScreen() {
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
+      <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
       <ScrollView
         ref={scrollViewRef}
         contentContainerStyle={[
@@ -380,14 +372,13 @@ export default function LoginScreen() {
             <View style={styles.mainContent}>
               <View style={styles.textGroup}>
                 <Text style={styles.mainTitle}>
-                  Groceries delivered{"\n"}
-                  <Text style={styles.orangeTitle}>across Siliguri.</Text>
+                  Fresh groceries.{"\n"}
+                  <Text style={styles.orangeTitle}>At your doorstep.</Text>
                 </Text>
 
                 {!showEmailInput ? (
                   <Text style={styles.subText}>
-                    Freshness delivered right to your doorstep in Siliguri. Sign in to start
-                    shopping.
+                    Sign in to shop your everyday essentials in Siliguri.
                   </Text>
                 ) : (
                   <Text style={styles.subText}>
@@ -421,30 +412,30 @@ export default function LoginScreen() {
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={styles.googleBtn}
+                    style={styles.secondaryBtn}
                     onPress={handleGoogleSignIn}
                     disabled={googleLoading || truecallerLoading}
                     activeOpacity={0.85}
                     accessibilityRole="button"
                   >
                     {googleLoading ? (
-                      <ActivityIndicator color="#0f172a" size="small" />
+                      <ActivityIndicator color="#101b2d" size="small" />
                     ) : (
                       <>
                         <GoogleIcon />
-                        <Text style={styles.googleBtnText}>Continue with Google</Text>
+                        <Text style={styles.secondaryBtnText}>Continue with Google</Text>
                       </>
                     )}
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={styles.mainOrangeBtn}
+                    style={styles.secondaryBtn}
                     onPress={() => switchLoginMode(true)}
                     activeOpacity={0.85}
                     accessibilityRole="button"
                   >
-                    <Mail size={18} color="#ffffff" />
-                    <Text style={styles.mainBtnText}>Login using Email</Text>
+                    <Mail size={18} color="#f65a0a" />
+                    <Text style={styles.secondaryBtnText}>Login using Email</Text>
                   </TouchableOpacity>
 
                   {errorMsg ? (
@@ -456,11 +447,11 @@ export default function LoginScreen() {
               ) : (
                 <View style={styles.emailInputWrapper}>
                   <View style={styles.inputPill}>
-                    <Mail size={16} color="#f97316" style={{ marginRight: 8 }} />
+                    <Mail size={16} color="#f65a0a" style={{ marginRight: 8 }} />
                     <TextInput
                       style={styles.textInput}
                       placeholder="Enter your email address"
-                      placeholderTextColor="#94a3b8"
+                      placeholderTextColor="#748091"
                       keyboardType="email-address"
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -519,17 +510,17 @@ export default function LoginScreen() {
             {!showEmailInput ? (
               <View style={styles.trustStrip}>
                 <View style={styles.trustCard}>
-                  <Zap size={16} color="#f97316" />
+                  <Zap size={16} color="#f65a0a" />
                   <Text style={styles.trustTitle}>10-Min</Text>
                   <Text style={styles.trustSub}>Siliguri Delivery</Text>
                 </View>
                 <View style={styles.trustCard}>
-                  <ShieldCheck size={16} color="#22c55e" />
+                  <ShieldCheck size={16} color="#16743b" />
                   <Text style={styles.trustTitle}>Pay COD</Text>
                   <Text style={styles.trustSub}>Cash / UPI at Door</Text>
                 </View>
                 <View style={styles.trustCard}>
-                  <Coins size={16} color="#fbbf24" />
+                  <Coins size={16} color="#d97706" />
                   <Text style={styles.trustTitle}>QuickCoins</Text>
                   <Text style={styles.trustSub}>Earn Every Order</Text>
                 </View>
@@ -542,7 +533,7 @@ export default function LoginScreen() {
               <Text
                 style={[
                   styles.termsText,
-                  { color: "#f97316", textDecorationLine: "underline" },
+                  { color: "#f65a0a", textDecorationLine: "underline" },
                 ]}
                 onPress={() =>
                   WebBrowser.openBrowserAsync("https://quickcart-nu-nine.vercel.app/terms")
@@ -554,7 +545,7 @@ export default function LoginScreen() {
               <Text
                 style={[
                   styles.termsText,
-                  { color: "#f97316", textDecorationLine: "underline" },
+                  { color: "#f65a0a", textDecorationLine: "underline" },
                 ]}
                 onPress={() =>
                   WebBrowser.openBrowserAsync("https://quickcart-nu-nine.vercel.app/privacy")
@@ -575,151 +566,130 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#090d16",
+    backgroundColor: "#ffffff",
   },
   scrollContainer: {
     flexGrow: 1,
     minHeight: "100%",
-    backgroundColor: "#090d16",
+    backgroundColor: "#ffffff",
     justifyContent: "space-between",
   },
   heroSection: {
-    height: Math.max(290, Math.round(SCREEN_HEIGHT * 0.45)),
     width: "100%",
-    position: "relative",
-    backgroundColor: "#090d16",
-    overflow: "hidden",
-    justifyContent: "center",
-  },
-  heroBg: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  heroOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(2, 6, 23, 0.45)",
-  },
-  brandHeader: {
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingBottom: 24,
+    justifyContent: "center",
+    backgroundColor: "#ffffff",
+    paddingHorizontal: 24,
+    paddingBottom: 16,
   },
   badgePill: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
+    backgroundColor: "#fff4e9",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 16,
+    borderColor: "#fac9ad",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
     gap: 5,
+    marginBottom: 20,
   },
   badgeText: {
-    color: "#ffffff",
-    fontSize: 9,
+    color: "#f65a0a",
+    fontSize: 10,
     fontWeight: "900",
-    letterSpacing: 0.8,
+    letterSpacing: 0.7,
+  },
+  brandLogo: {
+    width: 88,
+    height: 84,
   },
   brandTitle: {
-    fontSize: 28,
+    fontSize: 30,
     fontWeight: "900",
-    color: "#ffffff",
-    marginTop: 4,
-    letterSpacing: -0.5,
-    textShadowColor: "rgba(0, 0, 0, 0.5)",
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 6,
+    color: "#101b2d",
+    marginTop: 10,
+    letterSpacing: -0.7,
+  },
+  brandDot: {
+    color: "#f65a0a",
   },
   bottomCard: {
     flex: 1,
-    marginTop: -24,
-    backgroundColor: "#0f172a",
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.12)",
-    paddingHorizontal: 22,
-    paddingTop: 28,
-    paddingBottom: 16,
+    backgroundColor: "#ffffff",
+    paddingHorizontal: 24,
+    paddingTop: 10,
+    paddingBottom: 18,
   },
   bottomCardTight: {
-    paddingTop: 22,
-    paddingBottom: 14,
+    paddingTop: 4,
+    paddingBottom: 12,
   },
   contentBox: {
     flex: 1,
     justifyContent: "space-between",
   },
   mainContent: {
-    gap: 24,
+    gap: 22,
   },
   textGroup: {
     alignItems: "center",
   },
   mainTitle: {
-    fontSize: 25,
+    fontSize: 27,
     fontWeight: "900",
-    color: "#ffffff",
-    lineHeight: 30,
+    color: "#101b2d",
+    lineHeight: 33,
     textAlign: "center",
+    letterSpacing: -0.6,
   },
   orangeTitle: {
-    color: "#f97316",
+    color: "#f65a0a",
     fontWeight: "900",
   },
   subText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#94a3b8",
+    fontSize: 13.5,
+    fontWeight: "500",
+    color: "#748091",
     textAlign: "center",
     marginTop: 8,
     paddingHorizontal: 12,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   actionContainer: {
     width: "100%",
   },
   btnStack: {
     width: "100%",
-    gap: 12,
+    gap: 11,
   },
   truecallerBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#0087FF",
-    height: 48,
-    borderRadius: 24,
+    backgroundColor: "#0784ed",
+    height: 50,
+    borderRadius: 14,
     gap: 8,
-    shadowColor: "#0087FF",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 3,
   },
   truecallerBtnText: {
     color: "#ffffff",
     fontSize: 14,
     fontWeight: "800",
   },
-  googleBtn: {
+  secondaryBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#ffffff",
-    height: 48,
-    borderRadius: 24,
-    gap: 8,
+    backgroundColor: "#f4f5f4",
+    height: 50,
+    borderRadius: 14,
+    gap: 9,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.2)",
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 2,
+    borderColor: "#e9e9e5",
   },
-  googleBtnText: {
-    color: "#0f172a",
+  secondaryBtnText: {
+    color: "#101b2d",
     fontSize: 14,
     fontWeight: "800",
   },
@@ -727,15 +697,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f97316",
-    height: 48,
-    borderRadius: 24,
+    backgroundColor: "#f65a0a",
+    height: 50,
+    borderRadius: 14,
     gap: 8,
-    shadowColor: "#f97316",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 5,
-    elevation: 3,
   },
   disabledBtn: {
     opacity: 0.5,
@@ -751,22 +716,22 @@ const styles = StyleSheet.create({
   inputPill: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#1e293b",
+    backgroundColor: "#f7f7f2",
     borderWidth: 1.5,
-    borderColor: "#f97316",
-    borderRadius: 24,
+    borderColor: "#f65a0a",
+    borderRadius: 14,
     paddingHorizontal: 16,
-    height: 48,
+    height: 50,
   },
   textInput: {
     flex: 1,
-    color: "#ffffff",
-    fontSize: 13,
+    color: "#101b2d",
+    fontSize: 14,
     fontWeight: "700",
   },
   errorText: {
-    color: "#f87171",
-    fontSize: 11,
+    color: "#dc2626",
+    fontSize: 12,
     fontWeight: "700",
     textAlign: "center",
   },
@@ -778,30 +743,30 @@ const styles = StyleSheet.create({
   trustCard: {
     flex: 1,
     alignItems: "center",
-    backgroundColor: "rgba(30, 41, 59, 0.7)",
+    backgroundColor: "#fff8f3",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
-    borderRadius: 16,
+    borderColor: "#f2dfd0",
+    borderRadius: 14,
     paddingVertical: 12,
     paddingHorizontal: 6,
     gap: 3,
   },
   trustTitle: {
-    color: "#ffffff",
+    color: "#101b2d",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 2,
   },
   trustSub: {
-    color: "#94a3b8",
-    fontSize: 9,
+    color: "#748091",
+    fontSize: 9.5,
     fontWeight: "600",
     textAlign: "center",
   },
   termsText: {
-    fontSize: 10,
-    color: "#64748b",
+    fontSize: 11,
+    color: "#748091",
     textAlign: "center",
-    lineHeight: 14,
+    lineHeight: 16,
   },
 });

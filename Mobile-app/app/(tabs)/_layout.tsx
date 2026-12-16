@@ -12,12 +12,12 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: "#ea580c",
-        tabBarInactiveTintColor: "#94a3b8",
+        tabBarActiveTintColor: "#f65a0a",
+        tabBarInactiveTintColor: "#87909c",
         tabBarStyle: {
           backgroundColor: "#ffffff",
-          borderTopColor: "#e2e8f0",
-          height: 60,
+          borderTopColor: "#e9e9e5",
+          height: 62,
           paddingBottom: 8,
           paddingTop: 6,
         },
@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: -4,
     right: -8,
-    backgroundColor: "#ea580c",
+    backgroundColor: "#f65a0a",
     minWidth: 16,
     height: 16,
     borderRadius: 8,

@@ -361,7 +361,7 @@ export default function CheckoutScreen() {
     <SafeAreaView style={styles.safeArea}>
       <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <ArrowLeft size={20} color="#0f172a" />
+          <ArrowLeft size={20} color="#101b2d" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Checkout</Text>
       </View>
@@ -370,7 +370,7 @@ export default function CheckoutScreen() {
         {/* Address Selection Card */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <MapPin size={18} color="#ea580c" />
+            <MapPin size={18} color="#f65a0a" />
             <Text style={styles.cardTitle}>Delivery Address</Text>
           </View>
 
@@ -405,7 +405,7 @@ export default function CheckoutScreen() {
                 style={styles.addAddrBtn}
                 onPress={() => setShowNewAddressForm(true)}
               >
-                <Plus size={14} color="#ea580c" />
+                <Plus size={14} color="#f65a0a" />
                 <Text style={styles.addAddrText}>Add Another Delivery Address</Text>
               </TouchableOpacity>
             </View>
@@ -479,7 +479,7 @@ export default function CheckoutScreen() {
         {/* Payment Method Card */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <CreditCard size={18} color="#ea580c" />
+            <CreditCard size={18} color="#f65a0a" />
             <Text style={styles.cardTitle}>Payment Method</Text>
           </View>
 
@@ -641,7 +641,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
+    borderBottomColor: "#e9e9e5",
     gap: 12,
   },
   backBtn: {
@@ -650,7 +650,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 16,
     fontWeight: "900",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   scrollContent: {
     padding: 12,
@@ -660,7 +660,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: "#e9e9e5",
     padding: 14,
     marginBottom: 12,
   },
@@ -673,19 +673,19 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 14,
     fontWeight: "900",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   addrBox: {
     backgroundColor: "#f8fafc",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: "#e9e9e5",
     padding: 10,
     marginBottom: 8,
   },
   addrBoxSelected: {
-    backgroundColor: "#fff7ed",
-    borderColor: "#ea580c",
+    backgroundColor: "#fff8f3",
+    borderColor: "#f65a0a",
   },
   addrRow: {
     flexDirection: "row",
@@ -702,8 +702,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   radioSelected: {
-    borderColor: "#ea580c",
-    backgroundColor: "#ea580c",
+    borderColor: "#f65a0a",
+    backgroundColor: "#f65a0a",
   },
   addrTextWrapper: {
     flex: 1,
@@ -711,7 +711,7 @@ const styles = StyleSheet.create({
   addrLabel: {
     fontSize: 13,
     fontWeight: "900",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   addrDetail: {
     fontSize: 11,
@@ -721,7 +721,7 @@ const styles = StyleSheet.create({
   addrPhone: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#ea580c",
+    color: "#f65a0a",
     marginTop: 2,
   },
   addAddrBtn: {
@@ -732,15 +732,15 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderWidth: 1.5,
     borderStyle: "dashed",
-    borderColor: "#ea580c",
+    borderColor: "#f65a0a",
     borderRadius: 12,
-    backgroundColor: "#fff7ed",
+    backgroundColor: "#fff8f3",
     marginTop: 4,
   },
   addAddrText: {
     fontSize: 12,
     fontWeight: "900",
-    color: "#ea580c",
+    color: "#f65a0a",
   },
   formContainer: {
     gap: 6,
@@ -765,7 +765,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 13,
     fontWeight: "600",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   cancelAddrBtn: {
     alignItems: "center",
@@ -783,19 +783,19 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: "#f8fafc",
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: "#e9e9e5",
     borderRadius: 12,
     padding: 12,
     marginBottom: 8,
   },
   payOptionActive: {
-    backgroundColor: "#fff7ed",
-    borderColor: "#ea580c",
+    backgroundColor: "#fff8f3",
+    borderColor: "#f65a0a",
   },
   payOptionTitle: {
     fontSize: 13,
     fontWeight: "900",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   payOptionSub: {
     fontSize: 11,
@@ -805,12 +805,12 @@ const styles = StyleSheet.create({
   noteInput: {
     backgroundColor: "#f8fafc",
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: "#e9e9e5",
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 12,
-    color: "#0f172a",
+    color: "#101b2d",
   },
   coinCardHeader: {
     flexDirection: "row",
@@ -819,7 +819,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   coinBadge: {
-    backgroundColor: "#fffbeb",
+    backgroundColor: "#fff7dc",
     borderWidth: 1,
     borderColor: "#fde68a",
     paddingHorizontal: 8,
@@ -843,7 +843,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#fffbeb",
+    backgroundColor: "#fff7dc",
     borderWidth: 1,
     borderColor: "#fde68a",
     borderRadius: 10,
@@ -879,7 +879,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     fontSize: 12,
     fontWeight: "700",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   applyCoinBtn: {
     backgroundColor: "#d97706",
@@ -908,7 +908,7 @@ const styles = StyleSheet.create({
     right: 0,
     backgroundColor: "#ffffff",
     borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
+    borderTopColor: "#e9e9e5",
     paddingHorizontal: 16,
     paddingVertical: 12,
     flexDirection: "row",
@@ -925,10 +925,10 @@ const styles = StyleSheet.create({
   totalValue: {
     fontSize: 18,
     fontWeight: "900",
-    color: "#ea580c",
+    color: "#f65a0a",
   },
   placeOrderBtn: {
-    backgroundColor: "#ea580c",
+    backgroundColor: "#f65a0a",
     borderRadius: 14,
     paddingHorizontal: 22,
     paddingVertical: 12,

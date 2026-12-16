@@ -2,6 +2,7 @@ import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Plus, Minus } from "lucide-react-native";
 import { useCartStore } from "../store/useCartStore";
+import { SEMART_COLORS } from "../lib/theme";
 import type { Product } from "../lib/types";
 
 interface AddToCartButtonProps {
@@ -41,7 +42,7 @@ export function AddToCartButton({ product, size = "md" }: AddToCartButtonProps) 
         activeOpacity={0.8}
       >
         <Text style={styles.addBtnText}>ADD</Text>
-        <Plus size={14} color="#ea580c" />
+        <Plus size={13} color={SEMART_COLORS.orange} strokeWidth={2.8} />
       </TouchableOpacity>
     );
   }
@@ -53,7 +54,7 @@ export function AddToCartButton({ product, size = "md" }: AddToCartButtonProps) 
         onPress={() => setQty(product.id, quantity - 1, product)}
         activeOpacity={0.7}
       >
-        <Minus size={14} color="#ffffff" />
+        <Minus size={13} color={SEMART_COLORS.orange} strokeWidth={2.8} />
       </TouchableOpacity>
       <Text style={styles.quantityText}>{quantity}</Text>
       <TouchableOpacity
@@ -62,7 +63,7 @@ export function AddToCartButton({ product, size = "md" }: AddToCartButtonProps) 
         disabled={atMaxStock}
         activeOpacity={0.7}
       >
-        <Plus size={14} color="#ffffff" />
+        <Plus size={13} color={SEMART_COLORS.orange} strokeWidth={2.8} />
       </TouchableOpacity>
     </View>
   );
@@ -70,60 +71,62 @@ export function AddToCartButton({ product, size = "md" }: AddToCartButtonProps) 
 
 const styles = StyleSheet.create({
   addBtn: {
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
     borderWidth: 1,
-    borderColor: "#ea580c",
-    borderRadius: 10,
-    height: 32,
+    borderColor: SEMART_COLORS.orangeSoftBorder,
+    borderRadius: 9,
+    height: 34,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
-    paddingHorizontal: 8,
+    gap: 3,
+    paddingHorizontal: 10,
   },
   addBtnText: {
-    color: "#ea580c",
+    color: SEMART_COLORS.orange,
     fontSize: 12,
     fontWeight: "900",
   },
   stepperContainer: {
-    backgroundColor: "#ea580c",
-    borderRadius: 10,
-    height: 32,
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.orangeSoftBorder,
+    borderRadius: 9,
+    height: 34,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
   },
   stepperBtn: {
-    width: 24,
+    width: 22,
     height: 24,
     alignItems: "center",
     justifyContent: "center",
   },
   stepperBtnDisabled: {
-    opacity: 0.35,
+    opacity: 0.3,
   },
   quantityText: {
-    color: "#ffffff",
+    color: SEMART_COLORS.orange,
     fontSize: 13,
     fontWeight: "900",
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
   },
   outOfStockBadge: {
-    backgroundColor: "#f1f5f9",
-    borderRadius: 10,
-    height: 32,
+    backgroundColor: "#f4f5f4",
+    borderRadius: 9,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 6,
   },
   outOfStockText: {
-    color: "#94a3b8",
+    color: SEMART_COLORS.muted,
     fontSize: 9,
     fontWeight: "800",
   },
   smHeight: {
-    height: 28,
+    height: 30,
   },
 });

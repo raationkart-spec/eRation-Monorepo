@@ -141,7 +141,7 @@ export default function CartScreen() {
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.emptyContainer}>
           <View style={styles.emptyIconCircle}>
-            <ShoppingBag size={48} color="#ea580c" />
+            <ShoppingBag size={48} color="#f65a0a" />
           </View>
           <Text style={styles.emptyTitle}>Your cart is empty</Text>
           <Text style={styles.emptySubtitle}>
@@ -176,7 +176,7 @@ export default function CartScreen() {
     <SafeAreaView style={styles.safeArea}>
       <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
         <View style={styles.headerTitleRow}>
-          <ShoppingBag size={20} color="#ea580c" />
+          <ShoppingBag size={20} color="#f65a0a" />
           <Text style={styles.headerTitle}>Shopping Cart ({cartProductMap.length})</Text>
         </View>
         <TouchableOpacity onPress={clear} activeOpacity={0.7}>
@@ -255,7 +255,7 @@ export default function CartScreen() {
         {/* Coupons Box */}
         <View style={styles.couponCard}>
           <View style={styles.couponHeader}>
-            <Tag size={16} color="#ea580c" />
+            <Tag size={16} color="#f65a0a" />
             <Text style={styles.couponTitle}>Apply Coupon Code</Text>
           </View>
 
@@ -346,7 +346,7 @@ const styles = StyleSheet.create({
     width: 90,
     height: 90,
     borderRadius: 45,
-    backgroundColor: "#fff7ed",
+    backgroundColor: "#fff8f3",
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 16,
@@ -354,7 +354,7 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: "900",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   emptySubtitle: {
     fontSize: 13,
@@ -364,7 +364,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   browseBtn: {
-    backgroundColor: "#ea580c",
+    backgroundColor: "#f65a0a",
     borderRadius: 14,
     paddingHorizontal: 24,
     paddingVertical: 14,
@@ -382,7 +382,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
+    borderBottomColor: "#e9e9e5",
   },
   headerTitleRow: {
     flexDirection: "row",
@@ -392,7 +392,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 16,
     fontWeight: "900",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   clearText: {
     fontSize: 12,
@@ -407,7 +407,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: "#e9e9e5",
     paddingHorizontal: 12,
   },
   cartRow: {
@@ -436,7 +436,7 @@ const styles = StyleSheet.create({
   itemName: {
     fontSize: 13,
     fontWeight: "800",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   itemUnit: {
     fontSize: 10,
@@ -446,13 +446,13 @@ const styles = StyleSheet.create({
   itemPrice: {
     fontSize: 13,
     fontWeight: "900",
-    color: "#ea580c",
+    color: "#f65a0a",
     marginTop: 2,
   },
   stepperBox: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#ea580c",
+    backgroundColor: "#f65a0a",
     borderRadius: 8,
     paddingHorizontal: 4,
   },
@@ -475,12 +475,12 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: "#e9e9e5",
     padding: 14,
     marginVertical: 8,
   },
   coinBanner: {
-    backgroundColor: "#fffbeb",
+    backgroundColor: "#fff7dc",
     borderWidth: 1,
     borderColor: "#fde68a",
     borderRadius: 14,
@@ -504,7 +504,7 @@ const styles = StyleSheet.create({
   couponTitle: {
     fontSize: 14,
     fontWeight: "900",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   appliedBanner: {
     flexDirection: "row",
@@ -534,15 +534,15 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#f8fafc",
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: "#e9e9e5",
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 12,
     fontWeight: "700",
-    color: "#0f172a",
+    color: "#101b2d",
   },
   applyCouponBtn: {
-    backgroundColor: "#ea580c",
+    backgroundColor: "#f65a0a",
     borderRadius: 10,
     paddingHorizontal: 16,
     justifyContent: "center",
@@ -559,7 +559,7 @@ const styles = StyleSheet.create({
     right: 0,
     backgroundColor: "#ffffff",
     borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
+    borderTopColor: "#e9e9e5",
     paddingHorizontal: 16,
     paddingVertical: 12,
     flexDirection: "row",
@@ -576,10 +576,10 @@ const styles = StyleSheet.create({
   totalValue: {
     fontSize: 18,
     fontWeight: "900",
-    color: "#ea580c",
+    color: "#f65a0a",
   },
   checkoutBtn: {
-    backgroundColor: "#ea580c",
+    backgroundColor: "#f65a0a",
     borderRadius: 14,
     paddingHorizontal: 20,
     paddingVertical: 12,
