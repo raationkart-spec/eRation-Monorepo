@@ -12,7 +12,6 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronDown, Search, User, Mic, MapPin, Zap } from "lucide-react-native";
 import { useLocationStore } from "../store/useLocationStore";
-import { useSemartTheme } from "../store/useThemeStore";
 import { SEMART_COLORS } from "../lib/theme";
 
 const SEMART_LOGO = require("../assets/semart-logo.png");
@@ -26,7 +25,6 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { pincode, city } = useLocationStore();
-  const { colors } = useSemartTheme();
 
   const topPadding = Math.max(
     insets.top,
@@ -34,16 +32,7 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
   );
 
   return (
-    <View
-      style={[
-        styles.container,
-        {
-          paddingTop: topPadding + 8,
-          backgroundColor: colors.surface,
-          borderBottomColor: colors.line,
-        },
-      ]}
-    >
+    <View style={[styles.container, { paddingTop: topPadding + 8 }]}>
       <View style={styles.topRow}>
         <TouchableOpacity
           style={styles.brandRow}
@@ -51,34 +40,23 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
           activeOpacity={0.8}
         >
           <Image source={SEMART_LOGO} style={styles.brandLogo} resizeMode="contain" />
-          <Text style={[styles.brandText, { color: colors.text }]}>
+          <Text style={styles.brandText}>
             Semart<Text style={styles.brandDot}>.</Text>
           </Text>
         </TouchableOpacity>
 
         <View style={styles.topRight}>
-          <View
-            style={[
-              styles.deliveryBadge,
-              {
-                backgroundColor: colors.orangeSoftBg,
-                borderColor: colors.orangeSoftBorder,
-              },
-            ]}
-          >
-            <Zap size={11} color={colors.orange} fill={colors.orange} />
+          <View style={styles.deliveryBadge}>
+            <Zap size={11} color={SEMART_COLORS.orange} fill={SEMART_COLORS.orange} />
             <Text style={styles.deliveryTag}>10 min</Text>
           </View>
 
           <TouchableOpacity
-            style={[
-              styles.avatarBtn,
-              { backgroundColor: colors.surface, borderColor: colors.line },
-            ]}
+            style={styles.avatarBtn}
             onPress={() => router.push("/(tabs)/profile")}
             activeOpacity={0.8}
           >
-            <User size={18} color={colors.text} />
+            <User size={18} color={SEMART_COLORS.navy} />
           </TouchableOpacity>
         </View>
       </View>
@@ -88,38 +66,31 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
         onPress={onOpenLocationModal}
         activeOpacity={0.8}
       >
-        <MapPin size={14} color={colors.orange} />
-        <Text style={[styles.pincodeText, { color: colors.text }]} numberOfLines={1}>
+        <MapPin size={14} color={SEMART_COLORS.orange} />
+        <Text style={styles.pincodeText} numberOfLines={1}>
           {pincode} · {city}
         </Text>
-        <ChevronDown size={14} color={colors.muted} />
+        <ChevronDown size={14} color={SEMART_COLORS.muted} />
       </TouchableOpacity>
 
       {showSearch ? (
-        <View
-          style={[
-            styles.searchBar,
-            { backgroundColor: colors.searchBg, borderColor: colors.line },
-          ]}
-        >
+        <View style={styles.searchBar}>
           <TouchableOpacity
             style={styles.searchTapArea}
             onPress={() => router.push("/search")}
             activeOpacity={0.85}
           >
-            <Search size={16} color={colors.muted} />
-            <Text style={[styles.searchPlaceholder, { color: colors.muted }]}>
-              Search milk, tea, dal, pasta…
-            </Text>
+            <Search size={16} color={SEMART_COLORS.muted} />
+            <Text style={styles.searchPlaceholder}>Search milk, tea, dal, pasta…</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.voiceBtn, { backgroundColor: colors.orangeSoftBg }]}
+            style={styles.voiceBtn}
             onPress={() => router.push("/search?autoVoice=1")}
             activeOpacity={0.75}
             accessibilityLabel="Voice Search"
             accessibilityRole="button"
           >
-            <Mic size={16} color={colors.orange} />
+            <Mic size={16} color={SEMART_COLORS.orange} />
           </TouchableOpacity>
         </View>
       ) : null}

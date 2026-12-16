@@ -33,7 +33,6 @@ import { ProductCard } from "../../components/ProductCard";
 import { UnserviceableLocationView } from "../../components/UnserviceableLocationView";
 import { Toast } from "../../components/Toast";
 import { useCatalogStore } from "../../store/useCatalogStore";
-import { useSemartTheme } from "../../store/useThemeStore";
 
 import { useLocationStore } from "../../store/useLocationStore";
 import { api } from "../../lib/api";
@@ -58,7 +57,6 @@ const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; colo
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { colors } = useSemartTheme();
   const { isServiceable, initLocationOnAppLaunch } = useLocationStore();
 
   const [locationModalVisible, setLocationModalVisible] = useState(false);
@@ -117,7 +115,7 @@ export default function HomeScreen() {
   const nonEmptyCategories = categorySections.map((s) => s.category);
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+    <SafeAreaView style={styles.safeArea}>
       <Header onOpenLocationModal={() => setLocationModalVisible(true)} />
 
       {!isServiceable ? (
@@ -126,42 +124,28 @@ export default function HomeScreen() {
         />
       ) : loading && products.length === 0 ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.orange} />
-          <Text style={[styles.loadingText, { color: colors.muted }]}>
-            Fetching fresh groceries...
-          </Text>
+          <ActivityIndicator size="large" color="#ea580c" />
+          <Text style={styles.loadingText}>Fetching fresh groceries...</Text>
         </View>
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.orange]} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#f65a0a"]} />
           }
         >
           {/* Semart Cream Hero Card */}
-          <View
-            style={[
-              styles.heroCard,
-              { backgroundColor: colors.cream, borderColor: colors.line },
-            ]}
-          >
+          <View style={styles.heroCard}>
             <View style={styles.heroLeft}>
               <Text style={styles.heroEyebrow}>FRESH FINDS • EVERY DAY</Text>
-              <Text style={[styles.heroTitle, { color: colors.text }]}>
+              <Text style={styles.heroTitle}>
                 Groceries in{"\n"}
                 <Text style={styles.heroAccent}>minutes.</Text>
               </Text>
-              <Text style={[styles.heroSub, { color: colors.muted }]}>
-                Fresh essentials, delivered in Siliguri.
-              </Text>
+              <Text style={styles.heroSub}>Fresh essentials, delivered in Siliguri.</Text>
             </View>
-            <View
-              style={[
-                styles.heroArtCircle,
-                { backgroundColor: colors.surface, borderColor: colors.line },
-              ]}
-            >
+            <View style={styles.heroArtCircle}>
               <Text style={styles.heroEmoji}>🛍️</Text>
             </View>
           </View>
@@ -172,9 +156,7 @@ export default function HomeScreen() {
           {/* Shop by category (only non-empty categories) */}
           {nonEmptyCategories.length > 0 ? (
             <View style={styles.catHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                Shop by category
-              </Text>
+              <Text style={styles.sectionTitle}>Shop by category</Text>
               <TouchableOpacity
                 style={styles.seeAllBtn}
                 onPress={() => router.push("/(tabs)/categories")}
@@ -203,10 +185,8 @@ export default function HomeScreen() {
               <View key={section.category.id} style={styles.sectionContainer}>
                 <View style={styles.sectionHeader}>
                   <View style={styles.sectionTitleWrapper}>
-                    <IconComp size={18} color={colors.orange} />
-                    <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                      {section.category.name}
-                    </Text>
+                    <IconComp size={18} color="#f65a0a" />
+                    <Text style={styles.sectionTitle}>{section.category.name}</Text>
                   </View>
 
                   <TouchableOpacity

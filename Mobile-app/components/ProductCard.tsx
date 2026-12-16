@@ -4,7 +4,6 @@ import { useRouter } from "expo-router";
 import type { Product } from "../lib/types";
 import { discountPercent, formatMoney } from "../lib/format";
 import { SEMART_COLORS } from "../lib/theme";
-import { useSemartTheme } from "../store/useThemeStore";
 import { AddToCartButton } from "./AddToCartButton";
 
 interface ProductCardProps {
@@ -13,7 +12,6 @@ interface ProductCardProps {
 
 export function ProductCard({ product }: ProductCardProps) {
   const router = useRouter();
-  const { colors } = useSemartTheme();
   const discount = discountPercent(product.mrp, product.price);
   const lowStock =
     typeof product.stockQty === "number" &&
@@ -22,15 +20,15 @@ export function ProductCard({ product }: ProductCardProps) {
     product.stockQty <= product.lowStockThreshold;
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+    <View style={styles.card}>
       <TouchableOpacity
-        style={[styles.imageContainer, { backgroundColor: colors.imageWell }]}
+        style={styles.imageContainer}
         onPress={() => router.push(`/product/${product.slug}`)}
         activeOpacity={0.85}
       >
         {discount > 0 ? (
-          <View style={[styles.discountBadge, { backgroundColor: colors.greenBg }]}>
-            <Text style={[styles.discountText, { color: colors.green }]}>{discount}% OFF</Text>
+          <View style={styles.discountBadge}>
+            <Text style={styles.discountText}>{discount}% OFF</Text>
           </View>
         ) : null}
 
@@ -49,25 +47,21 @@ export function ProductCard({ product }: ProductCardProps) {
         onPress={() => router.push(`/product/${product.slug}`)}
         activeOpacity={0.85}
       >
-        <Text style={[styles.productTitle, { color: colors.text }]} numberOfLines={2}>
+        <Text style={styles.productTitle} numberOfLines={2}>
           {product.name}
         </Text>
       </TouchableOpacity>
 
-      <Text style={[styles.unitText, { color: colors.muted }]} numberOfLines={1}>
+      <Text style={styles.unitText} numberOfLines={1}>
         {product.unit}
         {lowStock ? ` · Only ${product.stockQty} left` : ""}
       </Text>
 
       <View style={styles.footerRow}>
         <View style={styles.priceContainer}>
-          <Text style={[styles.priceText, { color: colors.text }]}>
-            {formatMoney(product.price)}
-          </Text>
+          <Text style={styles.priceText}>{formatMoney(product.price)}</Text>
           {discount > 0 ? (
-            <Text style={[styles.mrpText, { color: colors.muted }]}>
-              {formatMoney(product.mrp)}
-            </Text>
+            <Text style={styles.mrpText}>{formatMoney(product.mrp)}</Text>
           ) : null}
         </View>
 

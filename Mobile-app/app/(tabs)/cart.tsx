@@ -17,7 +17,6 @@ import { ShoppingBag, Tag, Trash2, ArrowRight } from "lucide-react-native";
 
 import { useCartStore } from "../../store/useCartStore";
 import { useShopStore } from "../../store/useShopStore";
-import { useSemartTheme } from "../../store/useThemeStore";
 import { BillSummary } from "../../components/BillSummary";
 import { Toast } from "../../components/Toast";
 
@@ -27,7 +26,6 @@ import type { Product, Coupon } from "../../lib/types";
 
 export default function CartScreen() {
   const router = useRouter();
-  const { colors } = useSemartTheme();
   const insets = useSafeAreaInsets();
   const items = useCartStore((s) => s.items);
 
@@ -140,13 +138,13 @@ export default function CartScreen() {
 
   if (items.length === 0 || (cartProductMap.length === 0 && products.length > 0)) {
     return (
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+      <SafeAreaView style={styles.safeArea}>
         <View style={styles.emptyContainer}>
-          <View style={[styles.emptyIconCircle, { backgroundColor: colors.orangeSoftBg }]}>
-            <ShoppingBag size={48} color={colors.orange} />
+          <View style={styles.emptyIconCircle}>
+            <ShoppingBag size={48} color="#f65a0a" />
           </View>
-          <Text style={[styles.emptyTitle, { color: colors.text }]}>Your cart is empty</Text>
-          <Text style={[styles.emptySubtitle, { color: colors.muted }]}>
+          <Text style={styles.emptyTitle}>Your cart is empty</Text>
+          <Text style={styles.emptySubtitle}>
             Looks like you haven't added anything to your cart yet.
           </Text>
           <TouchableOpacity
@@ -175,22 +173,11 @@ export default function CartScreen() {
   );
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: topPadding + 6,
-            backgroundColor: colors.surface,
-            borderBottomColor: colors.line,
-          },
-        ]}
-      >
+    <SafeAreaView style={styles.safeArea}>
+      <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
         <View style={styles.headerTitleRow}>
-          <ShoppingBag size={20} color={colors.orange} />
-          <Text style={[styles.headerTitle, { color: colors.text }]}>
-            Shopping Cart ({cartProductMap.length})
-          </Text>
+          <ShoppingBag size={20} color="#f65a0a" />
+          <Text style={styles.headerTitle}>Shopping Cart ({cartProductMap.length})</Text>
         </View>
         <TouchableOpacity onPress={clear} activeOpacity={0.7}>
           <Text style={styles.clearText}>Clear</Text>

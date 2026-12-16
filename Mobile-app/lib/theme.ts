@@ -1,14 +1,11 @@
-export const SEMART_LIGHT = {
+export const SEMART_COLORS = {
   orange: "#f65a0a",
   orangeDark: "#d94e06",
   orangeSoftBg: "#fff8f3",
   orangeSoftBorder: "#fac9ad",
   navy: "#101b2d",
-  text: "#101b2d",
   muted: "#748091",
   line: "#e9e9e5",
-  bg: "#ffffff",
-  surface: "#ffffff",
   cream: "#fff4e9",
   creamBg: "#FFF7EE",
   imageWell: "#f7f7f2",
@@ -20,29 +17,3 @@ export const SEMART_LIGHT = {
   truecallerBlue: "#0784ed",
   white: "#ffffff",
 } as const;
-
-export const SEMART_DARK = {
-  orange: "#f65a0a",
-  orangeDark: "#ff7326",
-  orangeSoftBg: "#29160c",
-  orangeSoftBorder: "#6a2b0d",
-  navy: "#f8fafc",
-  text: "#f8fafc",
-  muted: "#94a3b8",
-  line: "#1e293b",
-  bg: "#090f1a",
-  surface: "#101b2d",
-  cream: "#162236",
-  creamBg: "#090f1a",
-  imageWell: "#16243b",
-  searchBg: "#152033",
-  green: "#4ade80",
-  greenBg: "#0e291b",
-  rewardBg: "#271f0c",
-  rewardText: "#fbbf24",
-  truecallerBlue: "#0784ed",
-  white: "#101b2d",
-} as const;
-
-export const SEMART_COLORS = SEMART_LIGHT;
-export type SemartPalette = typeof SEMART_LIGHT | typeof SEMART_DARK;

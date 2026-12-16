@@ -12,7 +12,6 @@ import {
   LayoutGrid,
 } from "lucide-react-native";
 import type { Category } from "../lib/types";
-import { useSemartTheme } from "../store/useThemeStore";
 
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; color: string }>> = {
   "fruits-vegetables": Apple,
@@ -41,7 +40,6 @@ interface CategoryChipsProps {
 
 export function CategoryChips({ categories, selectedSlug, onSelect }: CategoryChipsProps) {
   const router = useRouter();
-  const { isDark, colors } = useSemartTheme();
   const activeCats = categories
     .filter((c) => c.isActive)
     .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -58,12 +56,8 @@ export function CategoryChips({ categories, selectedSlug, onSelect }: CategoryCh
         {activeCats.map((cat, idx) => {
           const isSelected = selectedSlug === cat.slug;
           const IconComp = CATEGORY_ICON_MAP[cat.slug] || LayoutGrid;
-          const tileBg = isSelected
-            ? colors.orangeSoftBg
-            : isDark
-            ? colors.surface
-            : PASTEL_TILES[idx % PASTEL_TILES.length];
-          const iconColor = isSelected ? colors.orange : colors.text;
+          const tileBg = isSelected ? "#fff8f3" : PASTEL_TILES[idx % PASTEL_TILES.length];
+          const iconColor = isSelected ? "#f65a0a" : "#101b2d";
 
           return (
             <TouchableOpacity
@@ -81,18 +75,14 @@ export function CategoryChips({ categories, selectedSlug, onSelect }: CategoryCh
               <View
                 style={[
                   styles.iconTile,
-                  { backgroundColor: tileBg, borderColor: colors.line },
+                  { backgroundColor: tileBg },
                   isSelected && styles.iconTileSelected,
                 ]}
               >
                 <IconComp size={22} color={iconColor} />
               </View>
               <Text
-                style={[
-                  styles.name,
-                  { color: colors.text },
-                  isSelected && styles.nameSelected,
-                ]}
+                style={[styles.name, isSelected && styles.nameSelected]}
                 numberOfLines={2}
               >
                 {cat.name}
