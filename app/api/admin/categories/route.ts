@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 
 export async function GET() {
   try {
-    const session = await auth();
-    if ((session?.user as any)?.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
 
     const categories = await db.category.findMany({
       orderBy: { sortOrder: "asc" },
@@ -25,10 +23,8 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth();
-    if ((session?.user as any)?.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
 
     const body = await request.json();
     const { name, slug, emoji = "📦", imageUrl, sortOrder = 0, isActive = true } = body;
@@ -70,10 +66,8 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const session = await auth();
-    if ((session?.user as any)?.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
 
     const body = await request.json();
     const { id, ...data } = body;
@@ -109,10 +103,8 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const session = await auth();
-    if ((session?.user as any)?.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");

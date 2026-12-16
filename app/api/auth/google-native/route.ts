@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { signMobileToken } from "@/lib/auth/mobileToken";
 
 export async function POST(request: NextRequest) {
   try {
@@ -137,8 +138,16 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const token = signMobileToken({
+      id: user.id,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+    });
+
     return NextResponse.json({
       success: true,
+      token,
       user: {
         id: user.id,
         name: user.name,

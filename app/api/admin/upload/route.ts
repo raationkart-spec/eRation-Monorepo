@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
-import { auth } from "@/lib/auth";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 
 const ALLOWED_TYPES = new Set([
@@ -23,10 +23,8 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth();
-    if ((session?.user as any)?.role !== "ADMIN") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
 
     const formData = (await req.formData()) as any;
     const file = formData.get("file") as File | null;

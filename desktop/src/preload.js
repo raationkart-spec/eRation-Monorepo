@@ -1,0 +1,61 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+/**
+ * Secure Preload Script
+ * Strictly exposes whitelisted POS printer and workstation settings APIs without leaking Node.js primitives.
+ */
+contextBridge.exposeInMainWorld("quickcartDesktop", {
+  isElectron: true,
+
+  /**
+   * Retrieves available printers from the host operating system.
+   */
+  getPrinters: () => ipcRenderer.invoke("pos:get-printers"),
+
+  /**
+   * Silently prints an 80mm/58mm thermal receipt via the serialized FIFO print queue.
+   */
+  printReceipt: (receiptData, printerName) =>
+    ipcRenderer.invoke("pos:print-receipt", receiptData, printerName),
+
+  /**
+   * Silently prints an 80mm/58mm online app order packing slip (Accept & Print).
+   */
+  printOrderSlip: (orderData, printerName) =>
+    ipcRenderer.invoke("pos:print-order-slip", orderData, printerName),
+
+  /**
+   * Returns current FIFO print queue status and any failed jobs awaiting retry.
+   */
+  getPrintQueueStatus: () => ipcRenderer.invoke("pos:get-print-queue-status"),
+
+  /**
+   * Retries any failed print jobs (e.g. after refilling thermal paper roll).
+   */
+  retryFailedPrints: () => ipcRenderer.invoke("pos:retry-failed-prints"),
+
+  /**
+   * Clears failed print jobs history.
+   */
+  clearFailedPrints: () => ipcRenderer.invoke("pos:clear-failed-prints"),
+
+  /**
+   * Sends a test alignment print to the configured printer.
+   */
+  testPrint: (printerName) => ipcRenderer.invoke("pos:test-print", printerName),
+
+  /**
+   * Reads persistent desktop POS workstation settings (printer name, paper width, terminal ID).
+   */
+  getSettings: () => ipcRenderer.invoke("pos:get-settings"),
+
+  /**
+   * Writes persistent desktop POS workstation settings.
+   */
+  setSettings: (settings) => ipcRenderer.invoke("pos:set-settings", settings),
+
+  /**
+   * Returns current desktop application version.
+   */
+  getVersion: () => ipcRenderer.invoke("pos:get-version"),
+});

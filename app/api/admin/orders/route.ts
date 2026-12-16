@@ -1,29 +1,51 @@
-import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { NextRequest, NextResponse } from "next/server";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const session = await auth();
-    if ((session?.user as any)?.role !== "ADMIN") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
+
+    const { searchParams } = new URL(request.url);
+    const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit")) || 50));
+    const cursor = searchParams.get("cursor")?.trim() || undefined;
+    const status = searchParams.get("status")?.trim() || undefined;
+    const channel = searchParams.get("channel")?.trim() || undefined;
+    const q = searchParams.get("q")?.trim() || undefined;
+
+    const where: any = {};
+    if (status && status !== "ALL") where.status = status;
+    if (channel && channel !== "ALL") where.channel = channel;
+    if (q) {
+      where.OR = [
+        { orderNumber: { contains: q, mode: "insensitive" } },
+        { customerName: { contains: q, mode: "insensitive" } },
+        { customerPhone: { contains: q } },
+      ];
     }
 
     const orders = await db.order.findMany({
+      where,
       include: {
         items: true,
         statusHistory: { orderBy: { at: "asc" } },
       },
       orderBy: { createdAt: "desc" },
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
 
-    // Map DB orders to full domain Order objects
-    const formattedOrders = orders.map((o) => {
-      // Parse addressLine if needed or provide standard fields
+    const hasMore = orders.length > limit;
+    const pageOrders = hasMore ? orders.slice(0, limit) : orders;
+    const nextCursor = hasMore ? pageOrders[pageOrders.length - 1]?.id : null;
+
+    const formattedOrders = pageOrders.map((o) => {
       const parts = o.addressLine ? o.addressLine.split(", ") : [];
       return {
         id: o.id,
         orderNumber: o.orderNumber,
+        channel: o.channel,
         customerName: o.customerName,
         customerPhone: o.customerPhone,
         address: {
@@ -45,6 +67,7 @@ export async function GET() {
         notes: o.notes || undefined,
         createdAt: o.createdAt.toISOString(),
         deliveredAt: o.deliveredAt ? o.deliveredAt.toISOString() : undefined,
+        printedAt: o.printedAt ? o.printedAt.toISOString() : undefined,
         items: o.items.map((i) => ({
           productId: i.productId || i.id,
           name: i.name,
@@ -63,7 +86,11 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ orders: formattedOrders });
+    return NextResponse.json({
+      orders: formattedOrders,
+      nextCursor,
+      hasMore,
+    });
   } catch (error: any) {
     console.error("GET /api/admin/orders error:", error);
     return NextResponse.json(

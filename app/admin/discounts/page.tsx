@@ -280,7 +280,7 @@ export default function AdminDiscountsPage() {
 
         {filteredCoupons.length === 0 && (
           <div className="col-span-full py-12 text-center text-slate-400">
-            No discount coupons found. Click "Create New Coupon" above.
+            No discount coupons found. Click &quot;Create New Coupon&quot; above.
           </div>
         )}
       </div>

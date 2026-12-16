@@ -41,16 +41,29 @@ export default function CartScreen() {
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [couponCodeInput, setCouponCodeInput] = useState("");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [storeFees, setStoreFees] = useState({
+    deliveryFee: 3900,
+    freeThreshold: 39900,
+    platformFee: 200,
+  });
 
   useEffect(() => {
     async function loadData() {
       try {
-        const [prodsRes, couponsRes] = await Promise.all([
+        const [prodsRes, couponsRes, cfg] = await Promise.all([
           api.getProducts(),
           api.getCoupons(),
+          api.getConfig(),
         ]);
         setProducts(prodsRes);
         setCoupons(couponsRes);
+        if (cfg) {
+          setStoreFees({
+            deliveryFee: cfg.deliveryFee ?? 3900,
+            freeThreshold: cfg.freeDeliveryThreshold ?? 39900,
+            platformFee: cfg.platformFee ?? 200,
+          });
+        }
       } catch (e) {
         console.log("Error loading cart metadata:", e);
       }
@@ -71,6 +84,16 @@ export default function CartScreen() {
     return acc + price * item.quantity;
   }, 0);
 
+  // Auto-clear stale coupon if cart subtotal drops below coupon minimum
+  useEffect(() => {
+    if (!appliedCoupon || coupons.length === 0) return;
+    const match = coupons.find((c) => c.code === appliedCoupon.code);
+    if (match && itemTotal < match.minOrderValue) {
+      setAppliedCoupon(null);
+      setToastMessage(`Removed ${appliedCoupon.code} (minimum order ${formatMoney(match.minOrderValue)})`);
+    }
+  }, [itemTotal, appliedCoupon, coupons, setAppliedCoupon]);
+
   const handleApplyCoupon = () => {
     const code = couponCodeInput.trim().toUpperCase();
     if (!code) return;
@@ -78,6 +101,16 @@ export default function CartScreen() {
     const coupon = coupons.find((c) => c.code === code && c.isActive);
     if (!coupon) {
       setToastMessage("Invalid coupon code ❌");
+      return;
+    }
+
+    if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
+      setToastMessage(`Coupon ${code} has expired ❌`);
+      return;
+    }
+
+    if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
+      setToastMessage(`Coupon ${code} usage limit reached ❌`);
       return;
     }
 
@@ -127,9 +160,9 @@ export default function CartScreen() {
     );
   }
 
-  const deliveryFee = 3900;
-  const freeThreshold = 39900;
-  const platformFee = 500;
+  const deliveryFee = storeFees.deliveryFee;
+  const freeThreshold = storeFees.freeThreshold;
+  const platformFee = storeFees.platformFee;
   const isFreeDelivery = itemTotal >= freeThreshold;
   const potentialCoins = Math.floor(itemTotal / 1000);
   const grandTotal = Math.max(

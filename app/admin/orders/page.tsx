@@ -25,19 +25,29 @@ export default function AdminOrders() {
   const upsertOrder = useShop((s) => s.upsertOrder);
 
   const [dbOrders, setDbOrders] = useState<Order[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [filter, setFilter] = useState<OrderStatus | "ALL">("ALL");
   const [q, setQ] = useState("");
 
-  const fetchOrders = async () => {
-    setLoading(true);
+  const fetchOrders = async (cursor?: string | null) => {
+    if (cursor) setLoadingMore(true);
+    else setLoading(true);
     try {
-      const res = await fetch("/api/admin/orders");
+      const params = new URLSearchParams({ limit: "50" });
+      if (cursor) params.set("cursor", cursor);
+      if (filter !== "ALL") params.set("status", filter);
+      if (q.trim()) params.set("q", q.trim());
+
+      const res = await fetch(`/api/admin/orders?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
         if (data.orders && Array.isArray(data.orders)) {
-          setDbOrders(data.orders);
-          // Sync with local shop store
+          setDbOrders((prev) => (cursor ? [...prev, ...data.orders] : data.orders));
+          setNextCursor(data.nextCursor || null);
+          setHasMore(Boolean(data.hasMore));
           data.orders.forEach((o: Order) => upsertOrder(o));
         }
       }
@@ -45,6 +55,7 @@ export default function AdminOrders() {
       console.warn("Failed to fetch database orders, fallback to local store:", err);
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   };
 
@@ -87,7 +98,7 @@ export default function AdminOrders() {
         </div>
 
         <button
-          onClick={fetchOrders}
+          onClick={() => fetchOrders()}
           className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
         >
           <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh DB Orders
@@ -195,6 +206,17 @@ export default function AdminOrders() {
               </tbody>
             </table>
           </div>
+          {hasMore && nextCursor && (
+            <div className="border-t border-slate-100 bg-slate-50/70 p-3 text-center">
+              <button
+                onClick={() => fetchOrders(nextCursor)}
+                disabled={loadingMore}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                {loadingMore ? "Loading more orders..." : "Load More Orders"}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

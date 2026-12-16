@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { Lock, ShieldCheck } from "lucide-react";
 import { signIn } from "next-auth/react";
 import { useAuth } from "@/lib/store";
@@ -9,15 +8,14 @@ import { useAuth } from "@/lib/store";
 export default function AdminLoginPage() {
   const router = useRouter();
   const loginAsAdmin = useAuth((s) => s.loginAsAdmin);
-  const defaultEmail = process.env.NEXT_PUBLIC_ADMIN_EMAIL || "admin@quickcart.com";
-  const [email, setEmail] = useState(defaultEmail);
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const submit = async () => {
     if (!/^\S+@\S+\.\S+$/.test(email)) {
-      setError("Enter a valid email");
+      setError("Enter a valid staff email");
       return;
     }
     if (!password) {
@@ -36,14 +34,14 @@ export default function AdminLoginPage() {
         callbackUrl: "/admin",
       });
       if (res?.error) {
-        setError("Invalid admin email or password");
+        setError("Invalid staff email or password");
       } else {
         loginAsAdmin(email);
         router.replace("/admin");
       }
     } catch (err: any) {
       if (err?.message?.includes("CredentialsSignin") || err?.name === "CredentialsSignin") {
-        setError("Invalid admin email or password");
+        setError("Invalid staff email or password");
       } else {
         setError("Failed to sign in. Please check credentials.");
       }
@@ -60,7 +58,7 @@ export default function AdminLoginPage() {
             <ShieldCheck size={26} />
           </div>
           <h1 className="text-xl font-bold text-slate-900">
-            QuickCart Admin
+            QuickCart Staff Portal
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             Staff sign-in — authorized personnel only
@@ -68,16 +66,19 @@ export default function AdminLoginPage() {
         </div>
 
         <label className="mb-1 block text-sm font-medium text-slate-700">
-          Email
+          Staff Email
         </label>
         <input
           value={email}
+          name="email"
+          type="email"
+          autoComplete="username"
           onChange={(e) => {
             setEmail(e.target.value);
             setError("");
           }}
           className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-brand"
-          placeholder="admin@quickcart.com"
+          placeholder="staff@quickcart.com"
         />
 
         <label className="mb-1 block text-sm font-medium text-slate-700">
@@ -88,6 +89,8 @@ export default function AdminLoginPage() {
           <input
             type="password"
             value={password}
+            name="password"
+            autoComplete="current-password"
             onChange={(e) => {
               setPassword(e.target.value);
               setError("");
@@ -105,7 +108,7 @@ export default function AdminLoginPage() {
           disabled={loading}
           className="btn-primary mt-4 w-full disabled:opacity-50"
         >
-          {loading ? "Signing in..." : "Sign in to Admin"}
+          {loading ? "Signing in..." : "Sign in as Staff"}
         </button>
 
         <p className="mt-4 text-center text-2xs text-slate-400">

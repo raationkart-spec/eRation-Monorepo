@@ -23,7 +23,7 @@ export function BillSummary({
   appliedTokens = 0,
   deliveryFee = 3900, // ₹39
   freeDeliveryThreshold = 39900, // ₹399
-  platformFee = 500, // ₹5
+  platformFee = 200, // ₹2
 }: BillSummaryProps) {
   const itemTotal = items.reduce((acc, item) => {
     const prod = products.find((p) => p.id === item.productId) || item.product;

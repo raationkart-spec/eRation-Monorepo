@@ -293,11 +293,21 @@ export const api = {
    * Create an order
    */
   async createOrder(
-    orderPayload: Partial<Order> & { tokensToRedeem?: number }
+    orderPayload: Partial<Order> & { tokensToRedeem?: number; idempotencyKey?: string },
+    authToken?: string | null
   ): Promise<{ success: boolean; orderId?: string; orderNumber?: string; tokensEarned?: number; error?: string }> {
     try {
+      const headers: Record<string, string> = {};
+      if (orderPayload.idempotencyKey) {
+        headers["Idempotency-Key"] = orderPayload.idempotencyKey;
+      }
+      if (authToken) {
+        headers["Authorization"] = `Bearer ${authToken}`;
+      }
+
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders`, {
         method: "POST",
+        headers,
         body: JSON.stringify(orderPayload),
       });
 
@@ -374,6 +384,54 @@ export const api = {
       }
     } catch (e) {
       console.log("API getOrder fallback:", e);
+    }
+    return null;
+  },
+
+  /**
+   * Cancel order by ID
+   */
+  async cancelOrder(orderId: string, email?: string, phone?: string): Promise<{ success: boolean; order?: Order; error?: string }> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders/${orderId}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ email, phone }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        return { success: true, order: data.order };
+      }
+      return { success: false, error: data.error || "Failed to cancel order" };
+    } catch (e: any) {
+      return { success: false, error: e.message || "Network error while cancelling order" };
+    }
+  },
+
+  /**
+   * Lookup product by barcode or itemCode
+   */
+  async getProductByBarcode(code: string, userRole?: string, userId?: string): Promise<Product | null> {
+    try {
+      const headers: Record<string, string> = {};
+      if (userRole) {
+        headers["x-user-role"] = userRole;
+      }
+      if (userId) {
+        headers["x-user-id"] = userId;
+      }
+      const res = await fetchWithTimeout(
+        `${API_BASE_URL}/api/products/barcode/${encodeURIComponent(code)}`,
+        { headers }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        return data.product || null;
+      }
+      if (res.status === 404) {
+        return null;
+      }
+    } catch (e) {
+      console.log("API getProductByBarcode fallback:", e);
     }
     return null;
   },

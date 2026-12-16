@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, Search as SearchIcon, X } from "lucide-react-native";
+import { ArrowLeft, Search as SearchIcon, X, ScanBarcode } from "lucide-react-native";
 
 import { ProductCard } from "../components/ProductCard";
 import { api } from "../lib/api";
@@ -80,6 +80,14 @@ export default function SearchScreen() {
               <X size={16} color="#94a3b8" />
             </TouchableOpacity>
           ) : null}
+          <TouchableOpacity
+            onPress={() => router.push("/scanner")}
+            style={styles.scanBtn}
+            accessibilityLabel="Scan Barcode"
+            accessibilityRole="button"
+          >
+            <ScanBarcode size={18} color="#ea580c" />
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -182,6 +190,10 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     padding: 4,
+  },
+  scanBtn: {
+    padding: 4,
+    marginLeft: 2,
   },
   filterRow: {
     flexDirection: "row",

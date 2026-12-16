@@ -16,7 +16,11 @@ export function AddToCartButton({ product, size = "md" }: AddToCartButtonProps) 
 
   const cartItem = items.find((i) => i.productId === product.id);
   const quantity = cartItem ? cartItem.quantity : 0;
-  const isOutOfStock = product.stockQty <= 0;
+  const isOutOfStock = product.availability
+    ? product.availability === "OUT_OF_STOCK"
+    : typeof product.stockQty === "number"
+    ? product.stockQty <= 0
+    : false;
 
   if (isOutOfStock) {
     return (

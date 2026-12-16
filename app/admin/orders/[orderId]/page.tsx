@@ -1,7 +1,7 @@
 "use client";
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, RefreshCw, CheckCircle, XCircle } from "lucide-react";
+import { ChevronLeft, RefreshCw, CheckCircle, XCircle, Printer } from "lucide-react";
 import { useShop } from "@/lib/store";
 import { OrderStatusBadge } from "@/components/misc";
 import { useToast } from "@/components/toast";
@@ -41,12 +41,11 @@ export default function AdminOrderDetail({
   const fetchOrderDetail = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/orders");
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`);
       if (res.ok) {
         const data = await res.json();
-        const found = (data.orders || []).find((o: Order) => o.id === orderId);
-        if (found) {
-          setDbOrder(found);
+        if (data.order) {
+          setDbOrder(data.order);
         }
       }
     } catch (err) {
@@ -113,6 +112,61 @@ export default function AdminOrderDetail({
     }
   };
 
+  const handlePrintPickingSlip = () => {
+    const printWindow = window.open("", "_blank", "width=600,height=800");
+    if (!printWindow) return;
+    const itemsHtml = order.items
+      .map(
+        (it) => `
+      <tr>
+        <td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>${it.name}</strong><br/><small style="color: #666;">${it.unit}</small></td>
+        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; font-size: 14px;"><strong>× ${it.quantity}</strong></td>
+        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">₹${(it.price / 100).toFixed(2)}</td>
+        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">[ &nbsp; ]</td>
+      </tr>`
+      )
+      .join("");
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Warehouse Picking Slip - ${order.orderNumber}</title>
+          <style>
+            body { font-family: sans-serif; padding: 20px; font-size: 12px; }
+            h1 { font-size: 18px; margin-bottom: 4px; }
+            .meta { color: #555; margin-bottom: 16px; font-size: 11px; line-height: 1.5; }
+            table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+            th { background: #f4f4f4; text-align: left; padding: 8px; font-size: 11px; border-bottom: 2px solid #ddd; }
+          </style>
+        </head>
+        <body>
+          <h1>QuickCart — Order Picking Slip</h1>
+          <div class="meta">
+            Order: <strong>#${order.orderNumber}</strong> | Customer: <strong>${order.customerName}</strong> (${order.customerPhone})<br/>
+            Destination: ${order.address ? `${order.address.line1}, ${order.address.city} - ${order.address.pincode}` : ((order as any).addressLine || "N/A")}<br/>
+            Payment: ${order.paymentMethod} (${order.paymentStatus})
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Item Details</th>
+                <th style="text-align: center;">Qty</th>
+                <th style="text-align: right;">Rate</th>
+                <th style="text-align: center;">Picked</th>
+              </tr>
+            </thead>
+            <tbody>${itemsHtml}</tbody>
+          </table>
+          <script>
+            window.onload = function() { window.print(); setTimeout(() => window.close(), 500); };
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
   return (
     <div className="max-w-4xl space-y-4">
       <Link
@@ -149,6 +203,14 @@ export default function AdminOrderDetail({
               <CheckCircle size={15} /> Advance to {ORDER_STATUS_LABEL[next]}
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={handlePrintPickingSlip}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
+          >
+            <Printer size={15} /> Print Picking Slip
+          </button>
 
           {canCancel && (
             <button

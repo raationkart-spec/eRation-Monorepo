@@ -29,6 +29,7 @@ export default function CheckoutScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
+  const authToken = useAuthStore((s) => s.authToken);
   const tokenBalance = useAuthStore((s) => s.tokenBalance);
   const setTokenBalance = useAuthStore((s) => s.setTokenBalance);
 
@@ -63,17 +64,39 @@ export default function CheckoutScreen() {
   const [notes, setNotes] = useState("");
   const [placing, setPlacing] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [storeFees, setStoreFees] = useState({
+    deliveryFee: 3900,
+    freeThreshold: 39900,
+    platformFee: 200,
+  });
+  const [checkoutIdempotencyKey, setCheckoutIdempotencyKey] = useState<string>(
+    () => `mob_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  );
+
+  // Rotate idempotency key only when cart composition changes
+  const cartFingerprint = items.map((i) => `${i.productId}:${i.quantity}`).sort().join("|");
+  useEffect(() => {
+    setCheckoutIdempotencyKey(`mob_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+  }, [cartFingerprint]);
 
   useEffect(() => {
     async function loadData() {
       try {
-        const [prodsRes, serverTokens] = await Promise.all([
+        const [prodsRes, serverTokens, cfg] = await Promise.all([
           api.getProducts(),
           api.getTokenBalance(user?.email || undefined),
+          api.getConfig(),
         ]);
         setProducts(prodsRes);
         if (typeof serverTokens === "number" && serverTokens > 0) {
           setTokenBalance(serverTokens);
+        }
+        if (cfg) {
+          setStoreFees({
+            deliveryFee: cfg.deliveryFee ?? 3900,
+            freeThreshold: cfg.freeDeliveryThreshold ?? 39900,
+            platformFee: cfg.platformFee ?? 200,
+          });
         }
       } catch (e) {
         console.log("Checkout products load error:", e);
@@ -105,9 +128,9 @@ export default function CheckoutScreen() {
     return acc + price * item.quantity;
   }, 0);
 
-  const deliveryFee = 3900;
-  const freeThreshold = 39900;
-  const platformFee = 500;
+  const deliveryFee = storeFees.deliveryFee;
+  const freeThreshold = storeFees.freeThreshold;
+  const platformFee = storeFees.platformFee;
   const isFreeDelivery = itemTotal >= freeThreshold;
   const actualDeliveryFee = isFreeDelivery ? 0 : deliveryFee;
 
@@ -212,6 +235,7 @@ export default function CheckoutScreen() {
     const orderPayload: Order = {
       id: "ord_" + Date.now(),
       orderNumber: newOrderNumber,
+      channel: "ONLINE_MOBILE",
       items: orderItems,
       address: {
         name: finalAddress.name,
@@ -255,10 +279,14 @@ export default function CheckoutScreen() {
     let earnedCoins = Math.floor(itemTotal / 1000);
 
     try {
-      const res = await api.createOrder({
-        ...orderPayload,
-        tokensToRedeem: tokensApplied,
-      });
+      const res = await api.createOrder(
+        {
+          ...orderPayload,
+          tokensToRedeem: tokensApplied,
+          idempotencyKey: checkoutIdempotencyKey,
+        },
+        authToken
+      );
 
       if (!res.success) {
         setPlacing(false);
@@ -426,30 +454,16 @@ export default function CheckoutScreen() {
           </View>
 
           <TouchableOpacity
-            style={[styles.payOption, paymentMethod === "COD" && styles.payOptionActive]}
+            style={[styles.payOption, styles.payOptionActive]}
             onPress={() => setPaymentMethod("COD")}
             activeOpacity={0.8}
           >
-            <View style={[styles.radio, paymentMethod === "COD" && styles.radioSelected]}>
-              {paymentMethod === "COD" ? <Check size={12} color="#ffffff" /> : null}
+            <View style={[styles.radio, styles.radioSelected]}>
+              <Check size={12} color="#ffffff" />
             </View>
             <View>
               <Text style={styles.payOptionTitle}>Cash on Delivery (COD)</Text>
-              <Text style={styles.payOptionSub}>Pay cash/UPI at doorstep</Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.payOption, paymentMethod === "UPI" && styles.payOptionActive]}
-            onPress={() => setPaymentMethod("UPI")}
-            activeOpacity={0.8}
-          >
-            <View style={[styles.radio, paymentMethod === "UPI" && styles.radioSelected]}>
-              {paymentMethod === "UPI" ? <Check size={12} color="#ffffff" /> : null}
-            </View>
-            <View>
-              <Text style={styles.payOptionTitle}>UPI Instant Payment (Demo)</Text>
-              <Text style={styles.payOptionSub}>Google Pay, PhonePe, Paytm</Text>
+              <Text style={styles.payOptionSub}>Pay cash or UPI at doorstep on delivery</Text>
             </View>
           </TouchableOpacity>
         </View>

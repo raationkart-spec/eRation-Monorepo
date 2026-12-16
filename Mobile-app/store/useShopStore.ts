@@ -13,6 +13,7 @@ interface ShopState {
   deleteAddress: (id: string) => void;
   setDefaultAddress: (id: string) => void;
   addOrder: (o: Order) => void;
+  upsertOrder: (o: Order) => void;
   updateOrderStatus: (id: string, status: OrderStatus, note?: string) => void;
   cancelOrder: (id: string) => void;
 }
@@ -47,6 +48,18 @@ export const useShopStore = create<ShopState>()(
           })),
         })),
       addOrder: (o) => set((s) => ({ orders: [o, ...s.orders] })),
+      upsertOrder: (order) =>
+        set((s) => {
+          const exists = s.orders.some((o) => o.id === order.id || o.orderNumber === order.orderNumber);
+          if (exists) {
+            return {
+              orders: s.orders.map((o) =>
+                o.id === order.id || o.orderNumber === order.orderNumber ? { ...o, ...order } : o
+              ),
+            };
+          }
+          return { orders: [order, ...s.orders] };
+        }),
       updateOrderStatus: (id, status, note) =>
         set((s) => ({
           orders: s.orders.map((o) =>

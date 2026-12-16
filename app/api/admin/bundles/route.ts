@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 
 async function requireAdmin() {
-  const session = await auth();
-  return (session?.user as any)?.role === "ADMIN";
+  const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+  return authCheck.authorized;
 }
 
 export async function GET() {

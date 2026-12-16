@@ -38,10 +38,7 @@ export default function OrdersScreen() {
         if (Array.isArray(serverOrders) && serverOrders.length > 0) {
           serverOrders.forEach((so) => {
             if (so.items && so.items.length > 0) {
-              const exists = orders.some((lo) => lo.id === so.id || lo.orderNumber === so.orderNumber);
-              if (!exists) {
-                addOrder(so);
-              }
+              useShopStore.getState().upsertOrder(so);
             }
           });
         }
