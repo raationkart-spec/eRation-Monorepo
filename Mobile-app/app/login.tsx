@@ -120,6 +120,36 @@ export default function LoginScreen() {
   const cardOpacity = useRef(new Animated.Value(0)).current;
   const cardTranslateY = useRef(new Animated.Value(12)).current;
   const modeOpacity = useRef(new Animated.Value(1)).current;
+  const keyboardSpacer = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      const targetHeight = Math.max(0, (e.endCoordinates?.height || 260) - insets.bottom + 16);
+      Animated.timing(keyboardSpacer, {
+        toValue: targetHeight,
+        duration: 180,
+        useNativeDriver: false,
+      }).start(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      });
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      Animated.timing(keyboardSpacer, {
+        toValue: 0,
+        duration: 160,
+        useNativeDriver: false,
+      }).start();
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [insets.bottom, keyboardSpacer]);
 
   useEffect(() => {
     // Configure Google Sign-In after the first frame paints so mount is instant
@@ -347,22 +377,27 @@ export default function LoginScreen() {
           ]}
         >
           <View style={styles.contentBox}>
-            <View style={styles.textGroup}>
-              <Text style={styles.mainTitle}>
-                Groceries delivered{"\n"}
-                <Text style={styles.orangeTitle}>across Siliguri.</Text>
-              </Text>
-
-              {!showEmailInput ? (
-                <Text style={styles.subText}>
-                  Freshness delivered right to your doorstep in Siliguri. Sign in to start
-                  shopping.
+            <View style={styles.mainContent}>
+              <View style={styles.textGroup}>
+                <Text style={styles.mainTitle}>
+                  Groceries delivered{"\n"}
+                  <Text style={styles.orangeTitle}>across Siliguri.</Text>
                 </Text>
-              ) : null}
-            </View>
 
-            {/* CTA Section */}
-            <Animated.View style={[styles.actionContainer, { opacity: modeOpacity }]}>
+                {!showEmailInput ? (
+                  <Text style={styles.subText}>
+                    Freshness delivered right to your doorstep in Siliguri. Sign in to start
+                    shopping.
+                  </Text>
+                ) : (
+                  <Text style={styles.subText}>
+                    Enter your email to receive a quick 6-digit verification code.
+                  </Text>
+                )}
+              </View>
+
+              {/* CTA Section */}
+              <Animated.View style={[styles.actionContainer, { opacity: modeOpacity }]}>
               {!showEmailInput ? (
                 <View style={styles.btnStack}>
                   {/* 1-Tap Truecaller Login */}
@@ -480,6 +515,7 @@ export default function LoginScreen() {
                 </View>
               )}
             </Animated.View>
+            </View>
 
             <Text style={styles.termsText}>
               By continuing, you agree to our{" "}
@@ -510,6 +546,7 @@ export default function LoginScreen() {
             </Text>
           </View>
         </Animated.View>
+        <Animated.View style={{ height: keyboardSpacer }} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -527,7 +564,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   heroSection: {
-    height: Math.min(Math.round(SCREEN_HEIGHT * 0.35), 260),
+    height: Math.min(Math.round(SCREEN_HEIGHT * 0.4), 320),
     width: "100%",
     position: "relative",
     backgroundColor: "#090d16",
@@ -573,33 +610,35 @@ const styles = StyleSheet.create({
   },
   bottomCard: {
     flex: 1,
-    marginTop: -20,
+    marginTop: -24,
     backgroundColor: "#0f172a",
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.15)",
-    paddingHorizontal: 20,
-    paddingTop: 18,
+    borderTopColor: "rgba(255, 255, 255, 0.12)",
+    paddingHorizontal: 22,
+    paddingTop: 28,
     paddingBottom: 16,
-    justifyContent: "space-between",
   },
   bottomCardTight: {
-    paddingTop: 14,
-    paddingBottom: 10,
+    paddingTop: 22,
+    paddingBottom: 14,
   },
   contentBox: {
     flex: 1,
     justifyContent: "space-between",
   },
+  mainContent: {
+    gap: 24,
+  },
   textGroup: {
     alignItems: "center",
   },
   mainTitle: {
-    fontSize: 22,
+    fontSize: 25,
     fontWeight: "900",
     color: "#ffffff",
-    lineHeight: 26,
+    lineHeight: 30,
     textAlign: "center",
   },
   orangeTitle: {
@@ -607,29 +646,28 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
   subText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: "600",
-    color: "#cbd5e1",
+    color: "#94a3b8",
     textAlign: "center",
-    marginTop: 3,
-    paddingHorizontal: 10,
-    lineHeight: 15,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    lineHeight: 18,
   },
   actionContainer: {
-    marginVertical: 6,
     width: "100%",
   },
   btnStack: {
     width: "100%",
-    gap: 8,
+    gap: 12,
   },
   truecallerBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#0087FF",
-    height: 44,
-    borderRadius: 22,
+    height: 48,
+    borderRadius: 24,
     gap: 8,
     shadowColor: "#0087FF",
     shadowOffset: { width: 0, height: 2 },
@@ -639,7 +677,7 @@ const styles = StyleSheet.create({
   },
   truecallerBtnText: {
     color: "#ffffff",
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "800",
   },
   googleBtn: {
@@ -647,8 +685,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#ffffff",
-    height: 44,
-    borderRadius: 22,
+    height: 48,
+    borderRadius: 24,
     gap: 8,
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.2)",
@@ -660,7 +698,7 @@ const styles = StyleSheet.create({
   },
   googleBtnText: {
     color: "#0f172a",
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "800",
   },
   mainOrangeBtn: {
@@ -668,8 +706,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#f97316",
-    height: 44,
-    borderRadius: 22,
+    height: 48,
+    borderRadius: 24,
     gap: 8,
     shadowColor: "#f97316",
     shadowOffset: { width: 0, height: 3 },
@@ -682,11 +720,11 @@ const styles = StyleSheet.create({
   },
   mainBtnText: {
     color: "#ffffff",
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "900",
   },
   emailInputWrapper: {
-    gap: 8,
+    gap: 12,
   },
   inputPill: {
     flexDirection: "row",
@@ -694,9 +732,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#1e293b",
     borderWidth: 1.5,
     borderColor: "#f97316",
-    borderRadius: 22,
+    borderRadius: 24,
     paddingHorizontal: 16,
-    height: 44,
+    height: 48,
   },
   textInput: {
     flex: 1,
