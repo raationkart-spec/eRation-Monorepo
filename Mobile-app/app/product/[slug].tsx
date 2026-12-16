@@ -17,9 +17,8 @@ import { ArrowLeft, ShieldCheck, Truck, ShoppingBag } from "lucide-react-native"
 
 import { AddToCartButton } from "../../components/AddToCartButton";
 import { ProductCard } from "../../components/ProductCard";
-import { api } from "../../lib/api";
+import { useCatalogStore } from "../../store/useCatalogStore";
 import { discountPercent, formatMoney } from "../../lib/format";
-import type { Product } from "../../lib/types";
 
 export default function ProductDetailScreen() {
   const router = useRouter();
@@ -28,34 +27,32 @@ export default function ProductDetailScreen() {
 
   const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
 
-  const [loading, setLoading] = useState(true);
-  const [product, setProduct] = useState<Product | null>(null);
-  const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
+  const allProducts = useCatalogStore((s) => s.products);
+  const refreshCatalog = useCatalogStore((s) => s.refreshCatalog);
+  const [loading, setLoading] = useState(
+    () => useCatalogStore.getState().products.length === 0
+  );
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
   useEffect(() => {
-    async function loadData() {
-      if (!slug) return;
-      try {
-        const allProducts = await api.getProducts();
-        const found = allProducts.find((p) => p.slug === slug);
-        if (found) {
-          setProduct(found);
-          const related = allProducts.filter(
-            (p) => p.categorySlug === found.categorySlug && p.id !== found.id
-          );
-          setRelatedProducts(related);
-        }
-      } catch (e) {
-        console.log("Error loading product details:", e);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadData();
-  }, [slug]);
+    setSelectedImageIndex(0);
+    let active = true;
+    refreshCatalog(false).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [refreshCatalog, slug]);
 
-  if (loading) {
+  const product = allProducts.find((p) => p.slug === slug) || null;
+  const relatedProducts = product
+    ? allProducts.filter(
+        (p) => p.categorySlug === product.categorySlug && p.id !== product.id && p.isActive
+      )
+    : [];
+
+  if (loading && !product) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.loadingBox}>

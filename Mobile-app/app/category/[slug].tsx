@@ -29,8 +29,7 @@ import { UnserviceableLocationView } from "../../components/UnserviceableLocatio
 import { PincodeModal } from "../../components/PincodeModal";
 import { Toast } from "../../components/Toast";
 import { useLocationStore } from "../../store/useLocationStore";
-import { api } from "../../lib/api";
-import type { Category, Product } from "../../lib/types";
+import { useCatalogStore } from "../../store/useCatalogStore";
 
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; color: string }>> = {
   "fruits-vegetables": Apple,
@@ -54,29 +53,30 @@ export default function SingleCategoryScreen() {
 
   const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
 
-  const [loading, setLoading] = useState(true);
-  const [category, setCategory] = useState<Category | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
+  const allCategories = useCatalogStore((s) => s.categories);
+  const allProducts = useCatalogStore((s) => s.products);
+  const refreshCatalog = useCatalogStore((s) => s.refreshCatalog);
+  const [loading, setLoading] = useState(
+    () => useCatalogStore.getState().products.length === 0
+  );
 
   useEffect(() => {
-    async function loadData() {
-      if (!slug) return;
-      try {
-        const [catsRes, prodsRes] = await Promise.all([
-          api.getCategories(),
-          api.getProducts({ category: slug }),
-        ]);
-        const foundCat = catsRes.find((c) => c.slug === slug);
-        if (foundCat) setCategory(foundCat);
-        setProducts(prodsRes);
-      } catch (e) {
-        console.log("Error loading category products:", e);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadData();
-  }, [slug]);
+    let active = true;
+    refreshCatalog(false).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [refreshCatalog, slug]);
+
+  const category = allCategories.find((c) => c.slug === slug) || null;
+  const products = allProducts.filter(
+    (p) =>
+      p.isActive &&
+      (p.categorySlug === slug ||
+        (slug === "fruits-vegetables" && p.categorySlug === "fruits-veg"))
+  );
 
   const IconComp = (slug && CATEGORY_ICON_MAP[slug]) || LayoutGrid;
 
@@ -96,7 +96,7 @@ export default function SingleCategoryScreen() {
         <UnserviceableLocationView
           onOpenPincodeModal={() => setLocationModalVisible(true)}
         />
-      ) : loading ? (
+      ) : loading && products.length === 0 ? (
         <View style={styles.loadingBox}>
           <ActivityIndicator size="large" color="#ea580c" />
         </View>

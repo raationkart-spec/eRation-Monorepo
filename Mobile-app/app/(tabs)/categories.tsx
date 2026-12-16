@@ -27,8 +27,7 @@ import { UnserviceableLocationView } from "../../components/UnserviceableLocatio
 import { Toast } from "../../components/Toast";
 
 import { useLocationStore } from "../../store/useLocationStore";
-import { api } from "../../lib/api";
-import type { Category, Product } from "../../lib/types";
+import { useCatalogStore, getNonEmptyCategories } from "../../store/useCatalogStore";
 
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; color: string }>> = {
   "fruits-vegetables": Apple,
@@ -51,42 +50,40 @@ export default function CategoriesScreen() {
   const router = useRouter();
   const { isServiceable } = useLocationStore();
 
-  const [loading, setLoading] = useState(true);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(
+    () => useCatalogStore.getState().products.length === 0
+  );
+  const categories = useCatalogStore((s) => s.categories);
+  const products = useCatalogStore((s) => s.products);
+  const refreshCatalog = useCatalogStore((s) => s.refreshCatalog);
   const [selectedCategorySlug, setSelectedCategorySlug] = useState<string>("");
 
   const [locationModalVisible, setLocationModalVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        const [catsRes, prodsRes] = await Promise.all([
-          api.getCategories(),
-          api.getProducts(),
-        ]);
-        setCategories(catsRes);
-        setProducts(prodsRes);
+    let active = true;
+    refreshCatalog(false).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [refreshCatalog]);
 
-        const activeCats = catsRes
-          .filter((c) => c.isActive)
-          .sort((a, b) => a.sortOrder - b.sortOrder);
-        if (activeCats.length > 0) {
-          setSelectedCategorySlug(activeCats[0].slug);
-        }
-      } catch (e) {
-        console.log("Error loading categories screen:", e);
-      } finally {
-        setLoading(false);
-      }
+  const activeCategories = React.useMemo(
+    () => getNonEmptyCategories(categories, products),
+    [categories, products]
+  );
+
+  useEffect(() => {
+    if (
+      activeCategories.length > 0 &&
+      !activeCategories.some((c) => c.slug === selectedCategorySlug)
+    ) {
+      setSelectedCategorySlug(activeCategories[0].slug);
     }
-    loadData();
-  }, []);
-
-  const activeCategories = categories
-    .filter((c) => c.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [activeCategories, selectedCategorySlug]);
 
   const selectedCategory = activeCategories.find((c) => c.slug === selectedCategorySlug);
   const filteredProducts = products.filter(
@@ -101,7 +98,7 @@ export default function CategoriesScreen() {
         <UnserviceableLocationView
           onOpenPincodeModal={() => setLocationModalVisible(true)}
         />
-      ) : loading ? (
+      ) : loading && products.length === 0 ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#ea580c" />
         </View>

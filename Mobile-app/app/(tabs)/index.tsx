@@ -33,7 +33,7 @@ import { ChefsChoiceBundle } from "../../components/ChefsChoiceBundle";
 import { ProductCard } from "../../components/ProductCard";
 import { UnserviceableLocationView } from "../../components/UnserviceableLocationView";
 import { Toast } from "../../components/Toast";
-import { useCartStore } from "../../store/useCartStore";
+import { useCatalogStore } from "../../store/useCatalogStore";
 
 import { useLocationStore } from "../../store/useLocationStore";
 import { api } from "../../lib/api";
@@ -63,29 +63,21 @@ export default function HomeScreen() {
   const [locationModalVisible, setLocationModalVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => useCatalogStore.getState().products.length === 0
+  );
   const [refreshing, setRefreshing] = useState(false);
 
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [banners, setBanners] = useState<Banner[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [flashDeals, setFlashDeals] = useState<FlashDeal[]>([]);
+  const categories = useCatalogStore((s) => s.categories);
+  const banners = useCatalogStore((s) => s.banners);
+  const products = useCatalogStore((s) => s.products);
+  const flashDeals = useCatalogStore((s) => s.flashDeals);
+  const bundles = useCatalogStore((s) => s.bundles);
+  const refreshCatalog = useCatalogStore((s) => s.refreshCatalog);
 
-  const loadData = async () => {
+  const loadData = async (force = false) => {
     try {
-      const [catsRes, bannersRes, prodsRes, dealsRes] = await Promise.all([
-        api.getCategories(),
-        api.getBanners(),
-        api.getProducts({ inStock: false }),
-        api.getFlashDeals(),
-      ]);
-      setCategories(catsRes);
-      setBanners(bannersRes);
-      setProducts(prodsRes);
-      useCartStore.getState().syncStockLimits(prodsRes);
-      setFlashDeals(dealsRes);
-    } catch (e) {
-      console.log("Error loading homepage data:", e);
+      await refreshCatalog(force);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -95,26 +87,33 @@ export default function HomeScreen() {
   useEffect(() => {
     // Only detect location once when user initially opens the app
     initLocationOnAppLaunch();
-    loadData();
+    loadData(false);
   }, []);
 
   const onRefresh = () => {
     setRefreshing(true);
-    // Refresh products data without resetting location
-    loadData();
+    // Force refresh catalog data without resetting location
+    loadData(true);
   };
 
   const activeCategories = categories
     .filter((c) => c.isActive)
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
-  // Group products by category
-  const categorySections = activeCategories.map((cat) => ({
-    category: cat,
-    products: products.filter(
-      (p) => (p.categorySlug === cat.slug || (cat.slug === "fruits-vegetables" && p.categorySlug === "fruits-veg")) && p.isActive
-    ),
-  })).filter((s) => s.products.length > 0);
+  // Group products by category & filter out empty categories
+  const categorySections = activeCategories
+    .map((cat) => ({
+      category: cat,
+      products: products.filter(
+        (p) =>
+          (p.categorySlug === cat.slug ||
+            (cat.slug === "fruits-vegetables" && p.categorySlug === "fruits-veg")) &&
+          p.isActive
+      ),
+    }))
+    .filter((s) => s.products.length > 0);
+
+  const nonEmptyCategories = categorySections.map((s) => s.category);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -124,7 +123,7 @@ export default function HomeScreen() {
         <UnserviceableLocationView
           onOpenPincodeModal={() => setLocationModalVisible(true)}
         />
-      ) : loading ? (
+      ) : loading && products.length === 0 ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#ea580c" />
           <Text style={styles.loadingText}>Fetching fresh groceries...</Text>
@@ -143,8 +142,8 @@ export default function HomeScreen() {
           {/* Promotional Banners */}
           <BannerCarousel banners={banners} />
 
-          {/* Category Chips Bar */}
-          <CategoryChips categories={categories} />
+          {/* Category Chips Bar (only non-empty categories) */}
+          <CategoryChips categories={nonEmptyCategories} />
 
           {/* Buy It Again */}
           <BuyItAgain products={products} />
@@ -153,7 +152,7 @@ export default function HomeScreen() {
           {flashDeals.length > 0 ? <FlashDeals deals={flashDeals} /> : null}
 
           {/* Chef's Choice Bundles */}
-          <ChefsChoiceBundle />
+          <ChefsChoiceBundle bundles={bundles} />
 
           {/* Category Sections */}
           {categorySections.map((section) => {
