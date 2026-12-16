@@ -6,7 +6,10 @@ on:
     branches:
       - main
     paths:
-      - 'Mobile-app/**'
+      - 'Mobile-app/app.json'
+      - 'Mobile-app/package.json'
+      - 'Mobile-app/package-lock.json'
+      - 'Mobile-app/scripts/**'
       - '.github/workflows/build-apk.yml'
 
 jobs:

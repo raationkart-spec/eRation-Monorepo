@@ -1,0 +1,54 @@
+name: Build & Publish Windows Desktop POS
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-pos:
+    name: Build Windows NSIS Installer & Publish Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: 'desktop/package-lock.json'
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Verify desktop syntax
+        working-directory: desktop
+        run: |
+          node --check src/main.js
+          node --check src/preload.js
+          node --check src/printQueue.js
+          node --check src/updater.js
+          node --check src/validation.js
+
+      - name: Build and publish Windows NSIS installer + latest.yml
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win --publish always
+
+      - name: Upload Windows installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: quickcart-pos-windows
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/latest.yml
+          retention-days: 14

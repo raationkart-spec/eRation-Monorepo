@@ -1,0 +1,59 @@
+name: Publish Mobile OTA Update (EAS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'EAS update branch (production or preview)'
+        required: false
+        default: 'production'
+  push:
+    branches:
+      - main
+    paths:
+      - 'Mobile-app/app/**'
+      - 'Mobile-app/components/**'
+      - 'Mobile-app/lib/**'
+      - 'Mobile-app/store/**'
+
+jobs:
+  publish-ota:
+    name: Publish Expo OTA JS Update
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: 'Mobile-app/package-lock.json'
+
+      - name: Install mobile dependencies
+        working-directory: Mobile-app
+        run: npm install --legacy-peer-deps
+
+      - name: TypeScript check
+        working-directory: Mobile-app
+        run: npm run lint
+
+      - name: Publish OTA update via EAS Update
+        working-directory: Mobile-app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_API_URL: ${{ secrets.EXPO_PUBLIC_API_URL }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+          EXPO_PUBLIC_TRUECALLER_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_TRUECALLER_CLIENT_ID }}
+          NODE_ENV: "production"
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::notice::EXPO_TOKEN secret is not configured yet. Skipping EAS OTA publish."
+            exit 0
+          fi
+          TARGET_BRANCH="${{ github.event.inputs.branch || 'production' }}"
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          npx --yes eas-cli update --branch "$TARGET_BRANCH" --message "${GITHUB_SHA::7}: ${COMMIT_MSG}" --non-interactive
