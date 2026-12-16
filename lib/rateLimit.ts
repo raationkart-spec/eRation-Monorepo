@@ -16,3 +16,11 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
   entry.count += 1;
   return true;
 }
+
+export function resetRateLimit(key?: string): void {
+  if (key) {
+    hits.delete(key);
+  } else {
+    hits.clear();
+  }
+}

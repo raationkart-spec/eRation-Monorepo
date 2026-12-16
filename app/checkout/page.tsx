@@ -34,6 +34,13 @@ export default function CheckoutPage() {
   const [selectedId, setSelectedId] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<"COD" | "GPAY">("COD");
   const [placing, setPlacing] = useState(false);
+  const [checkoutIdempotencyKey, setCheckoutIdempotencyKey] = useState<string>(
+    () => `web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  );
+  const cartFingerprint = lines.map((l) => `${l.product.id}:${l.quantity}`).sort().join("|");
+  useEffect(() => {
+    setCheckoutIdempotencyKey(`web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+  }, [cartFingerprint]);
   const appliedCoupon = useShop((s) => s.appliedCoupon);
   const setAppliedCoupon = useShop((s) => s.setAppliedCoupon);
   const [couponInput, setCouponInput] = useState("");
@@ -200,8 +207,12 @@ export default function CheckoutPage() {
     };
     fetch("/api/orders", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": checkoutIdempotencyKey,
+      },
       body: JSON.stringify({
+        idempotencyKey: checkoutIdempotencyKey,
         items: lines.map((l) => ({
           productId: l.product.id,
           name: l.product.name,

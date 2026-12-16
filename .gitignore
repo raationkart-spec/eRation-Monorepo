@@ -40,3 +40,10 @@ yarn-error.log*
 quickcart-apk/
 quickcart-aab/
 
+# desktop build outputs
+desktop/dist/
+desktop/node_modules/
+
+# run logs
+*.log
+

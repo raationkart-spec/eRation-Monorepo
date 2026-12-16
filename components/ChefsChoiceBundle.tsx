@@ -49,7 +49,7 @@ export function ChefsChoiceBundle() {
   return (
     <section>
       <h3 className="mb-3 flex items-center gap-1.5 text-lg font-bold text-slate-900">
-        <UtensilsCrossed size={18} className="text-orange-600" /> Chef's Choice
+        <UtensilsCrossed size={18} className="text-orange-600" /> Chef&apos;s Choice
       </h3>
       <div className="space-y-3">
         {bundles.map((bundle) => {

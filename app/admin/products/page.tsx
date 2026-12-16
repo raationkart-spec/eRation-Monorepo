@@ -12,6 +12,8 @@ import {
   Download,
   Upload,
   Percent,
+  Barcode,
+  X,
 } from "lucide-react";
 import { useCatalog } from "@/lib/store";
 import { formatMoney } from "@/lib/format";
@@ -19,6 +21,7 @@ import { AdminTableSkeleton } from "@/components/skeletons";
 import { useHydrated } from "@/lib/useHydrated";
 import { useToast } from "@/components/toast";
 import { ImportProductsModal } from "@/components/admin/ImportProductsModal";
+import { BarcodeRenderer } from "@/components/admin/inventory/BarcodeRenderer";
 
 export default function AdminProducts() {
   const hydrated = useHydrated();
@@ -36,6 +39,7 @@ export default function AdminProducts() {
   const [pageSize, setPageSize] = useState(25);
   const [page, setPage] = useState(1);
   const [showImport, setShowImport] = useState(false);
+  const [barcodeProduct, setBarcodeProduct] = useState<any | null>(null);
 
   const filtered = useMemo(() => {
     return products.filter((p) => {
@@ -48,7 +52,9 @@ export default function AdminProducts() {
       const matchCat = !cat || p.categorySlug === cat;
 
       let matchStock = true;
-      if (stockFilter === "low") {
+      if (stockFilter === "shortage") {
+        matchStock = p.stockQty < 0;
+      } else if (stockFilter === "low") {
         matchStock = p.stockQty > 0 && p.stockQty <= p.lowStockThreshold;
       } else if (stockFilter === "out") {
         matchStock = p.stockQty === 0;
@@ -70,6 +76,10 @@ export default function AdminProducts() {
         matchVis = !p.isActive;
       } else if (visibilityFilter === "noimage") {
         matchVis = !p.imageUrl;
+      } else if (visibilityFilter === "barcode") {
+        matchVis = Boolean(p.itemCode);
+      } else if (visibilityFilter === "nobarcode") {
+        matchVis = !p.itemCode;
       }
 
       return matchQ && matchCat && matchStock && matchDiscount && matchVis;
@@ -189,6 +199,7 @@ export default function AdminProducts() {
     (p) => p.stockQty > 0 && p.stockQty <= p.lowStockThreshold
   ).length;
   const outOfStockCount = products.filter((p) => p.stockQty === 0).length;
+  const shortageCount = products.filter((p) => p.stockQty < 0).length;
 
   return (
     <div className="space-y-4">
@@ -226,7 +237,7 @@ export default function AdminProducts() {
       </div>
 
       {/* Metrics Summary Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
         <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
           <p className="text-2xs font-bold uppercase tracking-wider text-slate-400">
             Total Catalog SKUs
@@ -265,6 +276,14 @@ export default function AdminProducts() {
             {outOfStockCount}
           </p>
         </div>
+        <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-3 shadow-2xs">
+          <p className="text-2xs font-bold uppercase tracking-wider text-purple-700">
+            Shortage / Deficit
+          </p>
+          <p className="text-xl font-black text-purple-700 mt-0.5">
+            {shortageCount}
+          </p>
+        </div>
       </div>
 
       {/* Search & Multifaceted Filters Toolbar */}
@@ -297,6 +316,8 @@ export default function AdminProducts() {
             <option value="active">✅ Live Only ({activeCount})</option>
             <option value="hidden">🙈 Hidden / Drafts ({hiddenCount})</option>
             <option value="noimage">🖼️ Missing Image ({noImageCount})</option>
+            <option value="barcode">🏷️ Has Barcode</option>
+            <option value="nobarcode">⚪ Missing Barcode</option>
           </select>
 
           {/* Category Selector */}
@@ -329,6 +350,7 @@ export default function AdminProducts() {
             <option value="instock">In Stock Only</option>
             <option value="low">⚠️ Low Stock Alerts</option>
             <option value="out">🚫 Out of Stock</option>
+            <option value="shortage">🚨 Shortage (&lt; 0 Stock)</option>
           </select>
 
           {/* Discount Filter */}
@@ -457,9 +479,21 @@ export default function AdminProducts() {
                           <p className="font-bold text-slate-900 truncate max-w-xs">
                             {p.name}
                           </p>
-                          <p className="text-2xs text-slate-400 font-medium">
-                            {p.unit} {p.brand ? `• ${p.brand}` : ""}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span className="text-2xs text-slate-400 font-medium">
+                              {p.unit} {p.brand ? `• ${p.brand}` : ""}
+                            </span>
+                            {p.itemCode ? (
+                              <button
+                                type="button"
+                                onClick={() => setBarcodeProduct(p)}
+                                className="inline-flex items-center gap-1 rounded bg-slate-100 hover:bg-orange-100 hover:text-brand px-1.5 py-0.5 font-mono text-3xs font-bold text-slate-700 border border-slate-200 transition"
+                                title="Click to view and print barcode"
+                              >
+                                <Barcode size={11} /> {p.itemCode}
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -486,7 +520,11 @@ export default function AdminProducts() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {p.stockQty === 0 ? (
+                      {p.stockQty < 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-2xs font-black text-purple-800" title="Dark-store shortage: negative physical inventory">
+                          <AlertTriangle size={11} /> Shortage: {p.stockQty}
+                        </span>
+                      ) : p.stockQty === 0 ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-2xs font-extrabold text-red-700">
                           <AlertTriangle size={11} /> Out of Stock
                         </span>
@@ -613,6 +651,39 @@ export default function AdminProducts() {
       {/* Bulk Import Modal */}
       {showImport && (
         <ImportProductsModal onClose={() => setShowImport(false)} />
+      )}
+
+      {/* Barcode Inspect / Print Modal */}
+      {barcodeProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-center">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Product Barcode</h3>
+              <button
+                onClick={() => setBarcodeProduct(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div>
+              <p className="font-bold text-slate-900">{barcodeProduct.name}</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {barcodeProduct.unit} • {formatMoney(barcodeProduct.price)}
+              </p>
+            </div>
+            <div className="flex justify-center p-3 bg-slate-50 rounded-xl border border-slate-200">
+              <BarcodeRenderer
+                code={barcodeProduct.itemCode}
+                symbology={barcodeProduct.barcodeSymbology || "CODE128"}
+                productName={barcodeProduct.name}
+                price={barcodeProduct.price}
+                unit={barcodeProduct.unit}
+                showActions={true}
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

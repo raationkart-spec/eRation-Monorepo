@@ -13,7 +13,11 @@ interface ProductCardProps {
 export function ProductCard({ product }: ProductCardProps) {
   const router = useRouter();
   const discount = discountPercent(product.mrp, product.price);
-  const lowStock = product.stockQty > 0 && product.stockQty <= product.lowStockThreshold;
+  const lowStock =
+    typeof product.stockQty === "number" &&
+    typeof product.lowStockThreshold === "number" &&
+    product.stockQty > 0 &&
+    product.stockQty <= product.lowStockThreshold;
 
   return (
     <View style={styles.card}>

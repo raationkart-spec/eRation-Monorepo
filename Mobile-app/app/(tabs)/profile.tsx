@@ -213,7 +213,7 @@ export default function ProfileScreen() {
               // Ignore if no active Google session exists
             }
             logout();
-            router.push("/login");
+            router.replace("/login");
           }}
           activeOpacity={0.8}
         >

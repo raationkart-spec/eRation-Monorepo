@@ -10,13 +10,13 @@ import {
   XCircle,
   Eye,
   EyeOff,
-  Image as ImageIcon,
   Loader2,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { useCatalog } from "@/lib/store";
 import { useToast } from "@/components/toast";
 import type { Category, ImportRow, ImportRowStatus, Product } from "@/lib/types";
+import { ImportWizardModal } from "./inventory/ImportWizardModal";
 
 interface ImportProductsModalProps {
   onClose: () => void;
@@ -206,6 +206,32 @@ function validateRow(
 }
 
 export function ImportProductsModal({ onClose }: ImportProductsModalProps) {
+  const [mode, setMode] = useState<"pos" | "legacy">("pos");
+
+  if (mode === "pos") {
+    return (
+      <ImportWizardModal
+        onClose={onClose}
+        onSwitchToLegacy={() => setMode("legacy")}
+      />
+    );
+  }
+
+  return (
+    <LegacyImportModal
+      onClose={onClose}
+      onSwitchToPos={() => setMode("pos")}
+    />
+  );
+}
+
+function LegacyImportModal({
+  onClose,
+  onSwitchToPos,
+}: {
+  onClose: () => void;
+  onSwitchToPos: () => void;
+}) {
   const categories = useCatalog((s) => s.categories);
   const bulkUpsertProducts = useCatalog((s) => s.bulkUpsertProducts);
   const show = useToast((s) => s.show);
@@ -425,11 +451,20 @@ export function ImportProductsModal({ onClose }: ImportProductsModalProps) {
               <FileSpreadsheet size={22} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                Bulk Import Products (.xlsx)
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-bold text-slate-900">
+                  Bulk Import Products (.xlsx)
+                </h2>
+                <button
+                  type="button"
+                  onClick={onSwitchToPos}
+                  className="rounded-full bg-orange-100 px-2.5 py-0.5 text-2xs font-bold text-orange-700 hover:bg-orange-200 transition"
+                >
+                  Switch to POS Import Wizard
+                </button>
+              </div>
               <p className="text-xs text-slate-500">
-                Upload your spreadsheet to add or update items in your catalog
+                Legacy format with category slugs, brands, and units.
               </p>
             </div>
           </div>
@@ -490,7 +525,7 @@ export function ImportProductsModal({ onClose }: ImportProductsModalProps) {
                     Need the Excel template format?
                   </h4>
                   <p className="text-xs text-slate-500">
-                    Download a pre-formatted template with sample rows and your store's category list.
+                    Download a pre-formatted template with sample rows and your store&apos;s category list.
                   </p>
                 </div>
                 <button

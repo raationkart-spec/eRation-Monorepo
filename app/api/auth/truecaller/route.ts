@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { signMobileToken } from "@/lib/auth/mobileToken";
 
 const DEFAULT_TRUECALLER_CLIENT_ID = "vehpunfwibqmwezricdesqmr9eet09qgwrnyzekapgi";
 const OLD_TRUECALLER_CLIENT_ID = "oewpqo0wlybxpjhi3tcjsb5a1nhjoaszzh988n6zamc";
@@ -217,8 +218,16 @@ export async function POST(request: NextRequest) {
       },
     }).catch(() => {});
 
+    const token = signMobileToken({
+      id: user.id,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+    });
+
     return NextResponse.json({
       success: true,
+      token,
       user: {
         id: user.id,
         name: user.name,

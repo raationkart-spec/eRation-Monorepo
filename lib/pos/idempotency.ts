@@ -1,0 +1,44 @@
+import crypto from "crypto";
+import { aggregateItemRequests } from "@/lib/inventory/concurrency";
+import {
+  sanitizeCustomerName,
+  sanitizeCustomerPhone,
+  sanitizeReference,
+  sanitizeNotes,
+} from "./payload";
+
+/**
+ * Computes a canonical SHA-256 hash of the checkout request payload.
+ * Normalizes item quantities by aggregating duplicate lines and sorting deterministically by productId.
+ * Includes all business-relevant fields: aggregated items, payment method, tendered amount, payment reference,
+ * normalized customer fields, and notes.
+ * Enforces identical length bounds as DB persistence to ensure 100% semantic consistency.
+ */
+export function computePosRequestHash(
+  items: Array<{ productId: string; quantity: number }>,
+  payment: { method?: string; tendered?: number; reference?: string },
+  customer?: { name?: string; phone?: string },
+  notes?: string | null
+): string {
+  const aggregatedItems = aggregateItemRequests(items);
+
+  const canonicalPayload = {
+    items: aggregatedItems,
+    method: String(payment?.method || "CASH").toUpperCase().trim(),
+    tendered:
+      payment?.tendered !== undefined && payment?.tendered !== null
+        ? Number(payment.tendered)
+        : null,
+    reference: sanitizeReference(payment?.reference),
+    customer: {
+      name: sanitizeCustomerName(customer?.name),
+      phone: sanitizeCustomerPhone(customer?.phone),
+    },
+    notes: sanitizeNotes(notes),
+  };
+
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(canonicalPayload))
+    .digest("hex");
+}

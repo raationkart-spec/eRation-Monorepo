@@ -81,12 +81,33 @@ export default function OrderDetailsScreen() {
     );
   }
 
+  const [cancelling, setCancelling] = useState(false);
+
   const statusConfig = ORDER_STATUS_CONFIG[order.status as OrderStatus];
   const canCancel = order.status === "PLACED";
 
-  const handleCancelOrder = () => {
-    cancelOrderInStore(order.id);
-    setToastMessage("Order cancelled successfully");
+  const handleCancelOrder = async () => {
+    if (!order || cancelling) return;
+    setCancelling(true);
+    try {
+      const res = await api.cancelOrder(order.id, user?.email, user?.phone);
+      if (res.success && res.order) {
+        setOrder(res.order);
+        useShopStore.getState().upsertOrder(res.order);
+        setToastMessage("Order cancelled successfully");
+        if (user?.email) {
+          api.getTokenBalance(user.email).then((tb) => {
+            if (typeof tb === "number") useAuthStore.getState().setTokenBalance(tb);
+          }).catch(() => {});
+        }
+      } else {
+        setToastMessage(res.error || "Failed to cancel order");
+      }
+    } catch {
+      setToastMessage("Network error. Could not cancel order.");
+    } finally {
+      setCancelling(false);
+    }
   };
 
   return (
@@ -219,12 +240,19 @@ export default function OrderDetailsScreen() {
         {/* Self-Cancel Action */}
         {canCancel ? (
           <TouchableOpacity
-            style={styles.cancelBtn}
+            style={[styles.cancelBtn, cancelling && { opacity: 0.7 }]}
             onPress={handleCancelOrder}
+            disabled={cancelling}
             activeOpacity={0.8}
           >
-            <Ban size={16} color="#dc2626" />
-            <Text style={styles.cancelBtnText}>CANCEL ORDER</Text>
+            {cancelling ? (
+              <ActivityIndicator size="small" color="#dc2626" />
+            ) : (
+              <>
+                <Ban size={16} color="#dc2626" />
+                <Text style={styles.cancelBtnText}>CANCEL ORDER</Text>
+              </>
+            )}
           </TouchableOpacity>
         ) : null}
       </ScrollView>

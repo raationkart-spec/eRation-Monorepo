@@ -60,3 +60,22 @@ The real architecture from the PRD (Turborepo, Neon Postgres + Prisma, Better
 Auth with Google + MSG91 OTP, Cloudflare Workers + R2, Resend email) can be
 layered in by swapping the Zustand stores for API route handlers backed by the
 Prisma schema. The UI, types, and flows are already aligned to that spec.
+
+---
+
+## Documentation Hub (`docs/`)
+
+The repository includes a living, comprehensive documentation set maintained under [`docs/`](file:///home/amann/Freelance/anishDa/quickcart/docs):
+
+| Document | Description |
+| :--- | :--- |
+| [`docs/PROJECT_OVERVIEW.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/PROJECT_OVERVIEW.md) | Product vision, target users, surface scope, and production vs. demo status. |
+| [`docs/ARCHITECTURE.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/ARCHITECTURE.md) | Web/mobile/API/auth architecture, route map, data flows, and deployment surfaces. |
+| [`docs/DATA_MODEL.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/DATA_MODEL.md) | Prisma schema, domain entities, integer paise money units, and signed stock semantics. |
+| [`docs/ADMIN_GUIDE.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/ADMIN_GUIDE.md) | Operations manual for `/admin` portal, order fulfillment, and planned import/barcode flows. |
+| [`docs/MOBILE_WEB_PARITY.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/MOBILE_WEB_PARITY.md) | Feature parity matrix and architectural divergence between Next.js Web and Expo Mobile. |
+| [`docs/SECURITY.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/SECURITY.md) | Auth boundaries, secret handling, upload rules, authorization audit, and checklist. |
+| [`docs/TESTING.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/TESTING.md) | Verification commands, baseline testing posture, and unit/integration/E2E roadmap. |
+| [`docs/CHANGELOG.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/CHANGELOG.md) | Log of working-tree changes, release milestones, and standard PR changelog template. |
+| [`docs/CONTRIBUTING.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/CONTRIBUTING.md) | Dirty-worktree safety rules, documentation maintenance policy, and PR checklist. |
+| [`docs/EXCEL_IMPORT_SPEC.md`](file:///home/amann/Freelance/anishDa/quickcart/docs/EXCEL_IMPORT_SPEC.md) | POS/ERP `Export Items` sheet specification, leading-zero preservation, and barcode rules. |

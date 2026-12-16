@@ -16,10 +16,16 @@ function CatalogSync() {
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/categories").then((r) => r.json()),
-      fetch("/api/banners").then((r) => r.json()),
+      isAdmin
+        ? fetch("/api/admin/categories").then((r) => r.json())
+        : fetch("/api/categories").then((r) => r.json()),
+      isAdmin
+        ? fetch("/api/admin/banners").then((r) => r.json())
+        : fetch("/api/banners").then((r) => r.json()),
       fetch("/api/config").then((r) => r.json()),
-      fetch("/api/flash-deals").then((r) => r.json()),
+      isAdmin
+        ? fetch("/api/admin/flash-deals").then((r) => r.json())
+        : fetch("/api/flash-deals").then((r) => r.json()),
       isAdmin
         ? fetch("/api/admin/products").then((r) => r.json())
         : fetch("/api/products").then((r) => r.json()),

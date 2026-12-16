@@ -4,6 +4,8 @@ import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { db } from "./db";
 import { rateLimit } from "./rateLimit";
+import { getBootstrapAdminCredentials } from "./auth/bootstrap";
+import { syncSessionUser } from "./auth/session";
 import type { Role } from "@prisma/client";
 
 const authSecret = process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET;
@@ -91,9 +93,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
     Credentials({
       id: "admin",
-      name: "Admin Login",
+      name: "Staff Login",
       credentials: {
-        email: { label: "Email", type: "email" },
+        email: { label: "Staff Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
@@ -101,46 +103,75 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const password = credentials?.password as string;
         if (!email || !password) return null;
 
-        if (!rateLimit(`admin-login:${email.toLowerCase().trim()}`, 5, 15 * 60 * 1000)) {
+        const cleanEmail = email.toLowerCase().trim();
+
+        if (!rateLimit(`staff-login:${cleanEmail}`, 10, 15 * 60 * 1000)) {
           return null;
         }
 
-        const expectedEmail = process.env.ADMIN_EMAIL || "admin@quickcart.com";
-        const expectedPassword = process.env.ADMIN_PASSWORD || "admin123";
+        const bootstrapAdmin = getBootstrapAdminCredentials();
 
+        // 1. Check bootstrap environment-configured admin
         if (
-          email.toLowerCase().trim() !== expectedEmail.toLowerCase().trim() ||
-          password !== expectedPassword
+          bootstrapAdmin &&
+          cleanEmail === bootstrapAdmin.email &&
+          password === bootstrapAdmin.password
         ) {
-          return null;
+          let user = await db.user.findUnique({
+            where: { email: bootstrapAdmin.email },
+          });
+
+          if (!user) {
+            user = await db.user.create({
+              data: {
+                email: bootstrapAdmin.email,
+                name: "Store Admin",
+                role: "ADMIN",
+                isActive: true,
+              },
+            });
+          } else if (user.role !== "ADMIN" || !user.isActive) {
+            user = await db.user.update({
+              where: { id: user.id },
+              data: { role: "ADMIN", isActive: true },
+            });
+          }
+
+          return {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            image: user.image,
+            role: user.role,
+          };
         }
 
-        let user = await db.user.findUnique({
-          where: { email: expectedEmail },
+        // 2. Check provisioned staff member (ADMIN, MANAGER, CASHIER) in PostgreSQL
+        const staffUser = await db.user.findUnique({
+          where: { email: cleanEmail },
         });
 
-        if (!user) {
-          user = await db.user.create({
-            data: {
-              email: expectedEmail,
-              name: "Store Admin",
-              role: "ADMIN",
-            },
-          });
-        } else if (user.role !== "ADMIN") {
-          user = await db.user.update({
-            where: { id: user.id },
-            data: { role: "ADMIN" },
-          });
+        if (
+          staffUser &&
+          staffUser.isActive &&
+          staffUser.passwordHash &&
+          ["ADMIN", "MANAGER", "CASHIER"].includes(staffUser.role)
+        ) {
+          const { verifyPassword } = await import("./auth/password");
+          const isValid = verifyPassword(password, staffUser.passwordHash);
+
+          if (isValid) {
+            return {
+              id: staffUser.id,
+              name: staffUser.name,
+              email: staffUser.email,
+              image: staffUser.image,
+              role: staffUser.role,
+            };
+          }
         }
 
-        return {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          image: user.image,
-          role: user.role,
-        };
+        return null;
       },
     }),
   ],
@@ -153,11 +184,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return token;
     },
     async session({ session, token }) {
-      if (session.user) {
-        session.user.id = token.id as string;
-        session.user.role = (token.role as Role) || "CUSTOMER";
-      }
-      return session;
+      return await syncSessionUser(session, token);
     },
   },
   pages: {

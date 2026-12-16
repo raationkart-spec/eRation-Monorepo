@@ -181,7 +181,7 @@ export default function AdminBundlesPage() {
         ))}
         {bundles.length === 0 && (
           <div className="col-span-full py-12 text-center text-slate-400">
-            No bundles yet. Click "New Bundle" above.
+            No bundles yet. Click &quot;New Bundle&quot; above.
           </div>
         )}
       </div>
