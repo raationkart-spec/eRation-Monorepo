@@ -97,15 +97,21 @@ export function BarcodeRenderer({
   };
 
   const handlePrint = () => {
-    const printWindow = window.open("", "_blank", "width=400,height=300");
-    if (!printWindow || !svgRef.current) return;
+    if (!svgRef.current) return;
+
+    const esc = (s?: string) =>
+      String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
 
     const svgHtml = svgRef.current.outerHTML;
-    printWindow.document.write(`
+    const html = `
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Print Barcode - ${cleanCode}</title>
+          <title>Print Barcode - ${esc(cleanCode)}</title>
           <style>
             @page { size: 50mm 25mm; margin: 0; }
             body {
@@ -125,19 +131,38 @@ export function BarcodeRenderer({
           </style>
         </head>
         <body>
-          ${productName ? `<div class="title">${productName}</div>` : ""}
-          ${price !== undefined ? `<div class="meta">₹${(price / 100).toFixed(2)} ${unit ? `• ${unit}` : ""}</div>` : ""}
+          ${productName ? `<div class="title">${esc(productName)}</div>` : ""}
+          ${price !== undefined ? `<div class="meta">₹${(price / 100).toFixed(2)} ${unit ? `• ${esc(unit)}` : ""}</div>` : ""}
           ${svgHtml}
-          <script>
-            window.onload = function() {
-              window.print();
-              setTimeout(() => window.close(), 500);
-            };
-          </script>
         </body>
       </html>
-    `);
-    printWindow.document.close();
+    `;
+
+    const iframe = document.createElement("iframe");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      setTimeout(() => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+        } finally {
+          setTimeout(() => {
+            if (iframe.parentNode) document.body.removeChild(iframe);
+          }, 1200);
+        }
+      }, 200);
+    }
   };
 
   return (

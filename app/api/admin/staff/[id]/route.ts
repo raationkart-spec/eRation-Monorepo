@@ -10,6 +10,7 @@ import {
 import type { Role } from "@/lib/types";
 
 const ALLOWED_STAFF_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
+export const maxDuration = 30;
 
 export async function PATCH(
   request: NextRequest,

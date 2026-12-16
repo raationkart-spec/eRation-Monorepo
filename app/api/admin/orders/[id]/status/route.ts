@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
 import type { OrderStatus } from "@prisma/client";
 
+export const maxDuration = 30;
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }

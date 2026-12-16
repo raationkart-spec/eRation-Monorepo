@@ -77,7 +77,7 @@ export default function LoginScreen() {
       const res = await api.googleNativeLogin(idToken);
 
       if (res.success && res.user) {
-        loginWithBackend(res.user);
+        loginWithBackend(res.user, res.token);
         if (res.user.email) {
           api.getTokenBalance(res.user.email).then((tb) => {
             if (typeof tb === "number") useAuthStore.getState().setTokenBalance(tb);
@@ -143,7 +143,7 @@ export default function LoginScreen() {
       const res = await api.truecallerLogin(authorizationCode, codeVerifier);
 
       if (res.success && res.user) {
-        loginWithBackend(res.user);
+        loginWithBackend(res.user, res.token);
         if (res.user.email) {
           api.getTokenBalance(res.user.email).then((tb) => {
             if (typeof tb === "number") useAuthStore.getState().setTokenBalance(tb);

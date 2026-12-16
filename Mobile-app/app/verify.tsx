@@ -71,7 +71,7 @@ export default function VerifyScreen() {
     setVerifying(false);
 
     if (res.success && res.user) {
-      loginWithBackend(res.user);
+      loginWithBackend(res.user, res.token);
       router.replace("/(tabs)");
     } else {
       setError(res.error || "Invalid or expired OTP code. Please try again.");
