@@ -36,6 +36,7 @@ export default function OrderDetailsScreen() {
 
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
+  const [cancelling, setCancelling] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -80,8 +81,6 @@ export default function OrderDetailsScreen() {
       </SafeAreaView>
     );
   }
-
-  const [cancelling, setCancelling] = useState(false);
 
   const statusConfig = ORDER_STATUS_CONFIG[order.status as OrderStatus];
   const canCancel = order.status === "PLACED";

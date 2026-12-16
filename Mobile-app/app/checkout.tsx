@@ -52,9 +52,10 @@ export default function CheckoutScreen() {
   const [tokenInput, setTokenInput] = useState<string>("");
   const [tokensApplied, setTokensApplied] = useState<number>(0);
 
-  // New Address Form State (empty by default)
+  // New Address Form State (normalize +91 prefix from Truecaller so 10-digit input works cleanly)
+  const normalizedInitialPhone = (user?.phone || "").replace(/\D/g, "").slice(-10);
   const [formName, setFormName] = useState(user?.name || "");
-  const [formPhone, setFormPhone] = useState(user?.phone || "");
+  const [formPhone, setFormPhone] = useState(normalizedInitialPhone);
   const [formLine1, setFormLine1] = useState("");
   const [formLandmark, setFormLandmark] = useState("");
   const [formPincode, setFormPincode] = useState("734001");
@@ -63,6 +64,7 @@ export default function CheckoutScreen() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
   const [notes, setNotes] = useState("");
   const [placing, setPlacing] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [storeFees, setStoreFees] = useState({
     deliveryFee: 3900,
@@ -103,15 +105,17 @@ export default function CheckoutScreen() {
       }
     }
     loadData();
+  }, [user?.email, setTokenBalance]);
 
-    if (addresses.length > 0) {
+  useEffect(() => {
+    if (addresses.length > 0 && !selectedAddressId) {
       const def = addresses.find((a) => a.isDefault) || addresses[0];
       setSelectedAddressId(def.id);
       setShowNewAddressForm(false);
-    } else {
+    } else if (addresses.length === 0) {
       setShowNewAddressForm(true);
     }
-  }, [addresses, setTokenBalance]);
+  }, [addresses, selectedAddressId]);
 
   const selectedAddress = addresses.find((a) => a.id === selectedAddressId);
 
@@ -163,23 +167,29 @@ export default function CheckoutScreen() {
   };
 
   const handlePlaceOrder = async () => {
+    setCheckoutError(null);
     let finalAddress: Omit<Address, "id"> | Address | undefined = selectedAddress;
 
     // Validate phone number and address if submitting new address or if no selected address
     if (showNewAddressForm || !finalAddress) {
+      const cleanFormPhone = formPhone.replace(/\D/g, "").slice(-10);
       if (!formName.trim()) {
+        setCheckoutError("Please enter your full name");
         setToastMessage("Please enter your full name");
         return;
       }
-      if (!formPhone.trim() || formPhone.trim().length < 10) {
-        setToastMessage("Phone number is compulsory (at least 10 digits)");
+      if (cleanFormPhone.length < 10) {
+        setCheckoutError("Phone number is compulsory (10 digits)");
+        setToastMessage("Phone number is compulsory (10 digits)");
         return;
       }
       if (!formLine1.trim()) {
+        setCheckoutError("Please enter your delivery street address");
         setToastMessage("Please enter your delivery street address");
         return;
       }
       if (!formPincode.trim() || formPincode.trim().length < 6) {
+        setCheckoutError("Please enter a valid 6-digit pincode");
         setToastMessage("Please enter a valid 6-digit pincode");
         return;
       }
@@ -188,7 +198,7 @@ export default function CheckoutScreen() {
       const newAddr = addAddress({
         label: formLabel || "Home",
         name: formName.trim(),
-        phone: formPhone.trim(),
+        phone: cleanFormPhone,
         line1: formLine1.trim(),
         landmark: formLandmark.trim(),
         city: "Siliguri",
@@ -201,13 +211,16 @@ export default function CheckoutScreen() {
       setSelectedAddressId(newAddr.id);
     } else {
       // Validating phone number on existing selected address
-      if (!finalAddress.phone || finalAddress.phone.trim().length < 10) {
+      const cleanSavedPhone = (finalAddress.phone || "").replace(/\D/g, "");
+      if (cleanSavedPhone.length < 10) {
+        setCheckoutError("Phone number is compulsory (at least 10 digits)");
         setToastMessage("Phone number is compulsory (at least 10 digits)");
         return;
       }
     }
 
     if (items.length === 0 || cartProductMap.length === 0 || itemTotal <= 0) {
+      setCheckoutError("Your cart is empty or items are no longer available.");
       setToastMessage("Your cart is empty or items are no longer available.");
       return;
     }
@@ -290,7 +303,9 @@ export default function CheckoutScreen() {
 
       if (!res.success) {
         setPlacing(false);
-        setToastMessage(res.error || "Failed to place order. Please try again.");
+        const msg = res.error || "Failed to place order. Please try again.";
+        setCheckoutError(msg);
+        setToastMessage(msg);
         return;
       }
 
@@ -305,7 +320,9 @@ export default function CheckoutScreen() {
       }
     } catch (e: any) {
       setPlacing(false);
-      setToastMessage(e.message || "Network error. Please check your internet connection.");
+      const msg = e.message || "Network error. Please check your internet connection.";
+      setCheckoutError(msg);
+      setToastMessage(msg);
       return;
     }
 
@@ -550,8 +567,15 @@ export default function CheckoutScreen() {
         />
       </ScrollView>
 
+      {/* Persistent Checkout Error Banner */}
+      {checkoutError ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorBannerText}>{checkoutError}</Text>
+        </View>
+      ) : null}
+
       {/* Place Order Sticky Footer */}
-      <View style={styles.bottomBar}>
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <View style={styles.totalBox}>
           <Text style={styles.totalTitle}>Total Amount</Text>
           <Text style={styles.totalValue}>{formatMoney(grandTotal)}</Text>
@@ -583,6 +607,19 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: "#f8fafc",
+  },
+  errorBanner: {
+    backgroundColor: "#fef2f2",
+    borderTopWidth: 1,
+    borderColor: "#fecaca",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  errorBannerText: {
+    color: "#b91c1c",
+    fontSize: 12,
+    fontWeight: "700",
+    textAlign: "center",
   },
   header: {
     flexDirection: "row",
