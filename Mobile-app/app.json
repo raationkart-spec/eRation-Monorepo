@@ -7,6 +7,7 @@
       "policy": "appVersion"
     },
     "updates": {
+      "url": "https://u.expo.dev/b66318c5-0c6a-48a4-a75f-9984e7a8a0af",
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0,
@@ -33,7 +34,7 @@
         "backgroundColor": "#ffffff"
       },
       "package": "com.semart.app",
-      "versionCode": 5,
+      "versionCode": 6,
       "googleServicesFile": "./google-services.json"
     },
     "web": {
@@ -58,6 +59,11 @@
         }
       ]
     ],
-    "scheme": "semart"
+    "scheme": "semart",
+    "extra": {
+      "eas": {
+        "projectId": "b66318c5-0c6a-48a4-a75f-9984e7a8a0af"
+      }
+    }
   }
 }
