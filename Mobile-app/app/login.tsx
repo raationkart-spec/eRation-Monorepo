@@ -584,11 +584,12 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   heroSection: {
-    height: Math.min(Math.round(SCREEN_HEIGHT * 0.4), 320),
+    height: Math.max(290, Math.round(SCREEN_HEIGHT * 0.45)),
     width: "100%",
     position: "relative",
     backgroundColor: "#090d16",
     overflow: "hidden",
+    justifyContent: "center",
   },
   heroBg: {
     ...StyleSheet.absoluteFillObject,
@@ -600,6 +601,7 @@ const styles = StyleSheet.create({
   brandHeader: {
     alignItems: "center",
     paddingHorizontal: 20,
+    paddingBottom: 24,
   },
   badgePill: {
     flexDirection: "row",
