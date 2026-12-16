@@ -18,7 +18,7 @@ import {
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Mail, ArrowRight, Zap } from "lucide-react-native";
+import { Mail, ArrowRight, Zap, ShieldCheck, Coins } from "lucide-react-native";
 import Svg, { Path } from "react-native-svg";
 import * as WebBrowser from "expo-web-browser";
 import { GoogleSignin, statusCodes } from "@react-native-google-signin/google-signin";
@@ -515,6 +515,26 @@ export default function LoginScreen() {
                 </View>
               )}
             </Animated.View>
+
+            {!showEmailInput ? (
+              <View style={styles.trustStrip}>
+                <View style={styles.trustCard}>
+                  <Zap size={16} color="#f97316" />
+                  <Text style={styles.trustTitle}>10-Min</Text>
+                  <Text style={styles.trustSub}>Siliguri Delivery</Text>
+                </View>
+                <View style={styles.trustCard}>
+                  <ShieldCheck size={16} color="#22c55e" />
+                  <Text style={styles.trustTitle}>Pay COD</Text>
+                  <Text style={styles.trustSub}>Cash / UPI at Door</Text>
+                </View>
+                <View style={styles.trustCard}>
+                  <Coins size={16} color="#fbbf24" />
+                  <Text style={styles.trustTitle}>QuickCoins</Text>
+                  <Text style={styles.trustSub}>Earn Every Order</Text>
+                </View>
+              </View>
+            ) : null}
             </View>
 
             <Text style={styles.termsText}>
@@ -746,6 +766,34 @@ const styles = StyleSheet.create({
     color: "#f87171",
     fontSize: 11,
     fontWeight: "700",
+    textAlign: "center",
+  },
+  trustStrip: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+  trustCard: {
+    flex: 1,
+    alignItems: "center",
+    backgroundColor: "rgba(30, 41, 59, 0.7)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    gap: 3,
+  },
+  trustTitle: {
+    color: "#ffffff",
+    fontSize: 11,
+    fontWeight: "800",
+    marginTop: 2,
+  },
+  trustSub: {
+    color: "#94a3b8",
+    fontSize: 9,
+    fontWeight: "600",
     textAlign: "center",
   },
   termsText: {
