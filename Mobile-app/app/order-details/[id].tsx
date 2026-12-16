@@ -17,6 +17,7 @@ import { ArrowLeft, MapPin, CreditCard, Ban } from "lucide-react-native";
 
 import { useShopStore } from "../../store/useShopStore";
 import { useAuthStore } from "../../store/useAuthStore";
+import { useCatalogStore } from "../../store/useCatalogStore";
 import { OrderStatusTimeline } from "../../components/OrderStatusTimeline";
 import { Toast } from "../../components/Toast";
 import { ORDER_STATUS_CONFIG, formatMoney, formatDate } from "../../lib/format";
@@ -31,6 +32,7 @@ export default function OrderDetailsScreen() {
   const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
 
   const user = useAuthStore((s) => s.user);
+  const authToken = useAuthStore((s) => s.authToken);
   const orders = useShopStore((s) => s.orders);
   const cancelOrderInStore = useShopStore((s) => s.cancelOrder);
 
@@ -90,7 +92,7 @@ export default function OrderDetailsScreen() {
     if (!order || cancelling) return;
     setCancelling(true);
     try {
-      const res = await api.cancelOrder(order.id, user?.email, user?.phone);
+      const res = await api.cancelOrder(order.id, user?.email, user?.phone, authToken);
       if (res.success && res.order) {
         const mergedOrder: Order = {
           ...order,
@@ -100,11 +102,25 @@ export default function OrderDetailsScreen() {
         setOrder(mergedOrder);
         useShopStore.getState().upsertOrder(mergedOrder);
         setToastMessage("Order cancelled successfully");
-        if (user?.email) {
-          api.getTokenBalance(user.email).then((tb) => {
-            if (typeof tb === "number") useAuthStore.getState().setTokenBalance(tb);
-          }).catch(() => {});
+
+        // Immediately adjust local QuickCoins & sync authoritative balance from server
+        const currentCoins = useAuthStore.getState().tokenBalance;
+        const optimisticCoins = Math.max(
+          0,
+          currentCoins - (order.tokensEarned ?? 0) + (order.tokensRedeemed ?? 0)
+        );
+        useAuthStore.getState().setTokenBalance(optimisticCoins);
+        if (user?.email || user?.phone) {
+          api
+            .getTokenBalance(user?.email, user?.phone)
+            .then((tb) => {
+              if (typeof tb === "number") useAuthStore.getState().setTokenBalance(tb);
+            })
+            .catch(() => {});
         }
+
+        // Force-refresh catalog cache so restored stock appears immediately across app
+        useCatalogStore.getState().refreshCatalog(true).catch(() => {});
       } else {
         setToastMessage(res.error || "Failed to cancel order");
       }

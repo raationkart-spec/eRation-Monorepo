@@ -300,7 +300,7 @@ export const api = {
   async createOrder(
     orderPayload: Partial<Order> & { tokensToRedeem?: number; idempotencyKey?: string },
     authToken?: string | null
-  ): Promise<{ success: boolean; orderId?: string; orderNumber?: string; tokensEarned?: number; error?: string }> {
+  ): Promise<{ success: boolean; status?: number; orderId?: string; orderNumber?: string; tokensEarned?: number; error?: string }> {
     try {
       const headers: Record<string, string> = {};
       if (orderPayload.idempotencyKey) {
@@ -343,21 +343,22 @@ export const api = {
         };
       }
       const errData = await res.json().catch(() => ({}));
-      return { success: false, error: errData.message || errData.error || "Failed to place order" };
+      return { success: false, status: res.status, error: errData.message || errData.error || "Failed to place order" };
     } catch (e: any) {
       return { success: false, error: e.message || "Network error. Please try again." };
     }
   },
 
   /**
-   * Fetch user's token balance — optionally pass email for mobile (no web session cookie)
+   * Fetch user's token balance — supports email and/or phone for mobile (Truecaller + Email/Google)
    */
-  async getTokenBalance(email?: string): Promise<number> {
+  async getTokenBalance(email?: string | null, phone?: string | null): Promise<number> {
     try {
-      const url = email
-        ? `${API_BASE_URL}/api/user/tokens?email=${encodeURIComponent(email)}`
-        : `${API_BASE_URL}/api/user/tokens`;
-      const res = await fetchWithTimeout(url);
+      const params = new URLSearchParams();
+      if (email) params.append("email", email);
+      if (phone) params.append("phone", phone);
+      const queryStr = params.toString() ? `?${params.toString()}` : "";
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/tokens${queryStr}`);
       if (res.ok) {
         const data = await res.json();
         return data.tokenBalance ?? 0;
@@ -413,10 +414,20 @@ export const api = {
   /**
    * Cancel order by ID
    */
-  async cancelOrder(orderId: string, email?: string, phone?: string): Promise<{ success: boolean; order?: Order; error?: string }> {
+  async cancelOrder(
+    orderId: string,
+    email?: string | null,
+    phone?: string | null,
+    authToken?: string | null
+  ): Promise<{ success: boolean; order?: Order; error?: string }> {
     try {
+      const headers: Record<string, string> = {};
+      if (authToken) {
+        headers["Authorization"] = `Bearer ${authToken}`;
+      }
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders/${orderId}/cancel`, {
         method: "POST",
+        headers,
         body: JSON.stringify({ email, phone }),
       });
       const data = await res.json();

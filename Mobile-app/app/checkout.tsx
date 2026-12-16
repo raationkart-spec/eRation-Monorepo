@@ -18,6 +18,7 @@ import { ArrowLeft, MapPin, CreditCard, ShieldCheck, Check, Plus } from "lucide-
 import { useCartStore } from "../store/useCartStore";
 import { useShopStore } from "../store/useShopStore";
 import { useAuthStore } from "../store/useAuthStore";
+import { useCatalogStore } from "../store/useCatalogStore";
 
 import { BillSummary } from "../components/BillSummary";
 import { Toast } from "../components/Toast";
@@ -87,7 +88,7 @@ export default function CheckoutScreen() {
       try {
         const [prodsRes, serverTokens, cfg] = await Promise.all([
           api.getProducts(),
-          api.getTokenBalance(user?.email || undefined),
+          api.getTokenBalance(user?.email || undefined, user?.phone || undefined),
           api.getConfig(),
         ]);
         setProducts(prodsRes);
@@ -310,6 +311,11 @@ export default function CheckoutScreen() {
       );
 
       if (!res.success) {
+        if (res.status === 400 || res.status === 409) {
+          setCheckoutIdempotencyKey(
+            `mob_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+          );
+        }
         const msg = res.error || "Failed to place order. Please try again.";
         setCheckoutError(msg);
         setToastMessage(msg);
@@ -339,6 +345,7 @@ export default function CheckoutScreen() {
       addOrder(finalizedOrder);
       clearCart();
       setAppliedCoupon(null);
+      useCatalogStore.getState().refreshCatalog(true).catch(() => {});
 
       router.replace(`/order-details/${finalizedOrder.id}`);
     } catch (e: any) {
