@@ -12,14 +12,19 @@ const getApiBaseUrl = (): string => {
 const API_BASE_URL = getApiBaseUrl();
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 15000): Promise<Response> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   let timeoutId: any;
   const timeoutPromise = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(() => reject(new Error(`Request timed out after ${timeoutMs}ms`)), timeoutMs);
+    timeoutId = setTimeout(() => {
+      controller?.abort();
+      reject(new Error(`Request timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
   });
 
   try {
     const fetchPromise = fetch(url, {
       ...options,
+      ...(controller ? { signal: controller.signal } : {}),
       headers: {
         "Content-Type": "application/json",
         ...options.headers,
@@ -305,11 +310,28 @@ export const api = {
         headers["Authorization"] = `Bearer ${authToken}`;
       }
 
-      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(orderPayload),
-      });
+      const attemptPost = () =>
+        fetchWithTimeout(
+          `${API_BASE_URL}/api/orders`,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify(orderPayload),
+          },
+          30000
+        );
+
+      let res: Response;
+      try {
+        res = await attemptPost();
+      } catch (firstErr: any) {
+        // Safe automatic retry on timeout when an Idempotency-Key is present (zero duplicate risk)
+        if (orderPayload.idempotencyKey && String(firstErr?.message || "").includes("timed out")) {
+          res = await attemptPost();
+        } else {
+          throw firstErr;
+        }
+      }
 
       if (res.ok) {
         const data = await res.json();
