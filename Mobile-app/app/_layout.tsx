@@ -5,6 +5,7 @@ import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useAuthStore } from "../store/useAuthStore";
+import { useSemartTheme } from "../store/useThemeStore";
 import { FloatingCartBar } from "../components/FloatingCartBar";
 import { OtaUpdateBanner } from "../components/OtaUpdateBanner";
 import { AnimatedSplash } from "../components/AnimatedSplash";
@@ -56,16 +57,17 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
 export default function RootLayout() {
   const [showSplash, setShowSplash] = useState(true);
+  const { isDark, colors } = useSemartTheme();
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? "light" : "dark"} />
       <AuthGuard>
         <View style={styles.container}>
           <Stack
             screenOptions={{
               headerShown: false,
-              contentStyle: { backgroundColor: "#ffffff" },
+              contentStyle: { backgroundColor: colors.bg },
               animation: "slide_from_right",
             }}
           >

@@ -3,20 +3,22 @@ import { Tabs } from "expo-router";
 import { View, Text, StyleSheet } from "react-native";
 import { Home, LayoutGrid, ShoppingBag, Package } from "lucide-react-native";
 import { useCartStore } from "../../store/useCartStore";
+import { useSemartTheme } from "../../store/useThemeStore";
 
 export default function TabLayout() {
   const items = useCartStore((s) => s.items);
   const cartCount = items.reduce((acc, item) => acc + item.quantity, 0);
+  const { colors } = useSemartTheme();
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: "#f65a0a",
-        tabBarInactiveTintColor: "#87909c",
+        tabBarActiveTintColor: colors.orange,
+        tabBarInactiveTintColor: colors.muted,
         tabBarStyle: {
-          backgroundColor: "#ffffff",
-          borderTopColor: "#e9e9e5",
+          backgroundColor: colors.surface,
+          borderTopColor: colors.line,
           height: 62,
           paddingBottom: 8,
           paddingTop: 6,

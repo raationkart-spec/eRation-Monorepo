@@ -10,14 +10,16 @@ import {
   TextInput,
   Platform,
   StatusBar,
+  Switch,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { User, MapPin, Package, PhoneCall, LogOut, Plus, Check, Trash2 } from "lucide-react-native";
+import { User, MapPin, Package, PhoneCall, LogOut, Plus, Check, Trash2, Moon, Sun } from "lucide-react-native";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 
 import { useAuthStore } from "../../store/useAuthStore";
 import { useShopStore } from "../../store/useShopStore";
+import { useSemartTheme } from "../../store/useThemeStore";
 import { Toast } from "../../components/Toast";
 
 export default function ProfileScreen() {
@@ -25,6 +27,7 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
   const tokenBalance = useAuthStore((s) => s.tokenBalance);
+  const { isDark, colors, toggleTheme } = useSemartTheme();
 
   const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
 
@@ -83,10 +86,19 @@ export default function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
-        <User size={20} color="#ea580c" />
-        <Text style={styles.headerTitle}>Account & Profile</Text>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: topPadding + 6,
+            backgroundColor: colors.surface,
+            borderBottomColor: colors.line,
+          },
+        ]}
+      >
+        <User size={20} color={colors.orange} />
+        <Text style={[styles.headerTitle, { color: colors.text }]}>Account &amp; Profile</Text>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -185,21 +197,55 @@ export default function ProfileScreen() {
           )}
         </View>
 
+        {/* Appearance / Dark Mode Toggle */}
+        <View
+          style={[
+            styles.sectionCard,
+            { backgroundColor: colors.surface, borderColor: colors.line },
+          ]}
+        >
+          <View style={styles.linkRow}>
+            {isDark ? (
+              <Moon size={18} color={colors.orange} />
+            ) : (
+              <Sun size={18} color={colors.orange} />
+            )}
+            <Text style={[styles.linkText, { flex: 1, color: colors.text }]}>
+              Dark Mode
+            </Text>
+            <Switch
+              value={isDark}
+              onValueChange={toggleTheme}
+              trackColor={{ false: "#e2e8f0", true: "#f65a0a" }}
+              thumbColor="#ffffff"
+            />
+          </View>
+        </View>
+
         {/* Quick Links Section */}
-        <View style={styles.sectionCard}>
+        <View
+          style={[
+            styles.sectionCard,
+            { backgroundColor: colors.surface, borderColor: colors.line },
+          ]}
+        >
           <TouchableOpacity
             style={styles.linkRow}
             onPress={() => router.push("/(tabs)/orders")}
           >
-            <Package size={18} color="#0f172a" />
-            <Text style={styles.linkText}>Order History & Live Tracking</Text>
+            <Package size={18} color={colors.text} />
+            <Text style={[styles.linkText, { color: colors.text }]}>
+              Order History &amp; Live Tracking
+            </Text>
           </TouchableOpacity>
 
-          <View style={styles.divider} />
+          <View style={[styles.divider, { backgroundColor: colors.line }]} />
 
           <View style={styles.linkRow}>
-            <PhoneCall size={18} color="#0f172a" />
-            <Text style={styles.linkText}>Support: Semart Siliguri</Text>
+            <PhoneCall size={18} color={colors.text} />
+            <Text style={[styles.linkText, { color: colors.text }]}>
+              Support: Semart Siliguri
+            </Text>
           </View>
         </View>
 

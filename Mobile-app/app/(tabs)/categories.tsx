@@ -28,6 +28,7 @@ import { Toast } from "../../components/Toast";
 
 import { useLocationStore } from "../../store/useLocationStore";
 import { useCatalogStore, getNonEmptyCategories } from "../../store/useCatalogStore";
+import { useSemartTheme } from "../../store/useThemeStore";
 
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; color: string }>> = {
   "fruits-vegetables": Apple,
@@ -48,6 +49,7 @@ const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; colo
 
 export default function CategoriesScreen() {
   const router = useRouter();
+  const { colors } = useSemartTheme();
   const { isServiceable } = useLocationStore();
 
   const [loading, setLoading] = useState(
@@ -91,7 +93,7 @@ export default function CategoriesScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
       <Header onOpenLocationModal={() => setLocationModalVisible(true)} />
 
       {!isServiceable ? (
