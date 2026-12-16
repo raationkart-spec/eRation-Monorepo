@@ -31,7 +31,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#FF6A00"
+        "backgroundColor": "#FFFFFF"
       },
       "package": "com.semart.app",
       "versionCode": 8,
