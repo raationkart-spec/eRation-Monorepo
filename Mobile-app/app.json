@@ -60,6 +60,13 @@
         }
       ],
       [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Semart to use the microphone for voice product search.",
+          "speechRecognitionPermission": "Allow Semart to recognize your voice for product search."
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

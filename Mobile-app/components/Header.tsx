@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ChevronDown, Search, User } from "lucide-react-native";
+import { ChevronDown, Search, User, Mic } from "lucide-react-native";
 import { useLocationStore } from "../store/useLocationStore";
 import { SEMART_COLORS } from "../lib/theme";
 
@@ -69,14 +69,25 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
       </View>
 
       {showSearch ? (
-        <TouchableOpacity
-          style={styles.searchBar}
-          onPress={() => router.push("/search")}
-          activeOpacity={0.85}
-        >
-          <Search size={16} color={SEMART_COLORS.muted} />
-          <Text style={styles.searchPlaceholder}>Search milk, tea, dal, pasta…</Text>
-        </TouchableOpacity>
+        <View style={styles.searchBar}>
+          <TouchableOpacity
+            style={styles.searchTapArea}
+            onPress={() => router.push("/search")}
+            activeOpacity={0.85}
+          >
+            <Search size={16} color={SEMART_COLORS.muted} />
+            <Text style={styles.searchPlaceholder}>Search milk, tea, dal, pasta…</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.voiceBtn}
+            onPress={() => router.push("/search?autoVoice=1")}
+            activeOpacity={0.75}
+            accessibilityLabel="Voice Search"
+            accessibilityRole="button"
+          >
+            <Mic size={16} color={SEMART_COLORS.orange} />
+          </TouchableOpacity>
+        </View>
       ) : null}
     </View>
   );
@@ -149,14 +160,29 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
     backgroundColor: SEMART_COLORS.searchBg,
     borderWidth: 1,
     borderColor: SEMART_COLORS.line,
     borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingLeft: 14,
+    paddingRight: 6,
+    height: 44,
     marginTop: 12,
+  },
+  searchTapArea: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    height: "100%",
+  },
+  voiceBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
+    alignItems: "center",
+    justifyContent: "center",
   },
   searchPlaceholder: {
     fontSize: 13,

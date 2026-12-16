@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -11,9 +11,13 @@ import {
   Platform,
   StatusBar,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, Search as SearchIcon, X, ScanBarcode } from "lucide-react-native";
+import { ArrowLeft, Search as SearchIcon, X, Mic, Square } from "lucide-react-native";
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from "expo-speech-recognition";
 
 import { ProductCard } from "../components/ProductCard";
 import { api } from "../lib/api";
@@ -23,14 +27,87 @@ const RECENT_TAGS = ["Milk", "Bananas", "Apples", "Bread", "Eggs", "Chips", "Pan
 
 export default function SearchScreen() {
   const router = useRouter();
+  const { autoVoice } = useLocalSearchParams<{ autoVoice?: string }>();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
+  const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const autoVoiceTriggered = useRef(false);
 
   const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
 
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [inStockOnly, setInStockOnly] = useState(false);
+
+  useSpeechRecognitionEvent("start", () => {
+    setListening(true);
+    setVoiceError("");
+  });
+
+  useSpeechRecognitionEvent("end", () => {
+    setListening(false);
+  });
+
+  useSpeechRecognitionEvent("result", (event) => {
+    const transcript = event.results?.[0]?.transcript?.trim();
+    if (transcript) {
+      setQuery(transcript);
+    }
+  });
+
+  useSpeechRecognitionEvent("error", (event) => {
+    setListening(false);
+    if (event.error !== "aborted" && event.error !== "no-speech") {
+      setVoiceError(event.message || "Couldn't hear you clearly. Try again.");
+    } else if (event.error === "no-speech") {
+      setVoiceError("Didn't catch anything. Tap the mic and speak.");
+    }
+  });
+
+  const handleToggleVoice = useCallback(async () => {
+    if (listening) {
+      ExpoSpeechRecognitionModule.stop();
+      setListening(false);
+      return;
+    }
+
+    try {
+      setVoiceError("");
+      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!perm.granted) {
+        setVoiceError("Microphone permission is needed for voice search.");
+        return;
+      }
+
+      ExpoSpeechRecognitionModule.start({
+        lang: "en-IN",
+        interimResults: true,
+        maxAlternatives: 1,
+        continuous: false,
+      });
+    } catch {
+      setListening(false);
+      setVoiceError("Voice search is unavailable on this device.");
+    }
+  }, [listening]);
+
+  useEffect(() => {
+    if (autoVoice === "1" && !autoVoiceTriggered.current) {
+      autoVoiceTriggered.current = true;
+      handleToggleVoice();
+    }
+  }, [autoVoice, handleToggleVoice]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        ExpoSpeechRecognitionModule.abort();
+      } catch {
+        // ignore cleanup errors if not active
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!query.trim()) {
@@ -61,35 +138,54 @@ export default function SearchScreen() {
       {/* Top Search Header */}
       <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-
-          <ArrowLeft size={20} color="#0f172a" />
+          <ArrowLeft size={20} color="#101b2d" />
         </TouchableOpacity>
 
         <View style={styles.inputContainer}>
-          <SearchIcon size={18} color="#ea580c" />
+          <SearchIcon size={18} color="#f65a0a" />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search milk, eggs, bananas, bread..."
-            placeholderTextColor="#94a3b8"
-            autoFocus
+            placeholder={listening ? "Listening..." : "Search milk, eggs, bananas, bread..."}
+            placeholderTextColor={listening ? "#f65a0a" : "#748091"}
+            autoFocus={autoVoice !== "1"}
             value={query}
-            onChangeText={setQuery}
+            onChangeText={(text) => {
+              setQuery(text);
+              if (voiceError) setVoiceError("");
+            }}
           />
           {query.length > 0 ? (
             <TouchableOpacity onPress={() => setQuery("")} style={styles.clearBtn}>
-              <X size={16} color="#94a3b8" />
+              <X size={16} color="#748091" />
             </TouchableOpacity>
           ) : null}
           <TouchableOpacity
-            onPress={() => router.push("/scanner")}
-            style={styles.scanBtn}
-            accessibilityLabel="Scan Barcode"
+            onPress={handleToggleVoice}
+            style={[styles.voiceBtn, listening && styles.voiceBtnActive]}
+            accessibilityLabel={listening ? "Stop Voice Search" : "Voice Search"}
             accessibilityRole="button"
           >
-            <ScanBarcode size={18} color="#ea580c" />
+            {listening ? (
+              <Square size={14} color="#ffffff" fill="#ffffff" />
+            ) : (
+              <Mic size={18} color="#f65a0a" />
+            )}
           </TouchableOpacity>
         </View>
       </View>
+
+      {listening ? (
+        <View style={styles.voiceBanner}>
+          <Mic size={15} color="#f65a0a" />
+          <Text style={styles.voiceBannerText}>
+            Listening… say a product like "Amul milk" or "Tata tea"
+          </Text>
+        </View>
+      ) : voiceError ? (
+        <View style={styles.voiceErrorBanner}>
+          <Text style={styles.voiceErrorText}>{voiceError}</Text>
+        </View>
+      ) : null}
 
       {/* Filter Row */}
       <View style={styles.filterRow}>
@@ -191,9 +287,43 @@ const styles = StyleSheet.create({
   clearBtn: {
     padding: 4,
   },
-  scanBtn: {
-    padding: 4,
-    marginLeft: 2,
+  voiceBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: "#fff8f3",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  voiceBtnActive: {
+    backgroundColor: "#f65a0a",
+  },
+  voiceBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#fff4e9",
+    borderBottomWidth: 1,
+    borderBottomColor: "#fac9ad",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  voiceBannerText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#f65a0a",
+  },
+  voiceErrorBanner: {
+    backgroundColor: "#fef2f2",
+    borderBottomWidth: 1,
+    borderBottomColor: "#fecaca",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  voiceErrorText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#dc2626",
   },
   filterRow: {
     flexDirection: "row",
