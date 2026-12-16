@@ -31,7 +31,7 @@ const ALIASES: Record<string, string[]> = {
     "cat",
     "category name",
   ],
-  unit: ["unit", "pack size", "pack_size", "size", "unit/size", "quantity unit"],
+  unit: ["unit", "weight", "pack size", "pack_size", "size", "unit/size", "quantity unit"],
   mrp: [
     "mrp",
     "mrp (₹)",
@@ -43,6 +43,7 @@ const ALIASES: Record<string, string[]> = {
   ],
   price: [
     "price",
+    "sp",
     "selling price",
     "selling_price",
     "rate",
@@ -53,12 +54,14 @@ const ALIASES: Record<string, string[]> = {
   ],
   stockQty: [
     "stock",
+    "qnt",
     "stock qty",
     "stock_qty",
     "stock quantity",
     "quantity",
     "qty",
   ],
+  itemCode: ["barcode", "item code", "itemcode", "item_code", "sku", "ean"],
   lowStockThreshold: [
     "low stock",
     "low stock alert",
@@ -159,10 +162,16 @@ function validateRow(
     status = "incomplete";
   }
 
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)+/g, "");
+  const slug = unit
+    ? `${name}-${unit}`
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)+/g, "")
+    : name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)+/g, "");
+  const itemCode = resolveCell(raw, "itemCode") || undefined;
 
   const rawActive = resolveCell(raw, "isActive").toLowerCase();
   const isActiveDefault =
@@ -182,6 +191,7 @@ function validateRow(
       name,
       slug,
       unit,
+      ...(itemCode ? { itemCode, barcode: itemCode } : {}),
       categorySlug: matchedCat?.slug || "general",
       brand: resolveCell(raw, "brand") || undefined,
       mrp,
