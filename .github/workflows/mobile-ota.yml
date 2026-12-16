@@ -28,7 +28,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: 'Mobile-app/package-lock.json'
 
@@ -56,4 +56,4 @@ jobs:
           fi
           TARGET_BRANCH="${{ github.event.inputs.branch || 'production' }}"
           COMMIT_MSG=$(git log -1 --pretty=%s)
-          npx --yes eas-cli update --branch "$TARGET_BRANCH" --message "${GITHUB_SHA::7}: ${COMMIT_MSG}" --non-interactive
+          npx --yes eas-cli update --platform android --branch "$TARGET_BRANCH" --message "${GITHUB_SHA::7}: ${COMMIT_MSG}" --non-interactive
