@@ -90,7 +90,7 @@ describe("Production Bootstrap Admin Credentials Hardening", () => {
         NODE_ENV: "development",
       });
       expect(creds).not.toBeNull();
-      expect(creds?.email).toBe("admin@quickcart.com");
+      expect(creds?.email).toBe("admin@semart.in");
       expect(creds?.password).toBe("admin123");
     });
 

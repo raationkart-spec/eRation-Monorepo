@@ -111,8 +111,8 @@ export default function AdminLayout({
     exact ? pathname === href : pathname.startsWith(href);
 
   const Sidebar = (
-    <nav className="flex h-full w-64 flex-col bg-slate-900 text-slate-200">
-      <div className="flex items-center gap-2.5 px-5 py-5 text-white border-b border-slate-800">
+    <nav className="flex h-full w-64 flex-col overflow-hidden bg-slate-900 text-slate-200">
+      <div className="shrink-0 flex items-center gap-2.5 px-5 py-5 text-white border-b border-slate-800">
         <img
           src="/semart-logo.png"
           alt="Semart"
@@ -128,7 +128,7 @@ export default function AdminLayout({
         </div>
       </div>
 
-      <div className="flex-1 space-y-1 px-3 py-4">
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-1 px-3 py-4">
         <div className="px-3 pb-2 text-2xs font-extrabold uppercase tracking-widest text-slate-500">
           {role === "CASHIER" ? "POS Terminal" : "Management"}
         </div>
@@ -154,7 +154,7 @@ export default function AdminLayout({
         })}
       </div>
 
-      <div className="m-3 space-y-2 border-t border-slate-800 pt-3">
+      <div className="shrink-0 m-3 space-y-2 border-t border-slate-800 pt-3">
         <div className="px-3 py-1 flex items-center justify-between text-xs text-slate-400">
           <span className="truncate">{user?.email || session?.user?.email || "Staff User"}</span>
           <span className="text-2xs font-bold px-1.5 py-0.5 rounded bg-slate-800 text-orange-400">
@@ -175,10 +175,19 @@ export default function AdminLayout({
     </nav>
   );
 
+  if (isPosPage) {
+    return (
+      <div className="h-dvh w-full overflow-hidden bg-slate-100 font-sans antialiased">
+        {children}
+        <ToastHost />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex min-h-screen bg-slate-50 font-sans antialiased">
+    <div className="flex h-dvh overflow-hidden bg-slate-50 font-sans antialiased">
       {/* Desktop sidebar */}
-      <aside className="hidden md:block shrink-0">{Sidebar}</aside>
+      <aside className="hidden md:flex h-full shrink-0">{Sidebar}</aside>
 
       {/* Mobile drawer */}
       {open && (
@@ -187,15 +196,15 @@ export default function AdminLayout({
             className="absolute inset-0 bg-black/50 backdrop-blur-xs"
             onClick={() => setOpen(false)}
           />
-          <div className="absolute inset-y-0 left-0 animate-slide-up">
+          <div className="absolute inset-y-0 left-0 h-full animate-slide-up">
             {Sidebar}
           </div>
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col h-full overflow-hidden">
         {/* Desktop & Mobile Header Bar */}
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 md:px-8 py-3.5 shadow-2xs">
+        <header className="shrink-0 flex items-center justify-between border-b border-slate-200 bg-white px-4 md:px-8 py-3.5 shadow-2xs">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setOpen(true)}
@@ -233,7 +242,9 @@ export default function AdminLayout({
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 p-4 md:p-8 max-w-7xl">{children}</main>
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8">
+          <div className="mx-auto w-full max-w-[1600px]">{children}</div>
+        </main>
       </div>
       <ToastHost />
     </div>

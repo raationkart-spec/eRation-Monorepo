@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
           fileName: "bulk_api_upsert.json",
           fileSize: 0,
           sheetName: "API_BULK",
-          importedBy: authCheck.user?.email || "admin@quickcart.com",
+          importedBy: authCheck.user?.email || "admin@semart.in",
           totalRows: products.length,
           createdCount: upserted.length,
           updatedCount: 0,

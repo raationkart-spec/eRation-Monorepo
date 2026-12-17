@@ -11,7 +11,7 @@
 - **Authentication Method**: Admin credentials verified against `ADMIN_EMAIL` and `ADMIN_PASSWORD` defined in the server environment.
 - **Session Protection**: NextAuth session cookie with `role: "ADMIN"` verified on both client layouts (`app/admin/layout.tsx`) and backend API routes (`app/api/admin/*`).
 - **Default Development Credentials**:
-  - Email: `admin@quickcart.com`
+  - Email: `admin@semart.in`
   - Password: *(configured in `.env`)*
 
 ---

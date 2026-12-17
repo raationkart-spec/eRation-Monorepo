@@ -215,33 +215,63 @@ export default function AdminDashboard() {
 
       {/* Low stock */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-        <h2 className="mb-3 font-extrabold text-slate-900">Low Stock Inventory Alerts</h2>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h2 className="font-extrabold text-slate-900">Low Stock Inventory Alerts</h2>
+            {lowStock.length > 0 && (
+              <span className="rounded-full bg-red-50 px-2 py-0.5 text-2xs font-extrabold text-red-600">
+                {lowStock.length}
+              </span>
+            )}
+          </div>
+          <Link
+            href="/admin/inventory"
+            className="text-xs font-bold text-brand hover:underline shrink-0"
+          >
+            Manage inventory →
+          </Link>
+        </div>
         {lowStock.length === 0 ? (
           <p className="py-4 text-center text-xs font-semibold text-slate-400">
             All products are well stocked ✅
           </p>
         ) : (
-          <div className="space-y-2">
-            {lowStock.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 border border-slate-200/60"
-              >
-                <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
-                  <span className="text-lg">{p.emoji}</span>
-                  {p.name}{" "}
-                  <span className="text-2xs text-slate-400 font-normal">({p.unit})</span>
-                </span>
-                <span
-                  className={`text-xs font-extrabold ${
-                    p.stockQty === 0 ? "text-red-600" : "text-amber-600"
-                  }`}
-                >
-                  {p.stockQty} left
-                </span>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+              {[...lowStock]
+                .sort((a, b) => a.stockQty - b.stockQty)
+                .slice(0, 20)
+                .map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 border border-slate-200/60"
+                  >
+                    <span className="flex items-center gap-2 text-xs font-bold text-slate-800 min-w-0">
+                      <span className="text-base shrink-0">{p.emoji}</span>
+                      <span className="truncate">{p.name}</span>
+                      <span className="text-2xs text-slate-400 font-normal shrink-0">
+                        ({p.unit})
+                      </span>
+                    </span>
+                    <span
+                      className={`text-xs font-extrabold whitespace-nowrap shrink-0 ${
+                        p.stockQty === 0 ? "text-red-600" : "text-amber-600"
+                      }`}
+                    >
+                      {p.stockQty} left
+                    </span>
+                  </div>
+                ))}
+            </div>
+            {lowStock.length > 20 && (
+              <p className="mt-3 text-center text-2xs font-semibold text-slate-400">
+                Showing top 20 of {lowStock.length} low-stock items.{" "}
+                <Link href="/admin/inventory" className="text-brand font-bold hover:underline">
+                  View all
+                </Link>
+              </p>
+            )}
+          </>
         )}
       </div>
     </div>

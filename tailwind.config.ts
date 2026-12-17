@@ -48,6 +48,7 @@ const config: Config = {
         sans: ["Inter", "system-ui", "sans-serif"],
       },
       fontSize: {
+        "3xs": ["10px", { lineHeight: "13px" }],
         "2xs": ["10px", { lineHeight: "14px" }],
         xs: ["12px", { lineHeight: "16px" }],
         sm: ["13px", { lineHeight: "18px" }],

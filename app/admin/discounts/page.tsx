@@ -21,15 +21,25 @@ export default function AdminDiscountsPage() {
   const showToast = useToast((s) => s.show);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const loadCoupons = () => {
-    fetch("/api/admin/coupons")
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data.coupons)) setCoupons(data.coupons);
-      })
-      .catch(() => showToast("Failed to load coupons"))
-      .finally(() => setLoading(false));
+  const loadCoupons = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch("/api/admin/coupons");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to load coupons (${res.status})`);
+      }
+      setCoupons(Array.isArray(data.coupons) ? data.coupons : []);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to load coupons";
+      setLoadError(msg);
+      showToast(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -139,12 +149,24 @@ export default function AdminDiscountsPage() {
 
   const filteredCoupons = coupons.filter(
     (c) =>
-      c.code.toLowerCase().includes(q.toLowerCase()) ||
+      (c.code || "").toLowerCase().includes(q.toLowerCase()) ||
       (c.description && c.description.toLowerCase().includes(q.toLowerCase()))
   );
 
   return (
     <div className="space-y-6">
+      {loadError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadCoupons}
+            className="rounded-lg bg-red-600 px-3 py-1.5 text-white font-bold hover:bg-red-700 transition shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {/* Page Header */}
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between border-b border-slate-200 pb-4">
         <div>
@@ -247,10 +269,10 @@ export default function AdminDiscountsPage() {
                 <div className="flex justify-between">
                   <span>Min Order Value:</span>
                   <span className="font-bold text-slate-900">
-                    {c.minOrderValue > 0 ? formatMoney(c.minOrderValue) : "No Minimum"}
+                    {(c.minOrderValue ?? 0) > 0 ? formatMoney(c.minOrderValue) : "No Minimum"}
                   </span>
                 </div>
-                {c.maxDiscount && (
+                {c.maxDiscount != null && c.maxDiscount > 0 && (
                   <div className="flex justify-between">
                     <span>Max Discount Cap:</span>
                     <span className="font-bold text-slate-900">
@@ -261,7 +283,7 @@ export default function AdminDiscountsPage() {
                 <div className="flex justify-between">
                   <span>Total Uses:</span>
                   <span className="font-bold text-slate-900">
-                    {c.usedCount} times
+                    {c.usedCount ?? 0} times
                   </span>
                 </div>
               </div>
@@ -287,7 +309,7 @@ export default function AdminDiscountsPage() {
 
       {/* Modal for Creating Coupon */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fade-in">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
             <h2 className="text-lg font-bold text-slate-900 border-b border-slate-100 pb-2">
               Create New Store Coupon

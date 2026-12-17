@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     const adminEmail =
       session?.user?.email ||
       request.headers.get("x-user-email") ||
-      "admin@quickcart.com";
+      "admin@semart.in";
 
     const body = await request.json();
     const {

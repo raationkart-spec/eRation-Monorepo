@@ -12,8 +12,16 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const coupons = await db.coupon.findMany({ orderBy: { createdAt: "desc" } });
-  return NextResponse.json({ coupons });
+  try {
+    const coupons = await db.coupon.findMany({ orderBy: { createdAt: "desc" } });
+    return NextResponse.json({ coupons });
+  } catch (error) {
+    console.error("GET /api/admin/coupons error:", error);
+    return NextResponse.json(
+      { error: "Failed to load coupons", coupons: [] },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -106,12 +114,17 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  if (!id) {
-    return NextResponse.json({ error: "Coupon ID is required" }, { status: 400 });
-  }
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Coupon ID is required" }, { status: 400 });
+    }
 
-  await db.coupon.delete({ where: { id } });
-  return NextResponse.json({ success: true });
+    await db.coupon.delete({ where: { id } });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("DELETE /api/admin/coupons error:", error);
+    return NextResponse.json({ error: "Failed to delete coupon" }, { status: 500 });
+  }
 }

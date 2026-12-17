@@ -1,5 +1,8 @@
 "use client";
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useSession, signOut } from "next-auth/react";
 import {
   Search,
   ScanBarcode,
@@ -14,7 +17,10 @@ import {
   Smartphone,
   PauseCircle,
   Printer,
+  ArrowLeft,
+  LogOut,
 } from "lucide-react";
+import { useAuth } from "@/lib/store";
 import { CartPanel, type POSCartItem } from "@/components/pos/CartPanel";
 import { PaymentModal } from "@/components/pos/PaymentModal";
 import { ReceiptModal } from "@/components/pos/ReceiptModal";
@@ -28,6 +34,12 @@ import { useBarcodeScanner } from "@/lib/pos/useBarcodeScanner";
 import type { Product, ReceiptData, PaymentMethod } from "@/lib/types";
 
 export default function POSPage() {
+  const router = useRouter();
+  const { data: session } = useSession();
+  const user = useAuth((s) => s.user);
+  const logout = useAuth((s) => s.logout);
+  const role = user?.role || (session?.user as any)?.role;
+
   const [products, setProducts] = useState<Product[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
@@ -505,13 +517,23 @@ export default function POSPage() {
 
   return (
     <div
-      className={`min-h-screen bg-slate-100 flex flex-col font-sans transition-all ${
-        isFocusMode ? "fixed inset-0 z-50 overflow-hidden" : ""
+      className={`h-full overflow-hidden bg-slate-100 flex flex-col font-sans transition-all ${
+        isFocusMode ? "fixed inset-0 z-50" : ""
       }`}
     >
       {/* POS Top Bar */}
-      <header className="bg-slate-900 text-white px-5 py-3 border-b border-slate-800 flex items-center justify-between shrink-0 shadow-md">
-        <div className="flex items-center gap-3">
+      <header className="bg-slate-900 text-white px-4 sm:px-5 py-3 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0 shadow-md">
+        <div className="flex items-center gap-3 min-w-0">
+          {(role === "ADMIN" || role === "MANAGER") && (
+            <Link
+              href="/admin"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition shrink-0"
+              title="Back to Admin Portal"
+            >
+              <ArrowLeft size={14} />
+              <span className="hidden sm:inline">Admin</span>
+            </Link>
+          )}
           <img
             src="/semart-logo.png"
             alt="Semart"
@@ -678,6 +700,22 @@ export default function POSPage() {
           >
             {isFocusMode ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
           </button>
+
+          {role === "CASHIER" && (
+            <button
+              type="button"
+              onClick={async () => {
+                logout();
+                await signOut({ redirect: false });
+                router.replace("/admin/login");
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-600/90 text-red-400 hover:text-white text-xs font-bold border border-slate-700 transition"
+              title="Log out"
+            >
+              <LogOut size={14} />
+              <span className="hidden sm:inline">Log out</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -729,9 +767,9 @@ export default function POSPage() {
       )}
 
       {/* Main Workspace */}
-      <div className="flex-1 flex flex-col-reverse lg:flex-row gap-4 p-4 min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col-reverse lg:flex-row gap-3 lg:gap-4 p-3 lg:p-4 min-h-0 overflow-y-auto lg:overflow-hidden">
         {/* Left Column: Product Search & Catalog (60% or 100% when maximized) */}
-        <div className="flex-1 flex flex-col min-w-0 bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
+        <div className="flex-1 flex flex-col min-w-0 min-h-[360px] lg:min-h-0 bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
           {/* Search Header */}
           <div className="p-3.5 border-b border-slate-100 flex items-center gap-2.5 bg-slate-50/70">
             <div className="relative flex-1">
@@ -815,19 +853,27 @@ export default function POSPage() {
                       type="button"
                       disabled={isOutOfStock}
                       onClick={() => handleAddToCart(p)}
-                      className={`text-left p-3 rounded-xl border transition flex flex-col justify-between group active:scale-[0.98] ${
+                      className={`text-left p-2.5 rounded-xl border transition flex flex-col justify-between group active:scale-[0.98] ${
                         isOutOfStock
                           ? "bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed"
                           : "bg-white border-slate-200 hover:border-orange-400 hover:shadow-sm"
                       }`}
                     >
-                      <div className="space-y-1.5 w-full">
-                        <div className="flex items-start justify-between gap-1">
-                          <span className="text-2xl p-1 bg-slate-50 rounded-lg group-hover:scale-110 transition">
-                            {p.emoji || "📦"}
+                      <div className="space-y-2 w-full">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="h-9 w-9 shrink-0 flex items-center justify-center text-lg bg-slate-50 border border-slate-100 rounded-lg overflow-hidden group-hover:scale-105 transition">
+                            {p.imageUrl ? (
+                              <img
+                                src={p.imageUrl}
+                                alt={p.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              p.emoji || "📦"
+                            )}
                           </span>
                           <span
-                            className={`text-3xs font-extrabold px-1.5 py-0.5 rounded-full ${
+                            className={`whitespace-nowrap shrink-0 text-[10px] leading-none font-bold px-2 py-1 rounded-full ${
                               isOutOfStock
                                 ? "bg-red-100 text-red-700"
                                 : isLowStock
@@ -845,26 +891,26 @@ export default function POSPage() {
                           <h4 className="text-xs font-bold text-slate-800 line-clamp-2 leading-snug">
                             {p.name}
                           </h4>
-                          <span className="text-3xs text-slate-400 font-medium">
+                          <span className="text-[11px] text-slate-400 font-medium">
                             {p.unit}
                           </span>
                         </div>
                       </div>
 
-                      <div className="pt-2 mt-2 border-t border-slate-100 flex flex-col items-start gap-1 w-full">
-                        <div className="flex items-baseline gap-1">
-                          <span className="text-xs font-black text-slate-900">
+                      <div className="pt-2 mt-2 border-t border-slate-100 flex flex-col items-start gap-0.5 w-full">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-sm font-black text-slate-900">
                             ₹{(p.price / 100).toFixed(0)}
                           </span>
                           {p.mrp > p.price && (
-                            <span className="text-3xs text-slate-400 line-through">
+                            <span className="text-[11px] text-slate-400 line-through">
                               ₹{(p.mrp / 100).toFixed(0)}
                             </span>
                           )}
                         </div>
 
                         {p.barcode && (
-                          <span className="block w-full text-left text-3xs font-mono text-slate-400 truncate">
+                          <span className="block w-full text-left text-[10px] font-mono text-slate-400 truncate">
                             {p.barcode}
                           </span>
                         )}
@@ -877,9 +923,9 @@ export default function POSPage() {
           </div>
         </div>
 
-        {/* Right Column: Active Cart & Checkout (40%, hidden when catalog is maximized) */}
+        {/* Right Column: Active Cart & Checkout (hidden when catalog is maximized) */}
         {!isCatalogMaximized && (
-          <div className="w-full lg:w-[420px] shrink-0 lg:h-full flex flex-col min-h-0">
+          <div className="w-full lg:w-[360px] xl:w-[420px] shrink-0 lg:h-full flex flex-col min-h-0">
             <CartPanel
               items={cartItems}
               onUpdateQty={handleUpdateQty}

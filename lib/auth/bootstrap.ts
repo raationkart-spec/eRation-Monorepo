@@ -19,6 +19,7 @@ export function isStrongAdminPassword(password: string): boolean {
     "12345678",
     "quickcart123",
     "admin@quickcart.com",
+    "admin@semart.in",
     "administrator",
   ];
   if (insecureDefaults.includes(trimmed.toLowerCase())) {
@@ -34,10 +35,10 @@ export function isStrongAdminPassword(password: string): boolean {
  * Bootstrap admin credentials are STRICTLY DISABLED unless both `ADMIN_EMAIL`
  * and a strong, non-default `ADMIN_PASSWORD` (>= 8 chars, not 'admin123')
  * are explicitly configured in the server environment.
- * Production NEVER falls back to default 'admin@quickcart.com' / 'admin123'.
+ * Production NEVER falls back to default 'admin@semart.in' / 'admin123'.
  *
  * IN DEVELOPMENT / TEST (NODE_ENV !== 'production'):
- * Falls back to convenience defaults 'admin@quickcart.com' / 'admin123'
+ * Falls back to convenience defaults 'admin@semart.in' / 'admin123'
  * only when environment variables are not set.
  */
 export function getBootstrapAdminCredentials(
@@ -69,7 +70,7 @@ export function getBootstrapAdminCredentials(
   }
 
   // Development / Test environments
-  const devEmail = (rawEmail || "admin@quickcart.com").toLowerCase().trim();
+  const devEmail = (rawEmail || "admin@semart.in").toLowerCase().trim();
   const devPassword = rawPassword || "admin123";
 
   return {
