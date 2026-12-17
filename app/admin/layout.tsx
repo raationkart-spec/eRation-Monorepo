@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
   Package,
@@ -74,7 +74,12 @@ export default function AdminLayout({
 
   const isLoginPage = pathname === "/admin/login";
   const isPosPage = pathname === "/admin/pos";
-  const role = user?.role || (session?.user as any)?.role;
+  const liveRole = user?.role || (session?.user as any)?.role;
+  const lastRoleRef = useRef<string | undefined>(undefined);
+  if (liveRole) {
+    lastRoleRef.current = liveRole;
+  }
+  const role = liveRole || (status === "loading" ? lastRoleRef.current : undefined);
   const isAdminOrManager = role === "ADMIN" || role === "MANAGER";
   const hasAccess = isAdminOrManager || (isPosPage && role === "CASHIER");
 
@@ -97,8 +102,8 @@ export default function AdminLayout({
   // The login screen renders standalone (no sidebar, no gate).
   if (isLoginPage) return <>{children}</>;
 
-  // Only block rendering on NextAuth session fetch if we don't already have a cached role in useAuth
-  const isSessionLoading = status === "loading" && !user?.role;
+  // Only block rendering on initial NextAuth session fetch if we have no role yet
+  const isSessionLoading = status === "loading" && !role;
   if (!hydrated || isSessionLoading || !hasAccess) {
     return (
       <div className="min-h-screen bg-slate-50 p-6">

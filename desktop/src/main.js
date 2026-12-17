@@ -183,6 +183,18 @@ function createMainWindow() {
     }
   });
 
+  // Recover automatically if the Chromium renderer process crashes or goes blank
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    console.warn("POS renderer process gone:", details?.reason);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadURL(url);
+        }
+      }, 1000);
+    }
+  });
+
   // Security: Prevent navigation away from allowed QuickCart origin
   mainWindow.webContents.on("will-navigate", (event, navigationUrl) => {
     try {

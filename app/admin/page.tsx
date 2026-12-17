@@ -29,8 +29,10 @@ export default function AdminDashboard() {
     lowStockCount: number;
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const fetchOrders = async () => {
+  const fetchOrders = async (isManual = false) => {
+    if (isManual) setRefreshing(true);
     try {
       const res = await fetch("/api/admin/dashboard");
       if (res.ok) {
@@ -50,6 +52,7 @@ export default function AdminDashboard() {
       console.warn("Failed to fetch database metrics:", err);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -110,10 +113,12 @@ export default function AdminDashboard() {
           </p>
         </div>
         <button
-          onClick={fetchOrders}
-          className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
+          onClick={() => fetchOrders(true)}
+          disabled={refreshing}
+          className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 disabled:opacity-60"
         >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Sync Database
+          <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />{" "}
+          {refreshing ? "Refreshing..." : "Refresh"}
         </button>
       </div>
 
