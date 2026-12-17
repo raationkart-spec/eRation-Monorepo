@@ -652,7 +652,7 @@ async function printWindowsNative(jobPayload, requestedPrinterName) {
     const win = getOrCreatePrintWindow();
     const deviceName = await resolveDeviceName(win, requestedPrinterName);
     const psSrc = fs.readFileSync(path.join(__dirname, "winPrint.ps1"), "utf8");
-    const psTmpPath = path.join(os.tmpdir(), "semart-win-print-v1.ps1");
+    const psTmpPath = path.join(os.tmpdir(), "semart-win-print-v2.ps1");
     fs.writeFileSync(psTmpPath, psSrc, "utf8");
 
     jsonTmpPath = path.join(

@@ -23,23 +23,23 @@ $doc.add_PrintPage({
   param($sender, $e)
   $g = $e.Graphics
   $brush = [System.Drawing.Brushes]::Black
-  $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 1)
+  $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, [float]1)
   $pen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash
 
   $is58 = ($job.paperWidth -eq "58mm")
-  $boundsW = $e.MarginBounds.Width
+  [float]$boundsW = [float]$e.MarginBounds.Width
   if ($boundsW -le 0 -or $boundsW -gt 320) {
-    $boundsW = if ($is58) { 195 } else { 275 }
+    $boundsW = if ($is58) { [float]195 } else { [float]275 }
   }
-  $left = [float]$e.MarginBounds.Left
-  if ($left -lt 2) { $left = 4 }
-  $y = [float]$e.MarginBounds.Top
-  if ($y -lt 2) { $y = 4 }
+  [float]$left = [float]$e.MarginBounds.Left
+  if ($left -lt 2) { $left = [float]4 }
+  [float]$startY = [float]$e.MarginBounds.Top
+  if ($startY -lt 2) { $startY = [float]4 }
 
-  $fontTitle = New-Object System.Drawing.Font("Consolas", $(if ($is58) { 10 } else { 11 }), [System.Drawing.FontStyle]::Bold)
-  $fontBold  = New-Object System.Drawing.Font("Consolas", $(if ($is58) { 8 } else { 9 }), [System.Drawing.FontStyle]::Bold)
-  $fontReg   = New-Object System.Drawing.Font("Consolas", $(if ($is58) { 7.5 } else { 8.5 }), [System.Drawing.FontStyle]::Regular)
-  $fontSmall = New-Object System.Drawing.Font("Consolas", $(if ($is58) { 7 } else { 7.5 }), [System.Drawing.FontStyle]::Regular)
+  $fontTitle = New-Object System.Drawing.Font("Consolas", [float]$(if ($is58) { 10 } else { 11 }), [System.Drawing.FontStyle]::Bold)
+  $fontBold  = New-Object System.Drawing.Font("Consolas", [float]$(if ($is58) { 8 } else { 9 }), [System.Drawing.FontStyle]::Bold)
+  $fontReg   = New-Object System.Drawing.Font("Consolas", [float]$(if ($is58) { 7.5 } else { 8.5 }), [System.Drawing.FontStyle]::Regular)
+  $fontSmall = New-Object System.Drawing.Font("Consolas", [float]$(if ($is58) { 7 } else { 7.5 }), [System.Drawing.FontStyle]::Regular)
 
   $fmtCenter = New-Object System.Drawing.StringFormat
   $fmtCenter.Alignment = [System.Drawing.StringAlignment]::Center
@@ -48,52 +48,50 @@ $doc.add_PrintPage({
   $fmtLeft = New-Object System.Drawing.StringFormat
   $fmtLeft.Alignment = [System.Drawing.StringAlignment]::Near
 
-  function Draw-Centered([string]$text, $font) {
-    if ([string]::IsNullOrWhiteSpace($text)) { return }
-    $rect = New-Object System.Drawing.RectangleF($left, $script:y, $boundsW, 100)
-    $sz = $g.MeasureString($text, $font, [int]$boundsW, $fmtCenter)
-    $g.DrawString($text, $font, $brush, $rect, $fmtCenter)
-    $script:y += $sz.Height + 1
-  }
+  [float]$curY = $startY
 
-  function Draw-Line([string]$text, $font) {
-    if ([string]::IsNullOrWhiteSpace($text)) { return }
-    $rect = New-Object System.Drawing.RectangleF($left, $script:y, $boundsW, 100)
-    $sz = $g.MeasureString($text, $font, [int]$boundsW, $fmtLeft)
-    $g.DrawString($text, $font, $brush, $rect, $fmtLeft)
-    $script:y += $sz.Height + 1
-  }
-
-  function Draw-Pair([string]$lText, [string]$rText, $font) {
-    $szR = $g.MeasureString($rText, $font)
-    $lWidth = [Math]::Max(40, $boundsW - $szR.Width - 4)
-    $szL = $g.MeasureString($lText, $font, [int]$lWidth, $fmtLeft)
-    $rowH = [Math]::Max($szL.Height, $szR.Height)
-    $rectL = New-Object System.Drawing.RectangleF($left, $script:y, $lWidth, $rowH + 4)
-    $rectR = New-Object System.Drawing.RectangleF($left, $script:y, $boundsW, $rowH + 4)
-    $g.DrawString($lText, $font, $brush, $rectL, $fmtLeft)
-    $g.DrawString($rText, $font, $brush, $rectR, $fmtRight)
-    $script:y += $rowH + 2
-  }
-
-  function Draw-Divider() {
-    $script:y += 3
-    $g.DrawLine($pen, $left, $script:y, ($left + $boundsW), $script:y)
-    $script:y += 5
-  }
-
-  $script:y = $y
   foreach ($block in $job.blocks) {
-    switch ($block.type) {
-      "center"  { Draw-Centered $block.text $(if ($block.bold) { $fontTitle } else { $fontSmall }) }
-      "line"    { Draw-Line $block.text $(if ($block.bold) { $fontBold } else { $fontReg }) }
-      "pair"    { Draw-Pair $block.left $block.right $(if ($block.bold) { $fontBold } else { $fontReg }) }
-      "divider" { Draw-Divider }
+    $bType = [string]$block.type
+    if ($bType -eq "center") {
+      $txt = [string]$block.text
+      if (-not [string]::IsNullOrWhiteSpace($txt)) {
+        $f = if ($block.bold) { $fontTitle } else { $fontSmall }
+        $sz = $g.MeasureString($txt, $f, [int]$boundsW, $fmtCenter)
+        $rect = [System.Drawing.RectangleF]::new([float]$left, [float]$curY, [float]$boundsW, [float]($sz.Height + 6))
+        $g.DrawString($txt, $f, $brush, $rect, $fmtCenter)
+        $curY = [float]($curY + $sz.Height + 2)
+      }
+    } elseif ($bType -eq "line") {
+      $txt = [string]$block.text
+      if (-not [string]::IsNullOrWhiteSpace($txt)) {
+        $f = if ($block.bold) { $fontBold } else { $fontReg }
+        $sz = $g.MeasureString($txt, $f, [int]$boundsW, $fmtLeft)
+        $rect = [System.Drawing.RectangleF]::new([float]$left, [float]$curY, [float]$boundsW, [float]($sz.Height + 6))
+        $g.DrawString($txt, $f, $brush, $rect, $fmtLeft)
+        $curY = [float]($curY + $sz.Height + 2)
+      }
+    } elseif ($bType -eq "pair") {
+      $lText = [string]$block.left
+      $rText = [string]$block.right
+      $f = if ($block.bold) { $fontBold } else { $fontReg }
+      $szR = $g.MeasureString($rText, $f)
+      [float]$lWidth = [float][Math]::Max(40.0, [double]($boundsW - $szR.Width - 6))
+      $szL = $g.MeasureString($lText, $f, [int]$lWidth, $fmtLeft)
+      [float]$rowH = [float][Math]::Max([double]$szL.Height, [double]$szR.Height)
+      $rectL = [System.Drawing.RectangleF]::new([float]$left, [float]$curY, [float]$lWidth, [float]($rowH + 6))
+      $rectR = [System.Drawing.RectangleF]::new([float]$left, [float]$curY, [float]$boundsW, [float]($rowH + 6))
+      $g.DrawString($lText, $f, $brush, $rectL, $fmtLeft)
+      $g.DrawString($rText, $f, $brush, $rectR, $fmtRight)
+      $curY = [float]($curY + $rowH + 3)
+    } elseif ($bType -eq "divider") {
+      $curY = [float]($curY + 3)
+      $g.DrawLine($pen, [float]$left, [float]$curY, [float]($left + $boundsW), [float]$curY)
+      $curY = [float]($curY + 5)
     }
   }
 
-  $script:y += 18
-  $g.DrawString(".", $fontSmall, $brush, $left, $script:y)
+  $curY = [float]($curY + 18)
+  $g.DrawString(".", $fontSmall, $brush, [float]$left, [float]$curY)
   $e.HasMorePages = $false
 })
 
