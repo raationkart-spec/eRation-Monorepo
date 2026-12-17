@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const os = require("os");
 
 let mainWindow = null;
 
@@ -266,12 +267,13 @@ function getOrCreatePrintWindow() {
   }
   reusablePrintWindow = new BrowserWindow({
     show: false,
+    paintWhenInitiallyHidden: true,
     width: 320,
     height: 600,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      sandbox: true,
+      sandbox: false,
     },
   });
   reusablePrintWindow.on("closed", () => {
@@ -282,22 +284,39 @@ function getOrCreatePrintWindow() {
 
 function destroyPrintWindow() {
   if (reusablePrintWindow && !reusablePrintWindow.isDestroyed()) {
-    reusablePrintWindow.close();
+    reusablePrintWindow.destroy();
   }
   reusablePrintWindow = null;
 }
 
+const VIRTUAL_PRINTER_RE = /microsoft print to pdf|microsoft xps|onenote|fax/i;
+const THERMAL_PRINTER_RE = /retsol|rtp|pos|thermal|epson|tvs|bixolon|star|xprinter/i;
+
 async function resolveDeviceName(win, requestedPrinterName) {
-  if (!requestedPrinterName) return undefined;
   const now = Date.now();
   if (cachedPrinters.length === 0 || now - cachedPrintersAt > 30000) {
     cachedPrinters = await win.webContents.getPrintersAsync();
     cachedPrintersAt = now;
   }
-  const exists = cachedPrinters.some((p) => p.name === requestedPrinterName);
-  if (exists) return requestedPrinterName;
-  console.warn(`Requested printer "${requestedPrinterName}" not found. Falling back to default.`);
-  return undefined;
+
+  if (requestedPrinterName) {
+    const exact = cachedPrinters.find((p) => p.name === requestedPrinterName);
+    if (exact) return exact.name;
+    console.warn(`Requested printer "${requestedPrinterName}" not found.`);
+  }
+
+  // Auto-select a thermal printer if none was passed or saved printer is missing
+  const thermal = cachedPrinters.find((p) => THERMAL_PRINTER_RE.test(p.name));
+  if (thermal) return thermal.name;
+
+  // Fall back to default printer only if it is not a virtual PDF/XPS writer (which hangs silent print)
+  const defaultPrinter = cachedPrinters.find((p) => p.isDefault && !VIRTUAL_PRINTER_RE.test(p.name));
+  if (defaultPrinter) return defaultPrinter.name;
+
+  const anyPhysical = cachedPrinters.find((p) => !VIRTUAL_PRINTER_RE.test(p.name));
+  if (anyPhysical) return anyPhysical.name;
+
+  throw new Error("No physical thermal printer found. Please connect RETSOL RTP-81 and select it in POS.");
 }
 
 function printHtmlSilent(html, requestedPrinterName) {
@@ -305,6 +324,18 @@ function printHtmlSilent(html, requestedPrinterName) {
     let timeoutTimer = null;
     let settled = false;
     let win = null;
+    const tmpHtmlPath = path.join(
+      os.tmpdir(),
+      `semart-print-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.html`
+    );
+
+    const cleanupTmp = () => {
+      try {
+        if (fs.existsSync(tmpHtmlPath)) fs.unlinkSync(tmpHtmlPath);
+      } catch {
+        // ignore temp cleanup error
+      }
+    };
 
     const finish = (result, shouldDestroy = false) => {
       if (settled) return;
@@ -317,10 +348,12 @@ function printHtmlSilent(html, requestedPrinterName) {
       if (shouldDestroy) {
         destroyPrintWindow();
       }
+      cleanupTmp();
       resolve(result);
     };
 
     try {
+      fs.writeFileSync(tmpHtmlPath, html, "utf8");
       win = getOrCreatePrintWindow();
 
       timeoutTimer = setTimeout(() => {
@@ -357,7 +390,7 @@ function printHtmlSilent(html, requestedPrinterName) {
         }
       });
 
-      win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      win.loadFile(tmpHtmlPath);
     } catch (err) {
       finish({ success: false, error: err.message }, true);
     }
@@ -629,7 +662,7 @@ ipcMain.handle("pos:test-print", async (event, printerName) => {
   const dummyReceipt = {
     orderNumber: "TEST-ALIGN-01",
     channel: "POS",
-    storeName: "QuickCart Alignment Check",
+    storeName: "Semart Alignment Check",
     storeAddress: "RETSOL RTP-81 80mm USB Check",
     createdAt: new Date().toISOString(),
     cashierName: "Admin",
