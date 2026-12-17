@@ -411,9 +411,15 @@ export default function POSPage() {
 
       // Auto-trigger printing in background (serialized FIFO queue in Electron)
       printReceipt(data.receipt)
-        .then(() => refreshPrintQueueStatus())
+        .then((res) => {
+          if (res && !res.success && res.error) {
+            setErrorBanner(`Print failed (${res.error}). Check printer selection or click Retry Prints.`);
+          }
+          refreshPrintQueueStatus();
+        })
         .catch((e) => {
           console.warn("Auto-print error:", e);
+          setErrorBanner(`Print failed: ${e?.message || "Unknown printer error"}`);
           refreshPrintQueueStatus();
         });
 
@@ -560,17 +566,37 @@ export default function POSPage() {
         <div className="hidden lg:flex items-center gap-2 text-2xs text-slate-300 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700">
           <span>Printer:</span>
           {isElectron ? (
-            <select
-              value={selectedPrinter}
-              onChange={(e) => setSelectedPrinter(e.target.value)}
-              className="bg-transparent border-0 text-orange-400 font-bold p-0 text-2xs focus:ring-0 cursor-pointer"
-            >
-              {printers.map((p) => (
-                <option key={p.name} value={p.name} className="bg-slate-900 text-white">
-                  {p.name} {p.isDefault ? "(Default)" : ""}
-                </option>
-              ))}
-            </select>
+            <>
+              <select
+                value={selectedPrinter}
+                onChange={(e) => setSelectedPrinter(e.target.value)}
+                className="bg-transparent border-0 text-orange-400 font-bold p-0 text-2xs focus:ring-0 cursor-pointer max-w-[190px] truncate"
+              >
+                {printers.map((p) => (
+                  <option key={p.name} value={p.name} className="bg-slate-900 text-white">
+                    {p.name} {p.isDefault ? "(Default)" : ""}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (window.quickcartDesktop?.testPrint) {
+                    const res = await window.quickcartDesktop.testPrint(selectedPrinter || undefined);
+                    if (!res?.success) {
+                      setErrorBanner(
+                        `Test print failed on "${selectedPrinter || "Default"}": ${res?.error || "Unknown error"}`
+                      );
+                    }
+                    await refreshPrintQueueStatus();
+                  }
+                }}
+                className="ml-1 px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-white text-3xs font-bold transition"
+                title="Send test print to selected printer"
+              >
+                Test
+              </button>
+            </>
           ) : (
             <span className="text-amber-400 font-bold">Browser Fallback (80mm)</span>
           )}

@@ -334,6 +334,8 @@ function printHtmlSilent(html, requestedPrinterName) {
       win.webContents.once("did-finish-load", async () => {
         try {
           const deviceNameToUse = await resolveDeviceName(win, requestedPrinterName);
+          // Allow Chromium hidden window to complete layout/paint before silent print
+          await new Promise((r) => setTimeout(r, 150));
           win.webContents.print(
             {
               silent: true,
@@ -391,7 +393,7 @@ function buildOnlineOrderSlipHtml(order, rawPaperWidth = "80mm") {
   <meta charset="utf-8">
   <title>Order Slip - ${escapeHtml(order?.orderNumber)}</title>
   <style>
-    @page { size: ${paperWidth} auto; margin: 0; }
+    @page { margin: 0; }
     body { margin: 0 auto; padding: 4px 2px 24px 2px; font-family: 'Courier New', Courier, monospace; font-size: ${fontSize}; color: #000; background: #fff; width: ${bodyWidth}; line-height: 1.3; }
     .hr { border-top: 1px dashed #000; margin: 6px 0; }
     .box { border: 1.5px solid #000; padding: 5px; margin: 6px 0; text-align: center; }
@@ -461,7 +463,7 @@ async function printReceiptDocument(rawReceipt, requestedPrinterName, rawPaperWi
   <meta charset="utf-8">
   <title>Receipt - ${escapeHtml(receipt.orderNumber)}</title>
   <style>
-    @page { size: ${paperWidth} auto; margin: 0; }
+    @page { margin: 0; }
     body { margin: 0; padding: 6px; font-family: 'Courier New', Courier, monospace; font-size: ${fontSize}; color: #000; background: #fff; width: ${bodyWidth}; }
     .text-center { text-align: center; }
     .divider { border-top: 1px dashed #000; margin: 6px 0; }
