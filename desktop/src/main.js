@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
+const { execFile } = require("child_process");
 
 let mainWindow = null;
 
@@ -561,6 +562,147 @@ async function printReceiptDocument(rawReceipt, requestedPrinterName, rawPaperWi
   return await printHtmlSilent(html, requestedPrinterName);
 }
 
+function buildReceiptBlocks(receipt, paperWidth = "80mm") {
+  const dateStr = new Date(receipt.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+  const blocks = [
+    { type: "center", text: String(receipt.storeName || "SEMART SUPERMARKET").toUpperCase(), bold: true },
+    { type: "center", text: String(receipt.storeAddress || ""), bold: false },
+  ];
+  if (receipt.storePhone) {
+    blocks.push({ type: "center", text: `Ph: ${receipt.storePhone}`, bold: false });
+  }
+  blocks.push({ type: "divider" });
+  blocks.push({ type: "pair", left: `ORDER: ${receipt.orderNumber}`, right: `[${receipt.channel}]`, bold: true });
+  blocks.push({ type: "line", text: dateStr, bold: false });
+  if (receipt.cashierName) blocks.push({ type: "line", text: `Cashier: ${receipt.cashierName}`, bold: false });
+  if (receipt.customerName && receipt.customerName !== "Walk-in Customer") {
+    blocks.push({
+      type: "line",
+      text: `Customer: ${receipt.customerName}${receipt.customerPhone ? ` (${receipt.customerPhone})` : ""}`,
+      bold: false,
+    });
+  }
+  blocks.push({ type: "divider" });
+  blocks.push({ type: "pair", left: "ITEM (QTY x RATE)", right: "AMT", bold: true });
+  for (const item of receipt.items || []) {
+    const qty = safeFormatQuantity(item.quantity);
+    const rate = safeFormatCurrency(item.price, 0);
+    const amt = safeFormatCurrency(item.total, 0);
+    blocks.push({ type: "pair", left: `${item.name} (${qty} x Rs.${rate})`, right: `Rs.${amt}`, bold: false });
+  }
+  blocks.push({ type: "divider" });
+  blocks.push({ type: "pair", left: "Subtotal:", right: `Rs.${safeFormatCurrency(receipt.subtotal, 2)}`, bold: false });
+  if (receipt.discount > 0) {
+    blocks.push({ type: "pair", left: "Discount:", right: `-Rs.${safeFormatCurrency(receipt.discount, 2)}`, bold: false });
+  }
+  blocks.push({ type: "pair", left: "NET TOTAL:", right: `Rs.${safeFormatCurrency(receipt.total, 2)}`, bold: true });
+  blocks.push({ type: "pair", left: "Payment:", right: String(receipt.paymentMethod || "CASH"), bold: true });
+  if (receipt.paymentMethod === "CASH" && receipt.tendered !== undefined) {
+    blocks.push({ type: "pair", left: "Tendered:", right: `Rs.${safeFormatCurrency(receipt.tendered, 2)}`, bold: false });
+    blocks.push({ type: "pair", left: "Change Due:", right: `Rs.${safeFormatCurrency(receipt.changeDue || 0, 2)}`, bold: true });
+  }
+  if (receipt.reference) {
+    blocks.push({ type: "line", text: `Ref: ${receipt.reference}`, bold: false });
+  }
+  blocks.push({ type: "divider" });
+  blocks.push({ type: "center", text: "*** THANK YOU ***", bold: true });
+  blocks.push({ type: "center", text: "Please Visit Again!", bold: false });
+  return { orderNumber: receipt.orderNumber, paperWidth, blocks };
+}
+
+function buildOrderSlipBlocks(order, paperWidth = "80mm") {
+  const dateStr = new Date(order?.createdAt || Date.now()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+  const blocks = [
+    { type: "center", text: "SEMART SUPERMARKET", bold: true },
+    { type: "center", text: "ONLINE ORDER PACKING SLIP", bold: true },
+    { type: "center", text: `Order: ${order?.orderNumber || ""}`, bold: false },
+    { type: "center", text: `${dateStr} IST`, bold: false },
+    { type: "divider" },
+    { type: "line", text: `Customer: ${order?.customerName || ""}`, bold: false },
+    { type: "line", text: `Phone: ${order?.customerPhone || ""}`, bold: false },
+    { type: "line", text: `Address: ${order?.addressLine || ""}`, bold: false },
+  ];
+  if (order?.notes) blocks.push({ type: "line", text: `Notes: ${order.notes}`, bold: false });
+  blocks.push({ type: "divider" });
+  blocks.push({ type: "pair", left: "[ ] ITEM", right: "QTY / AMT", bold: true });
+  for (const item of Array.isArray(order?.items) ? order.items : []) {
+    const qty = safeFormatQuantity(item.quantity);
+    const amt = safeFormatCurrency(item.subtotal, 0);
+    blocks.push({
+      type: "pair",
+      left: `[ ] ${item.name} (${item.unit || ""})`,
+      right: `x${qty} Rs.${amt}`,
+      bold: false,
+    });
+  }
+  blocks.push({ type: "divider" });
+  blocks.push({
+    type: "pair",
+    left: `COLLECT (${order?.paymentMethod || "COD"}):`,
+    right: `Rs.${safeFormatCurrency(order?.total, 2)}`,
+    bold: true,
+  });
+  blocks.push({ type: "center", text: "Packed & Verified - Thank you!", bold: false });
+  return { orderNumber: order?.orderNumber || "", paperWidth, blocks };
+}
+
+async function printWindowsNative(jobPayload, requestedPrinterName) {
+  let jsonTmpPath = null;
+  try {
+    const win = getOrCreatePrintWindow();
+    const deviceName = await resolveDeviceName(win, requestedPrinterName);
+    const psSrc = fs.readFileSync(path.join(__dirname, "winPrint.ps1"), "utf8");
+    const psTmpPath = path.join(os.tmpdir(), "semart-win-print-v1.ps1");
+    fs.writeFileSync(psTmpPath, psSrc, "utf8");
+
+    jsonTmpPath = path.join(
+      os.tmpdir(),
+      `semart-print-job-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.json`
+    );
+    fs.writeFileSync(jsonTmpPath, JSON.stringify(jobPayload), "utf8");
+
+    return await new Promise((resolve) => {
+      execFile(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          psTmpPath,
+          "-JsonPath",
+          jsonTmpPath,
+          "-PrinterName",
+          deviceName,
+        ],
+        { timeout: 15000, windowsHide: true },
+        (err, _stdout, stderr) => {
+          try {
+            if (jsonTmpPath && fs.existsSync(jsonTmpPath)) fs.unlinkSync(jsonTmpPath);
+          } catch {
+            // ignore cleanup error
+          }
+          if (err) {
+            const msg = (stderr || err.message || "Windows print failed").trim();
+            console.error("Windows native print failed:", msg);
+            resolve({ success: false, error: msg });
+          } else {
+            resolve({ success: true });
+          }
+        }
+      );
+    });
+  } catch (e) {
+    try {
+      if (jsonTmpPath && fs.existsSync(jsonTmpPath)) fs.unlinkSync(jsonTmpPath);
+    } catch {
+      // ignore
+    }
+    return { success: false, error: e?.message || "Windows print error" };
+  }
+}
+
 let printQueue = null;
 function getPrintQueue() {
   if (!printQueue) {
@@ -568,11 +710,26 @@ function getPrintQueue() {
       loadFailed: loadFailedPrintJobs,
       saveFailed: saveFailedPrintJobs,
       executor: async (entry) => {
+        const paperWidth = entry.paperWidth || "80mm";
+        if (process.platform === "win32") {
+          if (entry.kind === "order-slip") {
+            return await printWindowsNative(
+              buildOrderSlipBlocks(entry.payload, paperWidth),
+              entry.printerName
+            );
+          }
+          const receipt = sanitizeReceiptData(entry.payload);
+          if (!receipt) return { success: false, error: "Invalid receipt payload" };
+          return await printWindowsNative(
+            buildReceiptBlocks(receipt, paperWidth),
+            entry.printerName
+          );
+        }
         if (entry.kind === "order-slip") {
-          const html = buildOnlineOrderSlipHtml(entry.payload, entry.paperWidth || "80mm");
+          const html = buildOnlineOrderSlipHtml(entry.payload, paperWidth);
           return await printHtmlSilent(html, entry.printerName);
         }
-        return await printReceiptDocument(entry.payload, entry.printerName, entry.paperWidth || "80mm");
+        return await printReceiptDocument(entry.payload, entry.printerName, paperWidth);
       },
     });
   }

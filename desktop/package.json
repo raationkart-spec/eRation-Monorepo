@@ -1,7 +1,7 @@
 {
   "name": "quickcart-pos-desktop",
-  "version": "1.0.0",
-  "description": "QuickCart Cashier POS Windows Desktop Client with Thermal Silent Printing",
+  "version": "1.0.1",
+  "description": "Semart Cashier POS Windows Desktop Client with Thermal Silent Printing",
   "main": "src/main.js",
   "author": "QuickCart Team",
   "license": "UNLICENSED",
