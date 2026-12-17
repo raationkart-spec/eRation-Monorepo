@@ -467,6 +467,33 @@ export const api = {
   },
 
   /**
+   * Update user display name in backend database
+   */
+  async updateProfileName(
+    name: string,
+    authToken?: string | null
+  ): Promise<{ success: boolean; name?: string; error?: string }> {
+    try {
+      const headers: Record<string, string> = {};
+      if (authToken) {
+        headers["Authorization"] = `Bearer ${authToken}`;
+      }
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/profile`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        return { success: true, name: data.user?.name || name };
+      }
+      return { success: false, error: data.error || "Failed to update name" };
+    } catch (e: any) {
+      return { success: false, error: e.message || "Network error updating name" };
+    }
+  },
+
+  /**
    * Validate pincode serviceability
    */
   checkPincode(pincode: string): boolean {

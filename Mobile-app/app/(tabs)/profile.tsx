@@ -13,18 +13,21 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { User, MapPin, Package, PhoneCall, LogOut, Plus, Check, Trash2 } from "lucide-react-native";
+import { User, MapPin, Package, PhoneCall, LogOut, Plus, Check, Trash2, Pencil } from "lucide-react-native";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 
 import { useAuthStore } from "../../store/useAuthStore";
 import { useShopStore } from "../../store/useShopStore";
+import { api } from "../../lib/api";
 import { Toast } from "../../components/Toast";
 
 export default function ProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
+  const authToken = useAuthStore((s) => s.authToken);
   const tokenBalance = useAuthStore((s) => s.tokenBalance);
+  const updateName = useAuthStore((s) => s.updateName);
 
   const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
 
@@ -36,6 +39,9 @@ export default function ProfileScreen() {
   const setDefaultAddress = useShopStore((s) => s.setDefaultAddress);
 
   const [modalVisible, setModalVisible] = useState(false);
+  const [editNameModalVisible, setEditNameModalVisible] = useState(false);
+  const [editedName, setEditedName] = useState(user?.name || "");
+  const [savingName, setSavingName] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Address Form State (Empty by default)
@@ -45,6 +51,22 @@ export default function ProfileScreen() {
   const [line1, setLine1] = useState("");
   const [landmark, setLandmark] = useState("");
   const [pincode, setPincode] = useState("734001");
+
+  const handleSaveName = async () => {
+    const clean = editedName.trim();
+    if (clean.length < 2) {
+      setToastMessage("Please enter at least 2 characters");
+      return;
+    }
+    setSavingName(true);
+    updateName(clean);
+    if (authToken) {
+      await api.updateProfileName(clean, authToken);
+    }
+    setSavingName(false);
+    setEditNameModalVisible(false);
+    setToastMessage("Name updated! ✨");
+  };
 
   const handleSaveAddress = () => {
     if (!name.trim()) {
@@ -99,7 +121,28 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.userInfo}>
-            <Text style={styles.userName}>{user?.name || user?.email || user?.phone || "Semart User"}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Text style={[styles.userName, { flexShrink: 1 }]} numberOfLines={1}>
+                {user?.name || user?.email || user?.phone || "Semart User"}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setEditedName(user?.name || "");
+                  setEditNameModalVisible(true);
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityLabel="Edit Name"
+                style={{
+                  padding: 5,
+                  borderRadius: 8,
+                  backgroundColor: "#fff8f3",
+                  borderWidth: 1,
+                  borderColor: "#fac9ad",
+                }}
+              >
+                <Pencil size={13} color="#f65a0a" />
+              </TouchableOpacity>
+            </View>
             {user?.email ? <Text style={styles.userContact}>{user.email}</Text> : null}
             {user?.phone ? <Text style={[styles.userContact, { marginTop: 2, color: "#94a3b8" }]}>📱 {user.phone}</Text> : null}
             <View style={styles.roleBadge}>
@@ -284,6 +327,44 @@ export default function ProfileScreen() {
 
               <TouchableOpacity style={styles.saveBtn} onPress={handleSaveAddress}>
                 <Text style={styles.saveBtnText}>Save Address</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit Name Modal */}
+      <Modal visible={editNameModalVisible} animationType="fade" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Edit Your Name</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your full name"
+              value={editedName}
+              onChangeText={setEditedName}
+              autoFocus
+              maxLength={60}
+              returnKeyType="done"
+              onSubmitEditing={handleSaveName}
+            />
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setEditNameModalVisible(false)}
+                disabled={savingName}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.saveBtn}
+                onPress={handleSaveName}
+                disabled={savingName}
+              >
+                <Text style={styles.saveBtnText}>
+                  {savingName ? "Saving..." : "Save Name"}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
