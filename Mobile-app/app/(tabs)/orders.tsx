@@ -8,16 +8,18 @@ import {
   TouchableOpacity,
   Platform,
   StatusBar,
+  Alert,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Package, ChevronRight, Clock } from "lucide-react-native";
+import { Package, ChevronRight, RotateCcw } from "lucide-react-native";
 
 import { useShopStore } from "../../store/useShopStore";
 import { useAuthStore } from "../../store/useAuthStore";
 import { api } from "../../lib/api";
+import { reorderToCart } from "../../lib/reorder";
 import { ORDER_STATUS_CONFIG, formatMoney, formatDate } from "../../lib/format";
-import type { OrderStatus } from "../../lib/types";
+import type { Order, OrderStatus } from "../../lib/types";
 
 export default function OrdersScreen() {
   const router = useRouter();
@@ -26,6 +28,31 @@ export default function OrdersScreen() {
   const orders = useShopStore((s) => s.orders);
   const addOrder = useShopStore((s) => s.addOrder);
   const [filter, setFilter] = useState<"ALL" | "ACTIVE" | "DELIVERED" | "CANCELLED">("ALL");
+  const [reorderingId, setReorderingId] = useState<string | null>(null);
+
+  const handleReorder = async (order: Order) => {
+    if (reorderingId) return;
+    setReorderingId(order.id);
+    try {
+      const { addedCount, skippedCount } = await reorderToCart(order);
+      if (addedCount === 0) {
+        Alert.alert(
+          "Items Unavailable",
+          "None of the items in this order are currently in stock."
+        );
+        return;
+      }
+      if (skippedCount > 0) {
+        Alert.alert(
+          "Added to Cart",
+          `Added ${addedCount} available item(s). ${skippedCount} item(s) were skipped because they are out of stock.`
+        );
+      }
+      router.push("/(tabs)/cart");
+    } finally {
+      setReorderingId(null);
+    }
+  };
 
   const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
 
@@ -138,6 +165,20 @@ export default function OrdersScreen() {
                   </View>
 
                   <View style={styles.totalWrapper}>
+                    <TouchableOpacity
+                      style={styles.reorderBtn}
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        handleReorder(order);
+                      }}
+                      disabled={reorderingId === order.id}
+                      activeOpacity={0.8}
+                    >
+                      <RotateCcw size={12} color="#f65a0a" />
+                      <Text style={styles.reorderText}>
+                        {reorderingId === order.id ? "Adding..." : "Reorder"}
+                      </Text>
+                    </TouchableOpacity>
                     <Text style={styles.totalText}>{formatMoney(order.total)}</Text>
                     <ChevronRight size={16} color="#94a3b8" />
                   </View>
@@ -303,11 +344,27 @@ const styles = StyleSheet.create({
   totalWrapper: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
+  },
+  reorderBtn: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 4,
+    backgroundColor: "#fff8f3",
+    borderWidth: 1,
+    borderColor: "#fac9ad",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  reorderText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#f65a0a",
   },
   totalText: {
     fontSize: 15,
     fontWeight: "900",
-    color: "#ea580c",
+    color: "#f65a0a",
   },
 });

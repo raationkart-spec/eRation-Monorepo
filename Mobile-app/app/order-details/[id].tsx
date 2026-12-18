@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, MapPin, CreditCard, Ban } from "lucide-react-native";
+import { ArrowLeft, MapPin, CreditCard, Ban, RotateCcw } from "lucide-react-native";
 
 import { useShopStore } from "../../store/useShopStore";
 import { useAuthStore } from "../../store/useAuthStore";
@@ -22,6 +22,7 @@ import { OrderStatusTimeline } from "../../components/OrderStatusTimeline";
 import { Toast } from "../../components/Toast";
 import { ORDER_STATUS_CONFIG, formatMoney, formatDate } from "../../lib/format";
 import { api } from "../../lib/api";
+import { reorderToCart } from "../../lib/reorder";
 import type { Order, OrderStatus } from "../../lib/types";
 
 export default function OrderDetailsScreen() {
@@ -39,6 +40,7 @@ export default function OrderDetailsScreen() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -87,6 +89,24 @@ export default function OrderDetailsScreen() {
   const statusConfig =
     ORDER_STATUS_CONFIG[order.status as OrderStatus] || ORDER_STATUS_CONFIG.PLACED;
   const canCancel = order.status === "PLACED";
+
+  const handleReorder = async () => {
+    if (!order || reordering) return;
+    setReordering(true);
+    try {
+      const { addedCount, skippedCount } = await reorderToCart(order);
+      if (addedCount === 0) {
+        setToastMessage("None of these items are currently in stock.");
+        return;
+      }
+      if (skippedCount > 0) {
+        setToastMessage(`Added ${addedCount} items (${skippedCount} out of stock)`);
+      }
+      router.push("/(tabs)/cart");
+    } finally {
+      setReordering(false);
+    }
+  };
 
   const handleCancelOrder = async () => {
     if (!order || cancelling) return;
@@ -264,6 +284,23 @@ export default function OrderDetailsScreen() {
             <Text style={styles.grandTotalValue}>{formatMoney(order.total)}</Text>
           </View>
         </View>
+
+        {/* Reorder Action */}
+        <TouchableOpacity
+          style={[styles.reorderBtn, reordering && { opacity: 0.7 }]}
+          onPress={handleReorder}
+          disabled={reordering}
+          activeOpacity={0.85}
+        >
+          {reordering ? (
+            <ActivityIndicator size="small" color="#ffffff" />
+          ) : (
+            <>
+              <RotateCcw size={16} color="#ffffff" />
+              <Text style={styles.reorderBtnText}>REORDER ITEMS</Text>
+            </>
+          )}
+        </TouchableOpacity>
 
         {/* Self-Cancel Action */}
         {canCancel ? (
@@ -501,6 +538,22 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "900",
     color: "#ea580c",
+  },
+  reorderBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#f65a0a",
+    borderRadius: 14,
+    paddingVertical: 14,
+    gap: 8,
+    marginBottom: 10,
+  },
+  reorderBtnText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "900",
+    letterSpacing: 0.5,
   },
   cancelBtn: {
     flexDirection: "row",
