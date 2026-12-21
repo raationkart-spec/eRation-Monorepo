@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Printer, Undo2 } from "lucide-react";
 import type { PrintableReceipt } from "@/lib/pos/usePrinter";
 import { PinFields, PosDialog, RegisterError, useSubmit } from "./PosDialog";
-import { money, parseAmount, posApi, type Approval, type Settings, type Shift, type Staff } from "./register";
+import { ApiError, money, parseAmount, posApi, type Approval, type Settings, type Shift, type Staff } from "./register";
 
 type MovementType = "PETTY_PAYOUT" | "CASH_IN" | "BANK_DEPOSIT" | "OWNER_WITHDRAWAL" | "EXPENSE";
 const labels: Record<MovementType, string> = { PETTY_PAYOUT: "Petty payout", CASH_IN: "Cash in", BANK_DEPOSIT: "Bank deposit", OWNER_WITHDRAWAL: "Owner withdrawal", EXPENSE: "Expense" };
@@ -12,13 +12,14 @@ type Movement = { id: string; amount: number; type: MovementType; category?: str
   actorId: string; createdAt: string; reversalOfId?: string; direction: "IN" | "OUT" };
 type History = { entries: Movement[]; expectedCash: number };
 
-export function CashMovementsPanel({ initial, shift, cashier, settings, staff, allowed, print, refreshShift, close }: {
+export function CashMovementsPanel({ initial, shift, cashier, settings, staff, allowed, online = true, print, refreshShift, close }: {
   initial: MovementType; shift: Shift; cashier: Staff; settings: Settings; staff: Staff[];
-  allowed: MovementType[]; print: (receipt: PrintableReceipt) => Promise<void>; refreshShift: () => void; close: () => void;
+  allowed: MovementType[]; online?: boolean | null;
+  print: (receipt: PrintableReceipt) => Promise<void>; refreshShift: () => void; close: () => void;
 }) {
   const [type, setType] = useState(allowed.includes(initial) ? initial : allowed[0]);
   const [history, setHistory] = useState<History>({ entries: [], expectedCash: shift.expectedCash });
-  const [last, setLast] = useState<Movement | null>(null);
+  const [last, setLast] = useState<(Movement & { offlineSaved?: boolean }) | null>(null);
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("");
   const [paidTo, setPaidTo] = useState("");
@@ -54,10 +55,45 @@ export function CashMovementsPanel({ initial, shift, cashier, settings, staff, a
     <form className="register-stack" onSubmit={event => {
       event.preventDefault();
       void submit.run(async () => {
-        const entry = await posApi<Movement>("cash-movements", {
+        const offline = typeof window !== "undefined" ? window.quickcartDesktop?.offline : undefined;
+        const payload = {
           ...identity, type, amount: value, category: category || undefined, paidTo: paidTo.trim() || undefined,
           note: note.trim() || undefined, ...(needsApproval ? approval : {}),
-        });
+        };
+        let entry: Movement & { offlineSaved?: boolean };
+        const queueOffline = async () => {
+          const queued = await offline!.queueCashMovement(payload);
+          const localEntry: Movement & { offlineSaved?: boolean } = {
+            id: queued.localId,
+            amount: value,
+            type,
+            category: category || undefined,
+            paidTo: paidTo.trim() || undefined,
+            note: note.trim() || undefined,
+            actorId: cashier.id,
+            createdAt: queued.createdAtClient,
+            direction: type === "CASH_IN" ? "IN" : "OUT",
+            offlineSaved: true,
+          };
+          setHistory(old => ({
+            expectedCash: old.expectedCash + (type === "CASH_IN" ? value : -value),
+            entries: [localEntry, ...old.entries],
+          }));
+          return localEntry;
+        };
+        if (offline && online === false) {
+          entry = await queueOffline();
+        } else {
+          try {
+            entry = await posApi<Movement>("cash-movements", payload);
+          } catch (err) {
+            if (offline && !(err instanceof ApiError)) {
+              entry = await queueOffline();
+            } else {
+              throw err;
+            }
+          }
+        }
         setLast(entry);
         if (paidTo.trim()) {
           const recent = [paidTo.trim(), ...names.filter(name => name !== paidTo.trim())].slice(0, 12);
@@ -65,7 +101,7 @@ export function CashMovementsPanel({ initial, shift, cashier, settings, staff, a
           setNames(recent);
         }
         setAmount(""); setPaidTo(""); setNote(""); setApproval({ approverId: "", pin: "" });
-        await refresh();
+        if (!entry.offlineSaved) await refresh();
         if (printSlip) await slip(entry);
       });
     }}>
@@ -91,7 +127,7 @@ export function CashMovementsPanel({ initial, shift, cashier, settings, staff, a
       <RegisterError message={submit.error || (exceeds ? "Amount exceeds the drawer cash" : "")}/>
       <button type="submit" className="primary" disabled={!type || !value || exceeds || submit.busy}>{`Record ${type ? labels[type].toLowerCase() : "movement"}`}</button>
     </form>
-    {last && <p className="positive" role="status">{labels[last.type]} recorded · {money(last.amount)}</p>}
+    {last && <p className="positive" role="status">{labels[last.type]} {last.offlineSaved ? "saved offline · will sync" : "recorded"} · {money(last.amount)}</p>}
     {columns.length > 0 && <section className="register-stack recent-moves">
       <h3>Shift movements</h3>
       {columns.map(entry => {

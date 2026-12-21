@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { defaults, posApi, type RegisterSettings, type Shift, type Terminal } from "./register";
 
-type Current = RegisterSettings & { shift: Shift | null; shifts: Shift[] };
+type Current = RegisterSettings & {
+  shift: Shift | null;
+  shifts: Shift[];
+  terminal?: Terminal | null;
+  cashier?: { id: string; name: string; role: "ADMIN" | "MANAGER" | "CASHIER" };
+  offlineGrant?: string | null;
+};
 
 export function useRegisterSession(staffId: string) {
   const [terminals, setTerminals] = useState<Terminal[]>([]);
@@ -35,8 +41,30 @@ export function useRegisterSession(staffId: string) {
           open.shift?.terminal ?? (available.terminals.length === 1 ? available.terminals[0] : undefined);
         setTerminal(chosen?.id ?? "");
         if (!chosen) setCurrent(open);
-      } catch (error) {
-        if (!controller.signal.aborted) setError((error as Error).message);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        const offline = window.quickcartDesktop?.offline;
+        if (offline) {
+          const cached = await offline.getOfflineSession().catch(() => null);
+          if (!controller.signal.aborted && cached?.terminal?.id && cached?.shift?.id) {
+            setTerminals([cached.terminal]);
+            setId(cached.terminal.id);
+            setLoadedTerminal(cached.terminal.id);
+            setCurrent({
+              shift: cached.shift,
+              shifts: [cached.shift],
+              permissions: cached.permissions ?? [],
+              config: cached.config ?? null,
+              staff: cached.staff ?? [],
+              terminal: cached.terminal,
+              cashier: cached.cashier,
+              offlineGrant: cached.offlineGrant,
+            });
+            setError("");
+            return;
+          }
+        }
+        setError((err as Error).message);
       } finally { if (!controller.signal.aborted) setLoading(false); }
     }
     void start();
@@ -47,8 +75,47 @@ export function useRegisterSession(staffId: string) {
     if (!terminalId) return;
     try {
       const data = await posApi<Current>("shifts/current?terminalId=" + encodeURIComponent(terminalId), undefined, signal);
-      if (!signal?.aborted) { setCurrent(data); setError(""); setLoadedTerminal(terminalId); }
-    } catch (error) { if (!signal?.aborted) setError((error as Error).message); }
+      if (!signal?.aborted) {
+        setCurrent(data);
+        setError("");
+        setLoadedTerminal(terminalId);
+        const offline = window.quickcartDesktop?.offline;
+        if (offline && data.shift && data.offlineGrant && data.terminal && data.cashier) {
+          void offline.saveOfflineSession({
+            terminal: data.terminal,
+            shift: data.shift,
+            cashier: data.cashier,
+            offlineGrant: data.offlineGrant,
+            permissions: data.permissions,
+            config: data.config,
+            staff: data.staff,
+            savedAt: new Date().toISOString(),
+          }).catch(() => {});
+        }
+      }
+    } catch (err) {
+      if (signal?.aborted) return;
+      const offline = window.quickcartDesktop?.offline;
+      if (offline) {
+        const cached = await offline.getOfflineSession().catch(() => null);
+        if (!signal?.aborted && cached?.terminal?.id === terminalId && cached?.shift?.id) {
+          setCurrent((prev) => prev ?? {
+            shift: cached.shift,
+            shifts: [cached.shift],
+            permissions: cached.permissions ?? [],
+            config: cached.config ?? null,
+            staff: cached.staff ?? [],
+            terminal: cached.terminal,
+            cashier: cached.cashier,
+            offlineGrant: cached.offlineGrant,
+          });
+          setError("");
+          setLoadedTerminal(terminalId);
+          return;
+        }
+      }
+      setError((err as Error).message);
+    }
   }, [terminalId]);
 
   useEffect(() => {

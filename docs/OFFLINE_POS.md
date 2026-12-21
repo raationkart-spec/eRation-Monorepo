@@ -40,32 +40,26 @@ QuickCart's desktop POS (`desktop/`) uses a local-first SQLite store (`better-sq
 - On Windows CI / build hosts, `electron-builder --win` automatically rebuilds `better_sqlite3.node` against Electron's Node ABI using `electron-rebuild` (requires Visual Studio Build Tools / Desktop development with C++ on the Windows runner).
 - Cross-compiling Windows native `.node` addons from Linux is not supported without a Windows target prebuild; run `npm --prefix desktop run dist` on a Windows runner (or supply `better-sqlite3` win32-x64 prebuilds for the target Electron ABI).
 
-## POS UI Integration (`app/admin/pos/page.tsx`)
+## Electron Shell Cache & Network Drop Survival
 
-The POS UI should detect `window.quickcartDesktop?.offline` and prefer it over direct network calls when running inside Electron:
+1. **Disk-backed Shell & Static Asset Cache (`desktop/src/shellCache.js`):**
+   - `desktop/src/main.js` registers `session.defaultSession.protocol.handle(scheme, ...)` for `GET` requests to `/admin/pos`, `/_next/static/**`, `/favicon.ico`, `/manifest.webmanifest`, and `/icons/**` on the target origin.
+   - When online, responses (excluding `/login` or `/api/auth` redirects) are written atomically to `userData/pos-shell-cache/`.
+   - On cold start offline or 5xx upstream errors, cached HTML and Next.js static chunks are served directly from disk so the register boots into the last cached POS shell.
+2. **Never Wipe the Active Cart on Network Drops:**
+   - `did-fail-load` checks whether `mainWindow.webContents.getURL()` is already on the target POS origin; if so, it keeps the active DOM and cart intact instead of navigating to a `data:text/html` reconnecting screen.
+3. **Offline Cashier & Shift Authorization (`lib/pos/offlineAuth.ts`):**
+   - `GET /api/admin/pos/shifts/current?terminalId=...` (with `X-Terminal-Token`) issues an HMAC-SHA256 `offlineGrant` (`<expiresAtMs>.<sig>`) bound to `terminalId`, `shiftId`, `cashierId`, and the terminal token.
+   - The Electron UI persists `{ terminal, shift, cashier, offlineGrant, permissions, config, staff }` in SQLite (`settings.offlineSession`) so cold starts offline restore the last verified cashier and open shift.
+   - Replaying offline sales (`POST /api/admin/pos/sales`) or offline cash movements (`POST /api/admin/pos/cash-movements`) requires both `X-Terminal-Token` and the valid, unexpired `offlineGrant` for an active staff member.
+   - Late sales or cash movements arriving after the shift closed are posted to the original shift with a `pos.offline_closed_shift` (or `pos.offline_closed_shift_cash_movement`) `AuditLog` entry.
 
-```ts
-const offline = typeof window !== "undefined" ? window.quickcartDesktop?.offline : undefined;
+## POS UI Integration (`app/admin/pos/page.tsx` & `components/pos/**`)
 
-// 1. Catalog & search
-const products = offline ? await offline.getCatalog() : await fetchCatalogFromApi();
-const matches = offline ? await offline.searchProducts(query) : await searchProductsApi(query);
-const scanned = offline ? await offline.findByBarcode(code) : await lookupBarcodeApi(code);
+The POS UI detects `window.quickcartDesktop?.offline` (browser behavior is unchanged when absent):
 
-// 2. Checkout: queue locally when offline (or always via offline-first outbox on desktop)
-if (offline && (!navigator.onLine || forceOfflineQueue)) {
-  const { localId, invoiceNumber } = await offline.queueSale(salePayload);
-  // Print receipt immediately using invoiceNumber
-}
-
-// 3. Held bills
-const held = offline ? await offline.listHeldBills() : localHeldBills;
-await offline?.saveHeldBill({ id, label, payload });
-await offline?.deleteHeldBill(id);
-
-// 4. Sync status badge & live updates
-const status = await offline?.getSyncStatus(); // { online, pending, deadLetters, lastPullAt }
-const unsubscribe = offline?.onSyncEvent((evt) => {
-  // evt.type: "sync-status" | "catalog-updated" | "sale-synced" | "dead-letter" | "block-reserved" | "sync-error"
-});
-```
+- **Catalog, Search & Barcode:** `useCatalog`, `Register`, and `useRegisterScan` read from local SQLite (`getCatalog`, `searchProducts`, `findByBarcode`) and refresh on `catalog-updated` / `sale-synced` events.
+- **Held Bills:** `usePosCart` persists held bills in SQLite (`listHeldBills`, `saveHeldBill`, `deleteHeldBill`).
+- **Checkout & Cash Movements:** When offline, checkout queues through `queueSale` (printing with the offline `invoiceNumber` and showing `"Saved offline · will sync"`); petty/cash movements queue through `queueCashMovement`.
+- **Sync Status & Outbox Inspector:** `RegisterHeader` displays pending and dead-letter counts and opens `OutboxPanel` (`listOutbox`, `retryOutboxItem`, `discardOutboxItem`, `syncNow`).
+- **Online-Only Guards:** Returns, voids, shift open, and shift close require online connectivity; shift close is blocked while the outbox has pending or dead-letter items.

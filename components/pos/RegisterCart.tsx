@@ -14,10 +14,10 @@ export function lineQuantity(line: CartLine) {
 }
 
 export function RegisterCart({ t, bill, amounts, selected, onSelect, onQuantity, onEditQuantity, openCustomer, openPay, openDiscount,
-  pending, online, invalid }: {
+  pending, online, allowOffline = false, invalid }: {
   t: Translate; bill: Bill; amounts: BillResult | null; selected: string; onSelect: (id: string) => void;
   onQuantity: (line: CartLine, qtyMilli: number) => void; onEditQuantity: (line: CartLine) => void; openCustomer: () => void;
-  openPay: () => void; openDiscount: () => void; pending: boolean; online: boolean | null; invalid: string;
+  openPay: () => void; openDiscount: () => void; pending: boolean; online: boolean | null; allowOffline?: boolean; invalid: string;
 }) {
   return <aside className="register-cart" aria-label={t("basket")}>
     <header className="cart-header">
@@ -55,7 +55,7 @@ export function RegisterCart({ t, bill, amounts, selected, onSelect, onQuantity,
       </div>
       {invalid && <p className="register-error" role="alert">{invalid}</p>}
       <div className="bill-payable"><span>{t("payable")}</span><strong data-testid="payable">{money(amounts?.payable ?? 0)}</strong></div>
-      <button type="button" className="primary pay-button" onClick={openPay} disabled={!bill.lines.length || !amounts || online === false}>
+      <button type="button" className="primary pay-button" onClick={openPay} disabled={!bill.lines.length || !amounts || (online === false && !allowOffline)}>
         <span>{pending ? "Retry payment" : t("pay")}</span><kbd>F9</kbd><ChevronRight size={22}/>
       </button>
     </footer>

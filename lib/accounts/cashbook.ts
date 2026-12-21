@@ -19,21 +19,22 @@ interface CashEntry {
   attachmentUrl?: string;
   reversalOfId?: string;
   createdAt?: Date;
+  closedShift?: boolean;
 }
 
 export async function postCash(tx: Prisma.TransactionClient, entry: CashEntry) {
-  const { ref, storeId = "main", ...data } = entry;
+  const { ref, storeId = "main", closedShift = false, ...data } = entry;
   if (!Number.isInteger(data.amount) || data.amount <= 0 || data.amount > 2_147_483_647) {
     throw new RangeError("Cashbook amount must be a positive integer in paise");
   }
 
   if (data.shiftId) {
+    const delta = data.account === "CASH_DRAWER" ? signed(data.direction, data.amount) : 0;
     const shift = await tx.shift.update({
-      where: { id: data.shiftId, storeId, status: "OPEN", terminalId: data.terminalId },
+      where: { id: data.shiftId, storeId, status: closedShift ? "CLOSED" : "OPEN", terminalId: data.terminalId },
       data: {
-        expectedCash: {
-          increment: data.account === "CASH_DRAWER" ? signed(data.direction, data.amount) : 0,
-        },
+        expectedCash: { increment: delta },
+        variance: closedShift && delta ? { decrement: delta } : undefined,
       },
       select: { terminalId: true },
     });

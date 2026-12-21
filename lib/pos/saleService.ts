@@ -33,7 +33,7 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
   requirePermission(actor, "pos.sale");
   const legacy = "legacy" in input ? input.legacy : null;
   const sale = "sale" in input ? input.sale : null;
-  const { approval: priceApproval, ...salePayload } = sale ?? {};
+  const { approval: priceApproval, offlineGrant: _grant, ...salePayload } = sale ?? {};
   let hash: string;
   try {
     hash = sale ? computeSaleRequestHash({ actorId: actor.id, sale: salePayload }) :
@@ -68,11 +68,12 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
       where: { cashierId: actor.id, status: "OPEN" }, take: 2, select: { id: true, terminalId: true },
     }) : [];
     if (!sale && active.length !== 1) throw new PosError(409, "Open exactly one shift before using legacy checkout");
-    const shift = await lockOpenShift(tx, actor, sale?.shiftId ?? active[0].id, sale?.terminalId ?? active[0].terminalId);
+    const isOfflineSale = Boolean(sale?.offlineInvoiceNumber);
+    const shift = await lockOpenShift(tx, actor, sale?.shiftId ?? active[0].id, sale?.terminalId ?? active[0].terminalId, false, isOfflineSale);
+    const closedShift = shift.status === "CLOSED";
     const { storeId, terminalId } = shift;
     const config = await storeConfig(tx, storeId);
     // ── Offline POS sale support ─────────────────────────────────────────
-    const isOfflineSale = Boolean(sale?.isOffline || sale?.offlineInvoiceNumber);
     const allowNegativeStock = Boolean(config?.allowNegativeStock || isOfflineSale);
     const rawLines = sale?.lines ?? aggregateItemRequests(legacy!.items);
     if (rawLines.reduce((sum, line) => sum + line.qtyMilli, 0) > POS_LIMITS.MAX_TOTAL_QUANTITY * 1000) {
@@ -162,27 +163,11 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
       }
       const [, prefix, fy, seqStr] = match;
       const seq = Number(seqStr);
-      const [term] = await tx.$queryRaw<{
-        offlineBlockStart: number | null;
-        offlineBlockEnd: number | null;
-        offlineBlockNext: number | null;
-        offlineBlockPrefix: string | null;
-        offlineBlockFy: string | null;
-      }[]>`
-        SELECT "offlineBlockStart", "offlineBlockEnd", "offlineBlockNext", "offlineBlockPrefix", "offlineBlockFy"
-        FROM "Terminal" WHERE "id" = ${terminalId} FOR UPDATE
-      `;
-      if (
-        !term ||
-        term.offlineBlockStart == null ||
-        term.offlineBlockEnd == null ||
-        seq < term.offlineBlockStart ||
-        seq > term.offlineBlockEnd ||
-        (term.offlineBlockPrefix && term.offlineBlockPrefix !== prefix) ||
-        (term.offlineBlockFy && term.offlineBlockFy !== fy)
-      ) {
-        throw new PosError(409, "Offline invoice number is outside terminal's reserved block");
-      }
+      const block = await tx.terminalInvoiceBlock.findFirst({
+        where: { terminalId, prefix, fy, start: { lte: seq }, end: { gte: seq } },
+        select: { start: true },
+      });
+      if (!block) throw new PosError(409, "Offline invoice number is outside terminal's reserved block");
       const existingInvoice = await tx.order.findUnique({
         where: { invoiceNumber: sale.offlineInvoiceNumber },
         select: { id: true },
@@ -190,9 +175,10 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
       if (existingInvoice) {
         throw new PosError(409, "Offline invoice number has already been used");
       }
-      await tx.terminal.update({
-        where: { id: terminalId },
-        data: { offlineBlockNext: Math.max(term.offlineBlockNext ?? term.offlineBlockStart, seq + 1) },
+      await tx.terminal.updateMany({
+        where: { id: terminalId, offlineBlockStart: block.start, offlineBlockPrefix: prefix,
+          offlineBlockFy: fy, offlineBlockNext: { lte: seq } },
+        data: { offlineBlockNext: seq + 1 },
       });
       invoiceNumber = sale.offlineInvoiceNumber;
     } else {
@@ -237,7 +223,7 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
       recorded.push(await tx.payment.create({ data: { ...p, orderId: order.id } }));
       const account = tenderAccount(p.method);
       if (account && p.amount) await postCash(tx, {
-        account, direction: "IN", type: "SALE", amount: p.amount, storeId, shiftId: shift.id, terminalId,
+        account, direction: "IN", type: "SALE", amount: p.amount, storeId, shiftId: shift.id, terminalId, closedShift,
         ref: { type: "Order", id: order.id }, actorId: actor.id,
       });
     }
@@ -263,6 +249,13 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
           locked,
         );
       }
+    }
+    if (closedShift) {
+      await audit(tx, actor, "pos.offline_closed_shift", "Order", order.id, {
+        invoiceNumber, shiftId: shift.id, closedAt: shift.closedAt?.toISOString() ?? null,
+        createdAtClient: sale?.createdAtClient ?? null,
+        cashAmount: paymentRows.filter(payment => payment.method === "CASH").reduce((sum, payment) => sum + payment.amount, 0),
+      });
     }
     if (hasNegativeStock) {
       await audit(tx, actor, "pos.negative_stock", "Order", order.id, {

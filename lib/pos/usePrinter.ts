@@ -55,6 +55,45 @@ declare global {
       getUpdateStatus?: () => Promise<{ status: string; version?: string | null; error?: string | null }>;
       installUpdateNow?: () => Promise<{ success: boolean; error?: string }>;
       openCustomerDisplay?: () => Promise<{ success: boolean; alreadyOpen?: boolean; hasSecondary?: boolean; error?: string }>;
+      offline?: {
+        getCatalog: () => Promise<any[]>;
+        searchProducts: (q: string) => Promise<any[]>;
+        findByBarcode: (code: string) => Promise<{ product: any; barcode: any | null } | null>;
+        queueSale: (payload: any) => Promise<{ localId: string; invoiceNumber: string }>;
+        queueCashMovement: (payload: any) => Promise<{ localId: string; idempotencyKey: string; createdAtClient: string }>;
+        listOutbox: () => Promise<Array<{
+          seq: number;
+          id: string;
+          idempotencyKey: string;
+          kind: "SALE" | "CASH_MOVEMENT";
+          payload: any;
+          status: "PENDING" | "DEAD_LETTER" | "SENT";
+          attempts: number;
+          nextAttemptAt: string | null;
+          lastError: string | null;
+          createdAt: string;
+          sentAt: string | null;
+        }>>;
+        retryOutboxItem: (id: string) => Promise<boolean>;
+        discardOutboxItem: (id: string) => Promise<boolean>;
+        getOfflineSession: () => Promise<{
+          terminal: any;
+          shift: any;
+          cashier: any;
+          offlineGrant: string;
+          permissions: string[];
+          config: any;
+          staff: any[];
+          savedAt: string;
+        } | null>;
+        saveOfflineSession: (session: any) => Promise<boolean>;
+        syncNow: () => Promise<{ online: boolean; pending: number; deadLetters: number; lastPullAt: string | null }>;
+        getSyncStatus: () => Promise<{ online: boolean; pending: number; deadLetters: number; lastPullAt: string | null }>;
+        listHeldBills: () => Promise<Array<{ id: string; label: string | null; payload: any; createdAt: string; updatedAt: string }>>;
+        saveHeldBill: (bill: { id: string; label?: string | null; payload: any }) => Promise<any>;
+        deleteHeldBill: (id: string) => Promise<boolean>;
+        onSyncEvent: (cb: (event: { type: string; status?: { online: boolean; pending: number; deadLetters: number; lastPullAt: string | null }; [key: string]: any }) => void) => () => void;
+      };
     };
   }
 }

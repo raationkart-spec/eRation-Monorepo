@@ -15,6 +15,7 @@ import { CashMovementsPanel } from "./CashMovementsPanel";
 import { CustomerEditor, DiscountEditor, QuantityEditor } from "./BillEditors";
 import { ReturnPanel, ReceiptPreview, RecentBills } from "./InvoicePanels";
 import { OnlineOrdersQueueDrawer, type OnlineQueueOrder } from "./OnlineOrdersQueueDrawer";
+import { OutboxPanel } from "./OutboxPanel";
 import { PaymentModal, type Checkout } from "./PaymentModal";
 import { PinFields, PosDialog, RegisterError, useSubmit } from "./PosDialog";
 import { lineQuantity, lineStep, RegisterCart } from "./RegisterCart";
@@ -26,6 +27,7 @@ import {
   buildCatalogIndex, money, posApi, searchCatalog, useCatalog, useRegisterStatus,
   type Approval, type RegisterReceipt, type Staff,
 } from "./register";
+import type { PosProduct } from "./usePosCart";
 import { useRegisterSession } from "./useRegisterSession";
 import { hasPendingCheckout, useReceiptPrinting, useRegisterCheckout } from "./useRegisterCheckout";
 import { useRegisterScan } from "./useRegisterScan";
@@ -61,9 +63,12 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
   const input = useRef<HTMLInputElement>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const online = useRegisterStatus();
+  const offlineBridge = typeof window !== "undefined" ? window.quickcartDesktop?.offline : undefined;
+  const [offlineSync, setOfflineSync] = useState<{ pending: number; deadLetters: number } | null>(null);
+  const [offlineSearchResults, setOfflineSearchResults] = useState<PosProduct[] | null>(null);
   const printer = usePrinter();
   const { active: bill, held } = cart;
-  const checkout = useRegisterCheckout(bill, shift);
+  const checkout = useRegisterCheckout(bill, shift, { online, cashier, settings });
   const totals = useMemo(() => {
     try {
       return { bill: computeBill({ lines: bill.lines.map(line => ({ ...lineRate(line), qtyMilli: line.qtyMilli, lineDiscount: line.lineDiscount })),
@@ -79,7 +84,47 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
   const index = useMemo(() => buildCatalogIndex(catalog.products), [catalog.products]);
   const categories = useMemo(() => [...new Map(catalog.products.filter(product => product.categorySlug)
     .map(product => [product.categorySlug, product.category?.name ?? product.categorySlug.replaceAll("-", " ")])).entries()], [catalog.products]);
-  const displayed = useMemo(() => searchCatalog(catalog.products, index, query.trim(), category), [catalog.products, index, query, category]);
+
+  useEffect(() => {
+    if (!offlineBridge) return;
+    let activeFlag = true;
+    const updateStatus = (s: { pending: number; deadLetters: number }) => {
+      if (activeFlag) setOfflineSync({ pending: s.pending, deadLetters: s.deadLetters });
+    };
+    void offlineBridge.getSyncStatus().then(updateStatus).catch(() => {});
+    const unsub = offlineBridge.onSyncEvent((evt) => {
+      if (evt.status) updateStatus(evt.status);
+      else void offlineBridge.getSyncStatus().then(updateStatus).catch(() => {});
+    });
+    return () => { activeFlag = false; unsub(); };
+  }, [offlineBridge]);
+
+  useEffect(() => {
+    if (!offlineBridge || !query.trim()) {
+      setOfflineSearchResults(null);
+      return;
+    }
+    let cancelled = false;
+    void offlineBridge.searchProducts(query.trim())
+      .then((results) => {
+        if (!cancelled && Array.isArray(results)) {
+          setOfflineSearchResults(results as PosProduct[]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setOfflineSearchResults(null);
+      });
+    return () => { cancelled = true; };
+  }, [offlineBridge, query]);
+
+  const displayed = useMemo(() => {
+    if (offlineBridge && query.trim() && offlineSearchResults) {
+      return offlineSearchResults
+        .filter((p) => !category || p.categorySlug === category)
+        .slice(0, 60);
+    }
+    return searchCatalog(catalog.products, index, query.trim(), category);
+  }, [offlineBridge, offlineSearchResults, catalog.products, index, query, category]);
 
   const focus = useCallback(() => { requestAnimationFrame(() => input.current?.focus()); }, []);
   const notify = useCallback((text: string) => {
@@ -89,7 +134,7 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
   }, []);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
   const { print, drawer } = useReceiptPrinting(printer, notify);
-  const scan = useRegisterScan({ codes: index.codes, lines: bill.lines, active, notify, focus, add: line => {
+  const scan = useRegisterScan({ codes: index.codes, lines: bill.lines, active, allowNegativeStock: Boolean(offlineBridge && online === false), notify, focus, add: line => {
     if (bill.lines.length >= POS_LIMITS.MAX_CART_LINES && !bill.lines.some(item => item.id === line.id)) {
       notify("Bill line limit reached."); return;
     }
@@ -136,8 +181,8 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
     if (!active) return false;
     const product = catalog.products.find(product => product.id === line.product.id) ?? line.product;
     const others = bill.lines.filter(item => item.id !== line.id && item.product.id === product.id);
-    if (next > 0 && (next % lineStep(line) || next + others.reduce((sum, item) => sum + item.qtyMilli, 0) > product.stockMilli ||
-        line.batch && next + others.filter(item => item.batch?.id === line.batch?.id).reduce((sum, item) => sum + item.qtyMilli, 0) > line.batch.qtyMilli)) {
+    if (next > 0 && (next % lineStep(line) || (!(offlineBridge && online === false) && (next + others.reduce((sum, item) => sum + item.qtyMilli, 0) > product.stockMilli ||
+        line.batch && next + others.filter(item => item.batch?.id === line.batch?.id).reduce((sum, item) => sum + item.qtyMilli, 0) > line.batch.qtyMilli)))) {
       notify("Quantity exceeds stock or does not match the pack size.");
       return false;
     }
@@ -165,7 +210,7 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
     dispatch({ type: "recall", id }); clearSearch(); scan.setPrefix(1); close();
   }
   function payment() {
-    if (online === false) { notify("Reconnect to complete this sale."); return; }
+    if (online === false && !offlineBridge) { notify("Reconnect to complete this sale."); return; }
     if ((active || checkout.pending) && totals.bill && bill.lines.length) setPanel("payment");
   }
   function outputError(error: unknown) { notify((error as Error).message); }
@@ -192,6 +237,7 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
     scan.clearBatches();
     catalog.refresh();
     void session.refresh();
+    if (result.offlineSaved) notify("Saved offline · will sync");
     if (result.cash) void drawer().catch(outputError);
     void print(receipt).catch(outputError);
     focus();
@@ -208,7 +254,9 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
   function action(value: HeaderAction) {
     if (value === "online") refreshQueue();
     if (value === "returns" && !permission("pos.return")) return;
+    if (value === "returns" && online === false) { notify("Returns require an internet connection."); return; }
     if (value === "petty" && !permission("pos.petty_payout")) return;
+    if (value === "switch" && online === false) { notify("Switching cashier requires an internet connection."); return; }
     if (value === "switch" && checkout.pending) { notify("Resolve the pending checkout before switching cashier."); return; }
     setPanel(value);
   }
@@ -288,6 +336,7 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
   return <main className="register" lang={language ? "hi" : "en"}>
     <RegisterHeader t={translate} language={language} setLanguage={switchLanguage} terminal={terminal} cashier={cashier.name}
       shift={shift} online={online} held={held} pending={Number(Boolean(checkout.pending)) + held.filter(item => hasPendingCheckout(item.id)).length} active={bill} queue={queue.pendingCount}
+      offlineSync={offlineSync}
       canReturn={permission("pos.return")} canPetty={permission("pos.petty_payout")} canMove={moves.length > 0}
       action={action} focusSearch={focus} recall={recall} hold={hold} display={() => void display().catch(outputError)}
       drawer={printer.isElectron ? () => void drawer().catch(outputError) : undefined}
@@ -301,11 +350,11 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
         selectProduct={product => { if (active) void scan.choose({ product }); }} loading={catalog.loading || scan.busy}
         multiplier={scan.multiplier} activeIndex={activeIndex}/>
       <RegisterCart t={translate} bill={bill} amounts={totals.bill} selected={selected?.id ?? ""} invalid={totals.error}
-        pending={Boolean(checkout.pending)} online={online} onSelect={setSelectedId} onQuantity={newLineQuantity}
+        pending={Boolean(checkout.pending)} online={online} allowOffline={Boolean(offlineBridge)} onSelect={setSelectedId} onQuantity={newLineQuantity}
         onEditQuantity={line => { setSelectedId(line.id); setPanel("quantity"); }}
         openCustomer={() => setPanel("customer")} openPay={payment} openDiscount={() => setPanel("discount")}/>
     </div> : <ShiftGate terminals={session.terminals} terminal={terminal} setTerminal={session.setTerminal} settings={settings}
-      busy={session.loading || session.terminalLoading} onOpen={opened => { session.setShift(opened); void session.refresh(); }} hindi={!!language}/>}
+      busy={session.loading || session.terminalLoading} online={online} onOpen={opened => { session.setShift(opened); void session.refresh(); }} hindi={!!language}/>}
     {(message || done && !panel) && <div className="register-toast" role="status">
       <span>{message || `Bill ${done?.orderNumber} saved`}</span>
       {!message && done && <button type="button" onClick={() => showReceipt(done)}><Printer size={16}/>Receipt preview</button>}
@@ -342,9 +391,13 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
     {panel === "recent" && shift && <RecentBills shift={shift} close={close} allowVoid={permission("pos.void")} staff={session.staff}
       canApprove={session.staff.some(person => person.role !== "CASHIER")} show={showReceipt} refresh={() => void session.refresh()}/>}
     {(panel === "petty" || panel === "movements") && shift && <CashMovementsPanel initial={panel === "petty" ? "PETTY_PAYOUT" : "CASH_IN"}
-      shift={shift} cashier={cashier} settings={settings} staff={session.staff} allowed={moves} print={print} close={close} refreshShift={() => void session.refresh()}/>}
+      shift={shift} cashier={cashier} settings={settings} staff={session.staff} allowed={moves} online={online} print={print} close={close} refreshShift={() => void session.refresh()}/>}
     {panel === "shift" && shift && terminal && <ShiftPanel shift={shift} terminal={terminal} cashier={cashier.name} settings={settings}
+      online={online} outboxCount={(offlineSync?.pending ?? 0) + (offlineSync?.deadLetters ?? 0)}
       print={print} close={close} onClosed={() => session.setShift(null)}/>}
+    {panel === "outbox" && offlineBridge && <OutboxPanel close={close} onChanged={() => {
+      void offlineBridge.getSyncStatus().then((s) => setOfflineSync({ pending: s.pending, deadLetters: s.deadLetters })).catch(() => {});
+    }}/>}
     <OnlineOrdersQueueDrawer open={panel === "online"} onClose={close} orders={queue.orders} canAcceptAndPrint={queue.canAcceptAndPrint}
       onRefresh={refreshQueue} paperWidth={printer.paperWidth}/>
     {scan.prompt?.kind === "quantity" && <QuantityEditor product={scan.prompt.entry.product} step={scan.prompt.entry.product.qtyStepMilli}

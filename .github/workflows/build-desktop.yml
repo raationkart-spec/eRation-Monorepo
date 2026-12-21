@@ -29,14 +29,24 @@ jobs:
         working-directory: desktop
         run: npm ci
 
-      - name: Verify desktop syntax
+      - name: Rebuild native dependencies for Windows Electron
+        working-directory: desktop
+        run: npx electron-builder install-app-deps --platform=win32 --arch=x64
+
+      - name: Verify desktop syntax and tests
         working-directory: desktop
         run: |
           node --check src/main.js
           node --check src/preload.js
           node --check src/printQueue.js
+          node --check src/shellCache.js
           node --check src/updater.js
           node --check src/validation.js
+          node --check src/offline/index.js
+          node --check src/offline/syncEngine.js
+          node --check src/offline/sqliteStore.js
+          node --check src/offline/memoryStore.js
+          npm test
 
       - name: Build and publish Windows NSIS installer + latest.yml
         working-directory: desktop

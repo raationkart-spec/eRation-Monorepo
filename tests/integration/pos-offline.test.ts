@@ -9,6 +9,7 @@ import { GET as getStock } from "@/app/api/admin/pos/stock/route";
 import { POST as pair } from "@/app/api/admin/pos/terminals/pair/route";
 import { POST as reserveInvoiceBlock } from "@/app/api/admin/pos/terminals/[id]/invoice-block/route";
 import { POST as openShift } from "@/app/api/admin/pos/shifts/open/route";
+import { GET as getCurrentShift } from "@/app/api/admin/pos/shifts/current/route";
 import { POST as createSale } from "@/app/api/admin/pos/sales/route";
 
 const { state } = vi.hoisted(() => ({
@@ -59,6 +60,7 @@ describe.skipIf(!safe)("POS offline server integration on PostgreSQL", () => {
   let terminalId: string;
   let terminalToken: string;
   let shiftId: string;
+  let grant: string;
   let prodA: string;
   let prodB: string;
   let partyId: string;
@@ -122,6 +124,14 @@ describe.skipIf(!safe)("POS offline server integration on PostgreSQL", () => {
     const opened = await openShift(post({ terminalId, openingFloat: 10000 }));
     expect(opened.status).toBe(201);
     shiftId = (await opened.json()).id;
+
+    process.env.NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET || "test-offline-secret-key-for-vitest";
+    const currentRes = await getCurrentShift(
+      get(`/api/admin/pos/shifts/current?terminalId=${terminalId}`, { "X-Terminal-Token": terminalToken }),
+    );
+    expect(currentRes.status).toBe(200);
+    grant = (await currentRes.json()).offlineGrant;
+    expect(grant).toBeTruthy();
   });
 
   afterAll(async () => {
@@ -198,19 +208,21 @@ describe.skipIf(!safe)("POS offline server integration on PostgreSQL", () => {
     const inv1 = `${block.prefix}/${block.fy}/000001`;
     const invOutOfBlock = `${block.prefix}/${block.fy}/000201`;
 
-    state.user = cashier;
+    state.user = null;
     // Out of block -> 409
     const outRes = await createSale(
       post({
         terminalId,
         shiftId,
+        cashierId: cashier.id,
+        offlineGrant: grant,
         idempotencyKey: randomUUID(),
         isOffline: true,
         offlineInvoiceNumber: invOutOfBlock,
         createdAtClient: new Date().toISOString(),
         lines: [{ productId: prodA, qtyMilli: 1000 }],
         payments: [{ method: "CASH", amount: 6000, tenderedAmount: 6000 }],
-      }),
+      }, { "X-Terminal-Token": terminalToken }),
     );
     expect(outRes.status).toBe(409);
 
@@ -219,6 +231,8 @@ describe.skipIf(!safe)("POS offline server integration on PostgreSQL", () => {
     const offlinePayload = {
       terminalId,
       shiftId,
+      cashierId: cashier.id,
+      offlineGrant: grant,
       idempotencyKey: saleKey,
       partyId,
       isOffline: true,
@@ -228,7 +242,7 @@ describe.skipIf(!safe)("POS offline server integration on PostgreSQL", () => {
       payments: [{ method: "CREDIT", amount: 30000 }],
     };
 
-    const okRes = await createSale(post(offlinePayload));
+    const okRes = await createSale(post(offlinePayload, { "X-Terminal-Token": terminalToken }));
     expect(okRes.status).toBe(201);
     const invoice = await okRes.json();
     expect(invoice.invoiceNumber).toBe(inv1);
@@ -248,7 +262,7 @@ describe.skipIf(!safe)("POS offline server integration on PostgreSQL", () => {
     ).toBe(1);
 
     // Replay of the same offline sale is idempotent
-    const replayRes = await createSale(post(offlinePayload));
+    const replayRes = await createSale(post(offlinePayload, { "X-Terminal-Token": terminalToken }));
     expect(replayRes.status).toBe(201);
     expect(replayRes.headers.get("X-Idempotent-Replay")).toBe("true");
     expect(await replayRes.json()).toEqual(invoice);
@@ -258,13 +272,15 @@ describe.skipIf(!safe)("POS offline server integration on PostgreSQL", () => {
       post({
         terminalId,
         shiftId,
+        cashierId: cashier.id,
+        offlineGrant: grant,
         idempotencyKey: randomUUID(),
         isOffline: true,
         offlineInvoiceNumber: inv1,
         createdAtClient: new Date().toISOString(),
         lines: [{ productId: prodA, qtyMilli: 1000 }],
         payments: [{ method: "CASH", amount: 6000, tenderedAmount: 6000 }],
-      }),
+      }, { "X-Terminal-Token": terminalToken }),
     );
     expect(reuseRes.status).toBe(409);
 

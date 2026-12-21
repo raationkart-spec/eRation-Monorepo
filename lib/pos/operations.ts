@@ -60,9 +60,9 @@ export function posTransaction<T>(run: (tx: Tx) => Promise<T>) {
   return runWithTransactionRetry(() => db.$transaction(run, { maxWait: 10000, timeout: 15000 }));
 }
 
-export async function lockOpenShift(tx: Tx, actor: PosActor, shiftId: string, terminalId?: string, allowManager = false) {
+export async function lockOpenShift(tx: Tx, actor: PosActor, shiftId: string, terminalId?: string, allowManager = false, allowClosed = false) {
   const [shift] = await tx.$queryRaw<Shift[]>`
-    SELECT * FROM "Shift" WHERE "id" = ${shiftId} AND "status" = 'OPEN' FOR UPDATE
+    SELECT * FROM "Shift" WHERE "id" = ${shiftId} AND ("status" = 'OPEN' OR ${allowClosed}) FOR UPDATE
   `;
   if (!shift || (terminalId && shift.terminalId !== terminalId) ||
       (shift.cashierId !== actor.id && !(allowManager && actor.role !== "CASHIER"))) {

@@ -507,6 +507,48 @@ function createSqliteStore(dbPath = ":memory:") {
     enqueueSale(input) {
       return enqueueSaleTx(input);
     },
+    enqueueCashMovement({ localId, idempotencyKey, payload }) {
+      const now = new Date().toISOString();
+      db.prepare(`
+        INSERT INTO outbox (id, idempotency_key, kind, payload_json, status, created_at)
+        VALUES (?, ?, 'CASH_MOVEMENT', ?, 'PENDING', ?)
+      `).run(localId, idempotencyKey, JSON.stringify(payload), now);
+      return { localId, idempotencyKey };
+    },
+    listOutbox(limit = 100) {
+      return db
+        .prepare(`
+          SELECT * FROM outbox
+          ORDER BY CASE status WHEN 'DEAD_LETTER' THEN 0 WHEN 'PENDING' THEN 1 ELSE 2 END, seq DESC
+          LIMIT ?
+        `)
+        .all(limit)
+        .map((r) => ({
+          seq: r.seq,
+          id: r.id,
+          idempotencyKey: r.idempotency_key,
+          kind: r.kind,
+          payload: JSON.parse(r.payload_json),
+          status: r.status,
+          attempts: r.attempts,
+          nextAttemptAt: r.next_attempt_at,
+          lastError: r.last_error,
+          createdAt: r.created_at,
+          sentAt: r.sent_at,
+        }));
+    },
+    retryDeadLetter(id) {
+      const info = db.prepare(`
+        UPDATE outbox
+        SET status = 'PENDING', attempts = 0, next_attempt_at = NULL, last_error = NULL
+        WHERE id = ? AND status = 'DEAD_LETTER'
+      `).run(id);
+      return info.changes > 0;
+    },
+    discardDeadLetter(id) {
+      const info = db.prepare(`DELETE FROM outbox WHERE id = ? AND status = 'DEAD_LETTER'`).run(id);
+      return info.changes > 0;
+    },
     listPendingOutbox(nowIso, limit = 50) {
       return db
         .prepare(`

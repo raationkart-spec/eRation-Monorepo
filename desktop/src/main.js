@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, net, screen, session } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -59,10 +59,13 @@ const {
   sanitizeSearchQuery,
   sanitizeBarcode,
   validateQueueSalePayload,
+  validateQueueCashMovementPayload,
+  validateOutboxId,
   validateHeldBillId,
   validateHeldBillInput,
 } = require("./validation");
 const { createOfflineService } = require("./offline");
+const { createShellCache, isCacheablePosRequest } = require("./shellCache");
 const { createDisplayWindowManager } = require("./displayWindow");
 const { SerializedPrintQueue } = require("./printQueue");
 const { createDesktopUpdater } = require("./updater");
@@ -191,12 +194,24 @@ function createMainWindow() {
   console.log("Loading POS interface from:", url);
   mainWindow.loadURL(url);
 
-  // Store Wi-Fi blip resilience: show a clean reconnecting screen and auto-retry every 3s
+  // Store Wi-Fi blip resilience: never navigate away from an active POS page on network drops.
+  // Only show a retry screen on initial uncached cold-start when no shell cache exists.
   let reconnectTimer = null;
-  mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL) => {
-    if (errorCode === -3) return; // ERR_ABORTED (normal navigation cancel)
+  let targetOrigin = "";
+  try {
+    targetOrigin = new URL(url).origin;
+  } catch {
+    targetOrigin = "";
+  }
+  mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (errorCode === -3 || isMainFrame === false) return; // ERR_ABORTED or subframe load
     if (validatedURL && validatedURL.startsWith("data:")) return;
-    console.warn(`POS load failed (${errorCode}: ${errorDescription}). Scheduling auto-reconnect...`);
+    const currentUrl = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.getURL() : "";
+    if (targetOrigin && currentUrl.startsWith(targetOrigin) && !currentUrl.startsWith("data:")) {
+      console.warn(`POS sub-navigation/reload failed (${errorCode}: ${errorDescription}); keeping active POS state.`);
+      return;
+    }
+    console.warn(`POS initial load failed (${errorCode}: ${errorDescription}). Scheduling auto-retry...`);
     if (reconnectTimer) clearTimeout(reconnectTimer);
     const offlineHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Reconnecting...</title></head>
       <body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;text-align:center;padding:24px;">
@@ -263,7 +278,63 @@ function createMainWindow() {
   });
 }
 
+let shellCache = null;
+
+function installShellCacheProtocol() {
+  const targetUrl = getTargetUrl();
+  let parsedTarget;
+  try {
+    parsedTarget = new URL(targetUrl);
+  } catch {
+    return;
+  }
+  const targetOrigin = parsedTarget.origin;
+  const scheme = parsedTarget.protocol.replace(":", "");
+  if (scheme !== "http" && scheme !== "https") return;
+
+  shellCache = createShellCache(path.join(app.getPath("userData"), "pos-shell-cache"));
+
+  session.defaultSession.protocol.handle(scheme, async (request) => {
+    const canCache = request.method === "GET" && isCacheablePosRequest(request.url, targetOrigin);
+    if (!canCache) {
+      return net.fetch(request, { bypassCustomProtocolHandlers: true });
+    }
+    try {
+      const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+      const finalPath = response.url ? new URL(response.url).pathname : new URL(request.url).pathname;
+      const isLoginRedirect = finalPath.startsWith("/login") || finalPath.startsWith("/api/auth");
+      if (response.ok && !isLoginRedirect) {
+        const buffer = Buffer.from(await response.arrayBuffer());
+        const headersObj = {};
+        response.headers.forEach((value, key) => {
+          headersObj[key] = value;
+        });
+        try {
+          shellCache.write(request.url, { status: response.status, headers: headersObj, body: buffer });
+        } catch (cacheErr) {
+          console.warn("Failed to write POS shell cache:", cacheErr.message);
+        }
+        return new Response(buffer, { status: response.status, headers: headersObj });
+      }
+      if (response.status >= 500) {
+        const cached = shellCache.read(request.url);
+        if (cached) {
+          return new Response(cached.body, { status: cached.status, headers: cached.headers });
+        }
+      }
+      return response;
+    } catch (networkErr) {
+      const cached = shellCache.read(request.url);
+      if (cached) {
+        return new Response(cached.body, { status: cached.status, headers: cached.headers });
+      }
+      throw networkErr;
+    }
+  });
+}
+
 app.whenReady().then(() => {
+  installShellCacheProtocol();
   createMainWindow();
 
   // Initialize silent GitHub Releases auto-updater (packaged Windows NSIS builds only)
@@ -935,4 +1006,43 @@ ipcMain.handle("pos:offline:delete-held-bill", (event, id) => {
   if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
   if (!validateHeldBillId(id)) throw new Error("Invalid held bill id");
   return getOfflineService().deleteHeldBill(id.trim());
+});
+
+ipcMain.handle("pos:offline:queue-cash-movement", (event, payload) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  const check = validateQueueCashMovementPayload(payload);
+  if (!check.valid) throw new Error(check.error);
+  return getOfflineService().queueCashMovement(payload);
+});
+
+ipcMain.handle("pos:offline:list-outbox", (event) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  return getOfflineService().listOutbox();
+});
+
+ipcMain.handle("pos:offline:retry-outbox-item", (event, id) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  if (!validateOutboxId(id)) throw new Error("Invalid outbox item id");
+  return getOfflineService().retryOutboxItem(id.trim());
+});
+
+ipcMain.handle("pos:offline:discard-outbox-item", (event, id) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  if (!validateOutboxId(id)) throw new Error("Invalid outbox item id");
+  return getOfflineService().discardOutboxItem(id.trim());
+});
+
+ipcMain.handle("pos:offline:get-offline-session", (event) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  return getOfflineService().getOfflineSession();
+});
+
+ipcMain.handle("pos:offline:save-offline-session", (event, sessionData) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  return getOfflineService().saveOfflineSession(sessionData);
+});
+
+ipcMain.handle("pos:offline:sync-now", (event) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  return getOfflineService().syncNow();
 });
