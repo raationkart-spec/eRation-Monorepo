@@ -45,6 +45,11 @@ contextBridge.exposeInMainWorld("quickcartDesktop", {
   testPrint: (printerName) => ipcRenderer.invoke("pos:test-print", printerName),
 
   /**
+   * Opens the RJ11 cash drawer connected to the configured thermal printer.
+   */
+  openDrawer: (printerName) => ipcRenderer.invoke("pos:open-drawer", printerName),
+
+  /**
    * Reads persistent desktop POS workstation settings (printer name, paper width, terminal ID).
    */
   getSettings: () => ipcRenderer.invoke("pos:get-settings"),
