@@ -73,4 +73,9 @@ contextBridge.exposeInMainWorld("quickcartDesktop", {
    * Restarts and installs a downloaded desktop update (blocked if USB print queue is busy).
    */
   installUpdateNow: () => ipcRenderer.invoke("pos:install-update-now"),
+
+  /**
+   * Opens the customer-facing display window on a secondary monitor when available.
+   */
+  openCustomerDisplay: () => ipcRenderer.invoke("pos:open-customer-display"),
 });

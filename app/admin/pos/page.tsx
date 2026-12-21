@@ -17,6 +17,7 @@ import {
   Smartphone,
   PauseCircle,
   Printer,
+  Monitor,
   ArrowLeft,
   LogOut,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import {
 } from "@/components/pos/OnlineOrdersQueueDrawer";
 import { usePrinter } from "@/lib/pos/usePrinter";
 import { useBarcodeScanner } from "@/lib/pos/useBarcodeScanner";
+import { usePublishCustomerDisplay } from "@/lib/pos/customerDisplay";
 import type { Product, ReceiptData, PaymentMethod } from "@/lib/types";
 
 export default function POSPage() {
@@ -363,6 +365,9 @@ export default function POSPage() {
     0
   );
 
+  // [P2-C4] Sync live cart & payment state to customer-facing display
+  usePublishCustomerDisplay(cartItems, { isPaymentOpen, isReceiptModalOpen, activeReceipt, subtotal });
+
   // Checkout submission
   const handleConfirmPayment = async (paymentData: {
     method: PaymentMethod;
@@ -672,6 +677,23 @@ export default function POSPage() {
               <span>Retry Prints ({failedPrintCount})</span>
             </button>
           )}
+
+          {/* [P2-C4] Open customer-facing second display */}
+          <button
+            type="button"
+            onClick={() => {
+              if (isElectron && window.quickcartDesktop?.openCustomerDisplay) {
+                window.quickcartDesktop.openCustomerDisplay();
+              } else {
+                window.open("/pos/display", "semart-pos-display", "noopener");
+              }
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-lg border border-slate-700 transition"
+            title="Open customer-facing display"
+          >
+            <Monitor size={15} />
+            <span className="hidden xl:inline">Customer Display</span>
+          </button>
 
           {(cartItems.length > 0 || heldCart) && (
             <button
