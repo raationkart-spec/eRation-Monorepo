@@ -13,6 +13,9 @@ Operational guide for the owner/on-call. Every external service below is optiona
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Vercel build only | Source-map upload. Without the token nothing is uploaded. |
 | `SENTRY_TRACES_SAMPLE_RATE` | optional | Default `0.05`. |
 | `LOG_LEVEL` | optional | pino level, default `info`. |
+| `MIN_APP_VERSION`, `LATEST_APP_VERSION` | optional | Mobile force-update gate, returned by `/api/config` (see GO_LIVE.md section 2). |
+
+The full go-live env/secrets table (Vercel, GitHub, terminals) is in [GO_LIVE.md](./GO_LIVE.md#2-environment-variables-and-secrets).
 | `SENTRY_DSN` (desktop) | POS terminal environment | Enables `@sentry/electron` crash reports. |
 
 GitHub Actions secrets for backups: `DIRECT_URL`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BACKUP_BUCKET`.

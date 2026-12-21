@@ -8,6 +8,7 @@ import { useAuthStore } from "../store/useAuthStore";
 import { FloatingCartBar } from "../components/FloatingCartBar";
 import { OtaUpdateBanner } from "../components/OtaUpdateBanner";
 import { AnimatedSplash } from "../components/AnimatedSplash";
+import { ForceUpdateGate } from "../components/ForceUpdateGate";
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -83,6 +84,7 @@ export default function RootLayout() {
           </Stack>
           <FloatingCartBar />
           <OtaUpdateBanner />
+          <ForceUpdateGate />
           {showSplash ? <AnimatedSplash onFinish={() => setShowSplash(false)} /> : null}
         </View>
       </AuthGuard>
