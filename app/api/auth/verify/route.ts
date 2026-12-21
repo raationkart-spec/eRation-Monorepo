@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { rateLimit } from "@/lib/rateLimit";
+import { verifyEmailOtp } from "@/lib/auth/otp";
 
 /**
  * Alias route: POST /api/auth/verify
@@ -31,27 +32,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const validRecord = await db.emailOtp.findFirst({
-      where: {
-        email: cleanEmail,
-        otp,
-        expiresAt: { gt: new Date() },
-      },
-    });
-
-    const isDemoOtp = process.env.NODE_ENV !== "production" && otp === "123456";
-    const isTestAccount = cleanEmail === "test@google.com" && otp === "123456";
-
-    if (!validRecord && !isDemoOtp && !isTestAccount) {
+    const isValid = await verifyEmailOtp(cleanEmail, otp);
+    if (!isValid) {
       return NextResponse.json(
         { error: "Invalid or expired OTP. Please try again." },
         { status: 400 }
       );
-    }
-
-    // Preserve OTP for test account so it can be reused infinitely
-    if (validRecord && !isTestAccount) {
-      await db.emailOtp.delete({ where: { id: validRecord.id } });
     }
 
     let user = await db.user.findUnique({ where: { email: cleanEmail } });
