@@ -245,6 +245,7 @@ model Order {
   tokensRedeemed Int               @default(0)
   total         Int
   notes         String?
+  accessToken   String?
   items         OrderItem[]
   statusHistory OrderStatusHistory[]
   payments      Payment[]
