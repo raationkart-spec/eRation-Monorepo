@@ -23,6 +23,7 @@ jobs:
       - run: npm run lint
       - run: npx vitest run tests/unit
       - run: node desktop/src/escpos/encoder.test.js
+      - run: node desktop/src/labels/labels.test.js
 
   integration:
     runs-on: ubuntu-latest
