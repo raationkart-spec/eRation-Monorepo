@@ -16,6 +16,7 @@ import {
   FileText,
   RotateCcw,
   Store,
+  ListChecks,
 } from "lucide-react";
 import { useAuth } from "@/lib/store";
 import { DeleteAccountButton } from "@/components/legal/DeleteAccountButton";
@@ -124,6 +125,11 @@ export default function AccountPage() {
           href="/orders"
           icon={<Package size={20} />}
           label="My Orders"
+        />
+        <MenuItem
+          href="/account/lists"
+          icon={<ListChecks size={20} />}
+          label="My Kirana Lists"
         />
         <MenuItem
           href="/account/addresses"

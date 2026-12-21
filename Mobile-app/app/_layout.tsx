@@ -80,6 +80,7 @@ export default function RootLayout() {
             <Stack.Screen name="order-details/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="staff-stock-count" options={{ headerShown: false }} />
             <Stack.Screen name="rider" options={{ headerShown: false }} />
+            <Stack.Screen name="lists" options={{ headerShown: false }} />
           </Stack>
           <FloatingCartBar />
           <OtaUpdateBanner />

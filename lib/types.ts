@@ -256,6 +256,13 @@ export interface Order {
   customerName: string;
   customerPhone: string;
   payments?: Payment[];
+  deliverySlotId?: string | null;
+  deliverySlot?: {
+    id: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+  } | null;
 }
 
 export interface User {

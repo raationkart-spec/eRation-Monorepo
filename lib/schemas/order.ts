@@ -33,6 +33,7 @@ export const createOrderSchema = z.object({
   tokensToRedeem: z.coerce.number().finite().optional(),
   channel: z.enum(["ONLINE_WEB", "ONLINE_MOBILE"]).optional(),
   idempotencyKey: z.string().max(200).optional().nullable(),
+  slotId: z.string().trim().max(64).optional().nullable(),
 });
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;

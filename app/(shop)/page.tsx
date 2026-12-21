@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
-import { legalLinks } from "@/lib/storeInfo";
+import { legalLinks, storeInfo } from "@/lib/storeInfo";
 import { useCatalog } from "@/lib/store";
 import { BannerCarousel } from "@/components/BannerCarousel";
 import { CategoryChip } from "@/components/CategoryChip";
@@ -146,6 +146,18 @@ export default function HomePage() {
       <footer className="mt-8 border-t border-slate-100 pt-6 pb-4 text-center text-xs text-slate-400">
         <p className="font-bold text-slate-600">Semart • Siliguri</p>
         <p className="mt-1 text-2xs">Daily groceries & essentials delivered fast across Siliguri.</p>
+        <div className="mt-3">
+          <a
+            href={`https://wa.me/${storeInfo.phone.replace(/\D/g, "")}?text=${encodeURIComponent(
+              `Hi ${storeInfo.brandName}, I'd like to place a grocery order.`
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-2xs font-extrabold text-emerald-700 hover:bg-emerald-100 transition"
+          >
+            💬 Order on WhatsApp
+          </a>
+        </div>
         <nav
           aria-label="Legal"
           className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-2xs font-semibold"

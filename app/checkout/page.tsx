@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Plus, Wallet, MapPin, Receipt, ShieldCheck, ArrowRight } from "lucide-react";
+import { Check, Plus, Wallet, MapPin, Receipt, ShieldCheck, ArrowRight, Clock } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { ProductImage } from "@/components/ProductImage";
 import { EmptyState } from "@/components/misc";
@@ -53,6 +53,19 @@ export default function CheckoutPage() {
   const [tokenInput, setTokenInput] = useState<number>(0);
   const [tokensApplied, setTokensApplied] = useState<number>(0);
 
+  // Delivery slot state (null = ASAP)
+  const [deliverySlots, setDeliverySlots] = useState<
+    Array<{
+      id: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      availableCount: number;
+    }>
+  >([]);
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+  const [slotError, setSlotError] = useState<string>("");
+
   const storeAddresses = (Array.isArray(addresses) ? addresses : [])
     .filter((a): a is Address => Boolean(a && typeof a === "object" && a.id && a.pincode));
   const validAddresses = storeAddresses.length > 0 ? storeAddresses : [seedAddress];
@@ -84,6 +97,14 @@ export default function CheckoutPage() {
           if (data.addresses && Array.isArray(data.addresses) && data.addresses.length > 0) {
             useShop.getState().setAddresses(data.addresses);
           }
+        }
+      })
+      .catch(() => {});
+    fetch("/api/delivery-slots")
+      .then(async (res) => {
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.slots)) setDeliverySlots(data.slots);
         }
       })
       .catch(() => {});
@@ -243,10 +264,12 @@ export default function CheckoutPage() {
         customerPhone: user.phone ?? targetAddress.phone,
         couponCode: appliedCoupon?.code,
         tokensToRedeem: tokensApplied,
+        slotId: selectedSlotId,
       }),
     })
       .then(async (res) => {
         if (res.ok) {
+          setSlotError("");
           const data = await res.json();
           const dbOrder = data.order;
           const formatted: Order = {
@@ -293,6 +316,17 @@ export default function CheckoutPage() {
           clearCart();
           router.replace(`/orders/${formatted.id}?placed=true&earned=${earned}`);
         } else {
+          const errData = await res.json().catch(() => ({}));
+          if (res.status === 409) {
+            setSlotError(errData.error || "Selected delivery slot is full or unavailable.");
+            setPlacing(false);
+            setCheckoutIdempotencyKey(`web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+            fetch("/api/delivery-slots")
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => { if (Array.isArray(d?.slots)) setDeliverySlots(d.slots); })
+              .catch(() => {});
+            return;
+          }
           addOrder(order);
           setAppliedCoupon(null);
           clearCart();
@@ -388,6 +422,45 @@ export default function CheckoutPage() {
               </p>
             </div>
           )}
+        </section>
+
+        {/* Delivery Slot Section */}
+        <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Clock size={18} className="text-orange-600" /> Delivery Slot
+          </h2>
+          {slotError && (
+            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+              {slotError}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => { setSelectedSlotId(null); setSlotError(""); }}
+              className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                selectedSlotId === null
+                  ? "border-orange-500 bg-orange-50 text-orange-700"
+                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+              }`}
+            >
+              ⚡ ASAP (10–15 mins)
+            </button>
+            {deliverySlots.map((slot) => (
+              <button
+                key={slot.id}
+                type="button"
+                onClick={() => { setSelectedSlotId(slot.id); setSlotError(""); }}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold transition tabular-nums ${
+                  selectedSlotId === slot.id
+                    ? "border-orange-500 bg-orange-50 text-orange-700"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                }`}
+              >
+                {slot.date} · {slot.startTime}–{slot.endTime}
+              </button>
+            ))}
+          </div>
         </section>
 
         {/* Payment Method Section */}

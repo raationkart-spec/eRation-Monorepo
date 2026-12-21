@@ -143,6 +143,12 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
 
     const orderNumber = await generateOrderNumber(tx, "POS");
     const invoiceNumber = await nextNumber(tx, "POS", { storeId });
+
+    // ── POS Loyalty (P5-7) ────────────────────────────────────────────────
+    const tokensEarned = config?.posLoyaltyEnabled && party?.userId
+      ? Math.floor(bill.subtotal / 1000)
+      : 0;
+
     const order = await tx.order.create({
       data: {
         orderNumber, invoiceNumber, partyId: party?.id, cashierId: actor.id, storeId, terminalId, shiftId: shift.id,
@@ -151,13 +157,19 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
         customerName: party?.name ?? sanitizeCustomerName(legacy?.customer?.name),
         customerPhone: party?.phone ?? sanitizeCustomerPhone(legacy?.customer?.phone),
         addressLine: "Counter Sale", subtotal: bill.subtotal, deliveryFee: 0, discount,
-        billDiscount: bill.billDiscount, roundOff: finalRound, total,
+        billDiscount: bill.billDiscount, roundOff: finalRound, tokensEarned, total,
         notes: sanitizeNotes(sale?.notes ?? legacy?.notes), deliveredAt: new Date(),
         items: { create: items },
         statusHistory: { create: { status: "DELIVERED", actorId: actor.id, note: "POS sale completed" } },
       },
       include: { items: true },
     });
+    if (tokensEarned > 0 && party?.userId) {
+      await tx.user.update({
+        where: { id: party.userId },
+        data: { tokenBalance: { increment: tokensEarned } },
+      });
+    }
     for (const item of items) {
       await movePosStock(tx, { productId: item.productId, batchId: item.batchId, deltaMilli: -item.qtyMilli,
         type: "SALE_POS", referenceId: order.id, actorId: actor.id });

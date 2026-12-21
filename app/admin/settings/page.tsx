@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { Trash2, RotateCcw, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Trash2, RotateCcw, Loader2, Clock, Plus } from "lucide-react";
 import { useCatalog } from "@/lib/store";
 import { useToast } from "@/components/toast";
 import { AdminTableSkeleton } from "@/components/skeletons";
@@ -26,6 +26,34 @@ export default function AdminSettings() {
   });
   const [newPins, setNewPins] = useState("");
   const [saving, setSaving] = useState(false);
+  const [posLoyaltyEnabled, setPosLoyaltyEnabled] = useState(false);
+  const [slotTemplateText, setSlotTemplateText] = useState("09:00-11:00:10, 17:00-19:00:10");
+  const [adminSlots, setAdminSlots] = useState<
+    Array<{ id: string; date: string; startTime: string; endTime: string; capacity: number; bookedCount: number; isActive: boolean }>
+  >([]);
+  const [overrideDate, setOverrideDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [overrideStart, setOverrideStart] = useState("11:00");
+  const [overrideEnd, setOverrideEnd] = useState("13:00");
+  const [overrideCap, setOverrideCap] = useState("10");
+  const [savingSlots, setSavingSlots] = useState(false);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    fetch("/api/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (typeof d?.config?.posLoyaltyEnabled === "boolean") {
+          setPosLoyaltyEnabled(d.config.posLoyaltyEnabled);
+        }
+      })
+      .catch(() => {});
+    fetch("/api/admin/delivery-slots")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.slots)) setAdminSlots(d.slots);
+      })
+      .catch(() => {});
+  }, [hydrated]);
 
   if (!hydrated) return <AdminTableSkeleton />;
 
@@ -54,6 +82,7 @@ export default function AdminSettings() {
           storeName: form.store_name,
           deliveryFee: deliveryFeePaise,
           freeDeliveryThreshold: freeAbovePaise,
+          posLoyaltyEnabled,
         }),
       });
       if (!res.ok) throw new Error("Failed to persist to database");
@@ -164,6 +193,15 @@ export default function AdminSettings() {
               />
             </SField>
           </div>
+          <label className="flex items-center gap-2.5 pt-1 text-sm font-medium text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={posLoyaltyEnabled}
+              onChange={(e) => setPosLoyaltyEnabled(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+            />
+            <span>Enable QuickCoins loyalty on POS receipts (for linked customer parties)</span>
+          </label>
           <button
             onClick={saveConfig}
             disabled={saving}
@@ -216,6 +254,161 @@ export default function AdminSettings() {
             Add
           </button>
         </div>
+      </div>
+
+      {/* Delivery Slots */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-4">
+        <div>
+          <h2 className="flex items-center gap-1.5 font-semibold text-slate-900">
+            <Clock size={16} className="text-orange-600" /> Delivery Slots (Weekly Template &amp; Day Overrides)
+          </h2>
+          <p className="text-sm text-slate-500">
+            Configure daily time windows (`HH:MM-HH:MM:capacity`, comma-separated) and per-day overrides.
+          </p>
+        </div>
+
+        <div className="flex gap-2">
+          <input
+            value={slotTemplateText}
+            onChange={(e) => setSlotTemplateText(e.target.value)}
+            placeholder="09:00-11:00:10, 17:00-19:00:10"
+            className="sinput flex-1"
+          />
+          <button
+            type="button"
+            disabled={savingSlots}
+            onClick={async () => {
+              const parsedSlots = slotTemplateText
+                .split(",")
+                .map((part) => part.trim())
+                .map((part) => {
+                  const match = /^(\d{2}:\d{2})-(\d{2}:\d{2}):(\d+)$/.exec(part);
+                  if (!match) return null;
+                  return {
+                    startTime: match[1],
+                    endTime: match[2],
+                    capacity: Math.max(1, Number(match[3])),
+                  };
+                })
+                .filter((s): s is { startTime: string; endTime: string; capacity: number } => Boolean(s));
+
+              if (parsedSlots.length === 0) {
+                show("Use format HH:MM-HH:MM:capacity, e.g. 09:00-11:00:10");
+                return;
+              }
+              setSavingSlots(true);
+              try {
+                const weekdays: Record<string, typeof parsedSlots> = {};
+                for (let d = 0; d <= 6; d++) weekdays[String(d)] = parsedSlots;
+                const res = await fetch("/api/admin/delivery-slots", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "saveTemplate",
+                    template: { weekdays },
+                    regenerateUpcoming: true,
+                  }),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || "Failed to save template");
+                if (Array.isArray(data.slots)) setAdminSlots(data.slots);
+                show("Weekly slot template applied ✅");
+              } catch (err: any) {
+                show(err.message || "Could not save template");
+              } finally {
+                setSavingSlots(false);
+              }
+            }}
+            className="btn-primary disabled:opacity-50"
+          >
+            Apply Weekly
+          </button>
+        </div>
+
+        <div className="grid grid-cols-4 gap-2">
+          <input
+            type="date"
+            value={overrideDate}
+            onChange={(e) => setOverrideDate(e.target.value)}
+            className="sinput"
+          />
+          <input
+            value={overrideStart}
+            onChange={(e) => setOverrideStart(e.target.value)}
+            placeholder="11:00"
+            className="sinput"
+          />
+          <input
+            value={overrideEnd}
+            onChange={(e) => setOverrideEnd(e.target.value)}
+            placeholder="13:00"
+            className="sinput"
+          />
+          <div className="flex gap-1">
+            <input
+              type="number"
+              min={1}
+              value={overrideCap}
+              onChange={(e) => setOverrideCap(e.target.value)}
+              className="sinput w-16"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await fetch("/api/admin/delivery-slots", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "upsertSlot",
+                    date: overrideDate,
+                    startTime: overrideStart,
+                    endTime: overrideEnd,
+                    capacity: Math.max(1, Number(overrideCap) || 10),
+                  }),
+                });
+                const data = await res.json();
+                if (res.ok && Array.isArray(data.slots)) {
+                  setAdminSlots(data.slots);
+                  show("Day override saved ✅");
+                } else {
+                  show(data.error || "Invalid slot override");
+                }
+              }}
+              className="btn-primary px-3"
+              title="Add/Update Day Override"
+            >
+              <Plus size={15} />
+            </button>
+          </div>
+        </div>
+
+        {adminSlots.length > 0 && (
+          <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-100 text-xs">
+            {adminSlots.map((slot) => (
+              <div key={slot.id} className="flex items-center justify-between px-3 py-2">
+                <span className="font-semibold text-slate-700 tabular-nums">
+                  {slot.date} · {slot.startTime}–{slot.endTime} ({slot.bookedCount}/{slot.capacity})
+                  {!slot.isActive && " [Disabled]"}
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await fetch("/api/admin/delivery-slots", {
+                      method: "PUT",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "deleteSlot", slotId: slot.id }),
+                    });
+                    const data = await res.json();
+                    if (res.ok && Array.isArray(data.slots)) setAdminSlots(data.slots);
+                  }}
+                  className="text-slate-400 hover:text-red-600"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Demo reset */}

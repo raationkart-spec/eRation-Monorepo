@@ -12,6 +12,7 @@ export interface OnlineOrderHashInput {
   channel: string;
   couponCode?: string | null;
   tokensToRedeem?: number;
+  slotId?: string | null;
 }
 
 /**
@@ -29,6 +30,7 @@ export function computeOnlineOrderRequestHash(input: OnlineOrderHashInput): stri
     channel: String(input.channel || "ONLINE_WEB").trim().toUpperCase(),
     couponCode: input.couponCode ? String(input.couponCode).trim().toUpperCase() : null,
     tokensToRedeem: Math.max(0, Math.floor(Number(input.tokensToRedeem) || 0)),
+    ...(input.slotId ? { slotId: String(input.slotId).trim() } : {}),
   };
 
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");

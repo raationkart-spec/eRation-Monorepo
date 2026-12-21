@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
 import { canAccessOrder, readOrderAccessToken, resolveRequester } from "@/lib/orders/access";
+import { releaseDeliverySlotAtomic } from "@/lib/deliverySlots";
 
 export const maxDuration = 30;
 
@@ -90,6 +91,11 @@ export async function POST(
           where: { code: order.couponCode, usedCount: { gt: 0 } },
           data: { usedCount: { decrement: 1 } },
         });
+      }
+
+      // 4b. Release booked delivery slot if any
+      if (order.deliverySlotId) {
+        await releaseDeliverySlotAtomic(tx, order.deliverySlotId);
       }
 
       // 5. Update linked payment records if collected

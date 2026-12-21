@@ -3,6 +3,7 @@ import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
 import { canTransitionOrder, isOrderStatus } from "@/lib/orders/stateMachine";
+import { releaseDeliverySlotAtomic } from "@/lib/deliverySlots";
 
 export const maxDuration = 30;
 
@@ -125,6 +126,11 @@ export async function PATCH(
             where: { code: order.couponCode, usedCount: { gt: 0 } },
             data: { usedCount: { decrement: 1 } },
           });
+        }
+
+        // 5. Release booked delivery slot if any
+        if (order.deliverySlotId) {
+          await releaseDeliverySlotAtomic(tx, order.deliverySlotId);
         }
       }
 

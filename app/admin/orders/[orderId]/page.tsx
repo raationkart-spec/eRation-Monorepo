@@ -196,6 +196,13 @@ export default function AdminOrderDetail({
           </h1>
           <p className="text-xs font-semibold text-slate-400">
             Placed on {formatDateTime(order.createdAt)}
+            {" · "}
+            Slot:{" "}
+            <span className="text-slate-600">
+              {order.deliverySlot
+                ? `${String(order.deliverySlot.date).slice(0, 10)} (${order.deliverySlot.startTime}–${order.deliverySlot.endTime})`
+                : "ASAP"}
+            </span>
           </p>
         </div>
         <OrderStatusBadge status={order.status} />
