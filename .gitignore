@@ -49,3 +49,7 @@ desktop/node_modules/
 # run logs
 *.log
 
+
+# Playwright
+/test-results/
+/playwright-report/

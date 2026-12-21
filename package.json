@@ -12,7 +12,8 @@
     "desktop:start": "npm --prefix desktop start",
     "desktop:dev": "npm --prefix desktop run dev",
     "desktop:dist": "npm --prefix desktop run dist",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",
@@ -39,6 +40,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
+    "@playwright/test": "^1.66.1",
     "@types/jsbarcode": "^3.11.4",
     "@types/node": "^20.17.0",
     "@types/nodemailer": "^8.0.1",

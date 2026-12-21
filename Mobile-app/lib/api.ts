@@ -9,7 +9,7 @@ const getApiBaseUrl = (): string => {
   return "https://quickcart-nu-nine.vercel.app";
 };
 
-const API_BASE_URL = getApiBaseUrl();
+export const API_BASE_URL = getApiBaseUrl();
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 15000): Promise<Response> {
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -436,6 +436,21 @@ export const api = {
       console.log("API getProductByBarcode fallback:", e);
     }
     return null;
+  },
+
+  /** DPDP/Play Store account deletion (anonymises the account server-side). */
+  async deleteAccount(authToken: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/delete`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ confirm: "DELETE" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return res.ok ? { success: true } : { success: false, error: data.error };
+    } catch {
+      return { success: false, error: "Network error. Please try again." };
+    }
   },
 
   /**
