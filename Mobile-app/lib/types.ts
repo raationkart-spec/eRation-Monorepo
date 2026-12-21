@@ -145,6 +145,8 @@ export interface OrderItem {
   price: number;
   mrp: number;
   quantity: number;
+  /** Integer milli-units for loose items (0.250 kg = 250). Server prefers this over quantity. */
+  qtyMilli?: number;
   subtotal: number;
 }
 
