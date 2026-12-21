@@ -1,3 +1,4 @@
+import { sellableStock, withLegacyStock, withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -46,17 +47,13 @@ export async function GET(
       return NextResponse.json({ error: "Barcode or item code cannot be empty" }, { status: 400 });
     }
 
+    const visibility = role === "ADMIN" ? {} : { isActive: true };
     const product = await db.product.findFirst({
-      where: {
-        OR: [
-          { itemCode: decoded },
-          { barcode: decoded },
-          { slug: decoded.toLowerCase() },
-        ],
-      },
-      include: {
-        category: true,
-      },
+      where: { ...visibility, barcodes: { some: { code: decoded } } },
+      include: { category: true },
+    }) ?? await db.product.findFirst({
+      where: { ...visibility, OR: [{ itemCode: decoded }, { slug: decoded.toLowerCase() }] },
+      include: { category: true },
     });
 
     if (!product) {
@@ -70,14 +67,12 @@ export async function GET(
 
     // Admins receive the rich internal view (category, stockQty, itemCode, barcode, timestamps)
     if (role === "ADMIN") {
-      return NextResponse.json({ product });
+      return NextResponse.json({ product: withLegacyStockThreshold(product) });
     }
 
-    // Customers receive strictly sanitized storefront fields:
-    // (id, name, slug, price, mrp, image, unit, availability).
-    // Audit fields, raw stock shortage details, and internal IDs are strictly withheld.
-    const isAvailable = Boolean(product.isActive && product.stockQty > 0);
-    const safeProduct = {
+    // Keep the storefront stock quantities and unit metadata available to installed apps.
+    const isAvailable = Boolean(product.isActive && sellableStock(product));
+    const safeProduct = withLegacyStock({
       id: product.id,
       name: product.name,
       slug: product.slug,
@@ -87,9 +82,13 @@ export async function GET(
       imageUrl: product.imageUrl || null,
       emoji: product.emoji || "📦",
       unit: product.unit,
+      stockMilli: product.stockMilli,
+      qtyStepMilli: product.qtyStepMilli,
+      isLoose: product.isLoose,
+      uom: product.uom,
       availability: isAvailable ? "IN_STOCK" : "OUT_OF_STOCK",
       isAvailable,
-    };
+    });
 
     return NextResponse.json({ product: safeProduct });
   } catch (error: any) {

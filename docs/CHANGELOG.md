@@ -1,5 +1,10 @@
 # QuickCart — Changelog
 
+## Retail core
+
+- Migrated inventory and order quantities to milli-units. Public product responses still expose whole-unit `stockQty`.
+- Added multi-barcode catalog lookup, financial-year POS invoices, party and cashbook ledgers, and a read-only reconciliation script.
+
 All notable changes to the QuickCart monorepo will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),

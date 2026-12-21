@@ -20,8 +20,8 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
       const result = aggregateItemRequests(input);
 
       expect(result).toEqual([
-        { productId: "prod_a", quantity: 3 },
-        { productId: "prod_z", quantity: 3 },
+        { productId: "prod_a", qtyMilli: 3000 },
+        { productId: "prod_z", qtyMilli: 3000 },
       ]);
     });
 
@@ -61,7 +61,7 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
         imageUrl: null,
         price: 12000,
         mrp: 15000,
-        stockQty: 10,
+        stockMilli: 10000,
         isActive: true,
         categorySlug: "fruits",
       };
@@ -74,7 +74,7 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
         imageUrl: null,
         price: 6000,
         mrp: 7000,
-        stockQty: 8,
+        stockMilli: 8000,
         isActive: true,
         categorySlug: "fruits",
       };
@@ -83,6 +83,9 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
         product: {
           findMany: vi.fn().mockResolvedValue([mockApple, mockBanana]),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUniqueOrThrow: vi.fn()
+            .mockResolvedValueOnce({ stockMilli: 7000 })
+            .mockResolvedValueOnce({ stockMilli: 6000 }),
         },
       };
 
@@ -101,12 +104,12 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
       // Updates were executed in sorted order: prod_apple first, then prod_banana
       expect(mockTx.product.updateMany).toHaveBeenCalledTimes(2);
       expect(mockTx.product.updateMany.mock.calls[0][0]).toEqual({
-        where: { id: "prod_apple", stockQty: { gte: 3 } },
-        data: { stockQty: { decrement: 3 } },
+        where: { id: "prod_apple", stockMilli: { gte: 3000 } },
+        data: { stockMilli: { decrement: 3000 } },
       });
       expect(mockTx.product.updateMany.mock.calls[1][0]).toEqual({
-        where: { id: "prod_banana", stockQty: { gte: 2 } },
-        data: { stockQty: { decrement: 2 } },
+        where: { id: "prod_banana", stockMilli: { gte: 2000 } },
+        data: { stockMilli: { decrement: 2000 } },
       });
 
       // Returns map of catalog products so callers don't make duplicate queries
@@ -123,7 +126,7 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
         imageUrl: null,
         price: 3000,
         mrp: 3000,
-        stockQty: 1,
+        stockMilli: 1000,
         isActive: true,
         categorySlug: "dairy",
       };
@@ -151,7 +154,7 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
         imageUrl: null,
         price: 4000,
         mrp: 4500,
-        stockQty: 2,
+        stockMilli: 2000,
         isActive: true,
         categorySlug: "bakery",
       };
@@ -160,7 +163,7 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
         product: {
           findMany: vi.fn().mockResolvedValue([mockBread]),
           updateMany: vi.fn().mockResolvedValue({ count: 0 }), // Conditional decrement failed!
-          findUnique: vi.fn().mockResolvedValue({ ...mockBread, stockQty: 0 }),
+          findUnique: vi.fn().mockResolvedValue({ ...mockBread, stockMilli: 0 }),
         },
       };
 
@@ -178,7 +181,7 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
         imageUrl: null,
         price: 1000,
         mrp: 1000,
-        stockQty: 50,
+        stockMilli: 50000,
         isActive: false,
         categorySlug: "misc",
       };
@@ -221,11 +224,11 @@ describe("Shared Inventory Concurrency & Atomic Deduction Engine", () => {
       expect(mockTx.product.update).toHaveBeenCalledTimes(2);
       expect(mockTx.product.update.mock.calls[0][0]).toEqual({
         where: { id: "prod_a" },
-        data: { stockQty: { increment: 3 } },
+        data: { stockMilli: { increment: 3000 } },
       });
       expect(mockTx.product.update.mock.calls[1][0]).toEqual({
         where: { id: "prod_b" },
-        data: { stockQty: { increment: 2 } },
+        data: { stockMilli: { increment: 2000 } },
       });
     });
   });

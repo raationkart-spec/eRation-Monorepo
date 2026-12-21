@@ -1,3 +1,4 @@
+import { MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
         itemCode: true,
         mrp: true,
         price: true,
-        stockQty: true,
+        stockMilli: true,
         isActive: true,
       },
     });
@@ -74,7 +75,12 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const previewResult = parsePOSWorkbook(buffer, fileName, existingProducts, priorImports);
+    // The workbook represents an absolute count. Preserve the stored fraction when comparing it.
+    const currentCounts = existingProducts.map((product) => ({
+      ...product,
+      stockQty: product.stockMilli / MILLI_PER_UNIT,
+    }));
+    const previewResult = parsePOSWorkbook(buffer, fileName, currentCounts, priorImports);
 
     return NextResponse.json(previewResult);
   } catch (error: any) {

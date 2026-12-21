@@ -5,7 +5,7 @@ import { generateOnlineOrderSlipHtml } from "@/lib/pos/receiptFormatter";
 
 describe("Inventory StockMovement Ledger & Online Order Helpers", () => {
   function createMockTx(initialStock: number) {
-    let stockQty = initialStock;
+    let stockMilli = initialStock;
     const movements: any[] = [];
     const tx: any = {
       product: {
@@ -14,16 +14,16 @@ describe("Inventory StockMovement Ledger & Online Order Helpers", () => {
           name: "Amul Gold Milk",
           itemCode: "8901262010016",
           unit: "500ml",
-          stockQty,
+          stockMilli,
         })),
         update: vi.fn(async ({ data }: any) => {
-          if (data.stockQty?.increment) stockQty += data.stockQty.increment;
-          return { id: "prod_1", stockQty };
+          if (data.stockMilli?.increment) stockMilli += data.stockMilli.increment;
+          return { id: "prod_1", stockMilli };
         }),
         updateMany: vi.fn(async ({ where, data }: any) => {
-          const dec = data.stockQty?.decrement || 0;
-          if (stockQty >= (where.stockQty?.gte ?? 0)) {
-            stockQty -= dec;
+          const dec = data.stockMilli?.decrement || 0;
+          if (stockMilli >= (where.stockMilli?.gte ?? 0)) {
+            stockMilli -= dec;
             return { count: 1 };
           }
           return { count: 0 };
@@ -36,54 +36,54 @@ describe("Inventory StockMovement Ledger & Online Order Helpers", () => {
         }),
       },
     };
-    return { tx, getStock: () => stockQty, movements };
+    return { tx, getStock: () => stockMilli, movements };
   }
 
   it("increments stock on RESTOCK_PURCHASE and records immutable ledger row", async () => {
-    const { tx, getStock, movements } = createMockTx(10);
+    const { tx, getStock, movements } = createMockTx(10000);
     const res = await adjustProductStockAtomic(tx, {
       productId: "prod_1",
-      delta: 25,
+      deltaMilli: 25000,
       type: "RESTOCK_PURCHASE",
       reason: "Morning dairy delivery",
       actorId: "mgr_1",
     });
 
-    expect(getStock()).toBe(35);
-    expect(res.product.stockQty).toBe(35);
+    expect(getStock()).toBe(35000);
+    expect(res.product.stockMilli).toBe(35000);
     expect(movements).toHaveLength(1);
     expect(movements[0]).toMatchObject({
       productId: "prod_1",
-      delta: 25,
-      beforeQty: 10,
-      afterQty: 35,
+      deltaMilli: 25000,
+      beforeMilli: 10000,
+      afterMilli: 35000,
       type: "RESTOCK_PURCHASE",
       actorId: "mgr_1",
     });
   });
 
   it("blocks DAMAGE_SHRINKAGE from driving stock below 0", async () => {
-    const { tx, getStock, movements } = createMockTx(3);
+    const { tx, getStock, movements } = createMockTx(3000);
     await expect(
       adjustProductStockAtomic(tx, {
         productId: "prod_1",
-        delta: -5,
+        deltaMilli: -5000,
         type: "DAMAGE_SHRINKAGE",
         reason: "Broken packets",
         actorId: "admin_1",
       })
     ).rejects.toThrow("Cannot reduce");
 
-    expect(getStock()).toBe(3);
+    expect(getStock()).toBe(3000);
     expect(movements).toHaveLength(0);
   });
 
   it("rejects empty reason and invalid direction", async () => {
-    const { tx } = createMockTx(10);
+    const { tx } = createMockTx(10000);
     await expect(
       adjustProductStockAtomic(tx, {
         productId: "prod_1",
-        delta: -2,
+        deltaMilli: -2000,
         type: "RESTOCK_PURCHASE",
         reason: "Bad direction",
       })
@@ -92,7 +92,7 @@ describe("Inventory StockMovement Ledger & Online Order Helpers", () => {
     await expect(
       adjustProductStockAtomic(tx, {
         productId: "prod_1",
-        delta: 5,
+        deltaMilli: 5000,
         type: "MANUAL_ADJUSTMENT",
         reason: " ",
       })

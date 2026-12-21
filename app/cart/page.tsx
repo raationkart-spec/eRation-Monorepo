@@ -1,4 +1,5 @@
 "use client";
+import { hasWholeUnitStock } from "@/lib/inventory/quantity";
 import Link from "next/link";
 import { Minus, Plus, Trash2, MapPin, Receipt, Tag, ArrowRight, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
@@ -55,7 +56,7 @@ export default function CartPage() {
           <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Order Items</h2>
           <div className="divide-y divide-slate-100 space-y-3">
             {lines.map((line) => {
-              const stockIssue = line.product.stockQty < line.quantity;
+              const stockIssue = !hasWholeUnitStock(line.product, line.quantity);
               return (
                 <div key={line.product.id} className="pt-3 first:pt-0">
                   <div className="flex items-center gap-3.5">

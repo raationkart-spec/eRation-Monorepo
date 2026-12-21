@@ -10,7 +10,7 @@ export type OrderStatus =
   | "CANCELLED";
 
 export type PaymentStatus = "PENDING" | "COLLECTED" | "FAILED" | "REFUNDED";
-export type PaymentMethod = "COD" | "RAZORPAY" | "UPI" | "CASH" | "CARD" | "OTHER";
+export type PaymentMethod = "COD" | "RAZORPAY" | "UPI" | "CASH" | "CARD" | "OTHER" | "CREDIT" | "WALLET";
 export type Role = "CUSTOMER" | "ADMIN" | "CASHIER" | "MANAGER";
 export type OrderChannel = "ONLINE_WEB" | "ONLINE_MOBILE" | "POS";
 
@@ -35,6 +35,11 @@ export interface Product {
   mrp: number; // paise
   price: number; // paise
   stockQty: number;
+  stockMilli?: number;
+  lowStockMilli?: number;
+  qtyStepMilli?: number;
+  isLoose?: boolean;
+  uom?: "PCS" | "KG" | "G" | "L" | "ML" | "PACK" | "BOX" | "DOZEN";
   lowStockThreshold: number;
   emoji: string;
   imageUrl?: string | null;

@@ -53,7 +53,7 @@ export async function POST(
       // 1. Revert product stock using shared atomic restoration (aggregates duplicate lines, sorts IDs)
       const validItems = order.items
         .filter((item) => Boolean(item.productId))
-        .map((item) => ({ productId: item.productId!, quantity: item.quantity }));
+        .map((item) => ({ productId: item.productId!, qtyMilli: item.qtyMilli }));
       if (validItems.length > 0) {
         await restoreInventoryAtomic(tx, validItems, {
           referenceId: order.id,

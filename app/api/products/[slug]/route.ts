@@ -1,3 +1,4 @@
+import { publicProductOmit, withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
@@ -10,6 +11,7 @@ export async function GET(
     const product = await db.product.findUnique({
       where: { slug },
       include: { category: true },
+      omit: publicProductOmit,
     });
 
     if (!product || !product.isActive) {
@@ -27,9 +29,10 @@ export async function GET(
         isActive: true,
       },
       take: 6,
+      omit: publicProductOmit,
     });
 
-    return NextResponse.json({ product, related });
+    return NextResponse.json({ product: withLegacyStockThreshold(product), related: related.map(withLegacyStockThreshold) });
   } catch (error) {
     console.error("GET /api/products/[slug] error:", error);
     return NextResponse.json(

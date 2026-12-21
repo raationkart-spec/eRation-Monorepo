@@ -1,3 +1,4 @@
+import { MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -187,7 +188,7 @@ export async function POST(request: NextRequest) {
                 },
               });
               await applyProductStockChange(tx, existing.id, {
-                target: row.stockQty,
+                target: row.stockQty * MILLI_PER_UNIT,
                 type: "EXCEL_IMPORT",
                 referenceId: importId,
                 reason: "Inventory workbook imported",
@@ -195,7 +196,7 @@ export async function POST(request: NextRequest) {
               }, movements);
               rollbackRows.push({
                 productId: existing.id,
-                delta: movements[movements.length - 1].delta,
+                deltaMilli: movements[movements.length - 1].deltaMilli,
                 previous: {
                   name: existing.name,
                   mrp: existing.mrp,
@@ -235,7 +236,7 @@ export async function POST(request: NextRequest) {
                 unit: row.unit || "1 unit",
                 mrp: row.mrpPaise,
                 price: row.pricePaise,
-                lowStockThreshold: 5,
+                lowStockMilli: 5000,
                 emoji: "📦",
                 itemCode: row.itemCode || null,
                 barcode: row.itemCode || null,
@@ -248,7 +249,7 @@ export async function POST(request: NextRequest) {
             });
 
             await applyProductStockChange(tx, createdProduct.id, {
-              target: row.stockQty,
+              target: row.stockQty * MILLI_PER_UNIT,
               type: "EXCEL_IMPORT",
               referenceId: importId,
               reason: "Inventory workbook imported",
@@ -256,7 +257,7 @@ export async function POST(request: NextRequest) {
             }, movements);
             rollbackRows.push({
               productId: createdProduct.id,
-              delta: movements[movements.length - 1].delta,
+              deltaMilli: movements[movements.length - 1].deltaMilli,
               previous: null,
             });
 

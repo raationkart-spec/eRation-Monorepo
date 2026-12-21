@@ -1,3 +1,4 @@
+import { toStockMilli, withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
@@ -92,7 +93,7 @@ export async function GET() {
       orderBy: { sortOrder: "asc" },
     });
 
-    return NextResponse.json({ products });
+    return NextResponse.json({ products: products.map(withLegacyStockThreshold) });
   } catch (error) {
     console.error("GET /api/admin/products error:", error);
     return NextResponse.json(
@@ -118,6 +119,11 @@ export async function POST(request: NextRequest) {
       mrp,
       price,
       stockQty,
+      stockMilli,
+      lowStockMilli,
+      uom,
+      isLoose,
+      qtyStepMilli,
       lowStockThreshold = 5,
       emoji = "📦",
       imageUrl,
@@ -184,7 +190,10 @@ export async function POST(request: NextRequest) {
           unit,
           mrp: Number(mrp),
           price: Number(price),
-          lowStockThreshold: Number(lowStockThreshold),
+          lowStockMilli: toStockMilli(lowStockMilli, lowStockThreshold),
+          uom,
+          isLoose,
+          qtyStepMilli,
           emoji,
           imageUrl: mediaData.imageUrl,
           imageUrls: mediaData.imageUrls,
@@ -198,19 +207,20 @@ export async function POST(request: NextRequest) {
         },
       });
       const quantity = await applyProductStockChange(tx, created.id, {
-        target: Number(stockQty || 0),
+        target: toStockMilli(stockMilli, stockQty ?? 0),
         type: "MANUAL_ADJUSTMENT",
         reason: "Initial product stock",
         actorId: authCheck.user?.id,
       });
-      return { ...created, stockQty: quantity };
+      return { ...created, stockMilli: quantity };
     });
 
-    return NextResponse.json({ product }, { status: 201 });
+    return NextResponse.json({ product: withLegacyStockThreshold(product) }, { status: 201 });
   } catch (error: any) {
     console.error("POST /api/admin/products error:", error);
+    if (error instanceof RangeError) return NextResponse.json({ error: error.message }, { status: 400 });
     if (error.code === "P2002") {
-      const target = (error.meta?.target as string[]) || [];
+      const target = [error.meta?.target ?? ""].flat().map(String);
       if (target.includes("itemCode") || String(error.message).includes("itemCode")) {
         return NextResponse.json(
           { error: "Item code is already assigned to another product" },
@@ -235,7 +245,7 @@ export async function PUT(request: NextRequest) {
     if (!authCheck.authorized) return authCheck.response!;
 
     const body = await request.json();
-    const { id, stockQty, ...data } = body;
+    const { id, stockQty, stockMilli, lowStockThreshold, lowStockMilli, ...data } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -244,13 +254,22 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const updateData: Record<string, any> = { ...data };
+    const editableFields = [
+      "name", "slug", "description", "categorySlug", "brand", "unit", "mrp", "price",
+      "emoji", "tags", "isActive", "isFeatured", "sortOrder", "itemCode", "barcode",
+      "barcodeSymbology", "uom", "isLoose", "qtyStepMilli", "reorderLevelMilli",
+      "reorderQtyMilli", "trackBatch", "wholesalePrice", "wholesaleMinQtyMilli", "alternateUnits",
+    ];
+    const updateData = Object.fromEntries(
+      editableFields.filter((field) => Object.hasOwn(data, field)).map((field) => [field, data[field]])
+    );
 
     // Numerical and type conversions
     if (data.mrp !== undefined) updateData.mrp = Number(data.mrp);
     if (data.price !== undefined) updateData.price = Number(data.price);
-    if (data.lowStockThreshold !== undefined)
-      updateData.lowStockThreshold = Number(data.lowStockThreshold);
+    if (lowStockThreshold !== undefined || lowStockMilli !== undefined) {
+      updateData.lowStockMilli = toStockMilli(lowStockMilli, lowStockThreshold);
+    }
     if (data.sortOrder !== undefined) updateData.sortOrder = Number(data.sortOrder);
     if (data.isActive !== undefined) updateData.isActive = Boolean(data.isActive);
     if (data.isFeatured !== undefined)
@@ -301,22 +320,23 @@ export async function PUT(request: NextRequest) {
 
     const product = await db.$transaction(async (tx) => {
       const updated = await tx.product.update({ where: { id }, data: updateData });
-      if (stockQty === undefined) return updated;
+      if (stockMilli === undefined && stockQty === undefined) return updated;
 
       const quantity = await applyProductStockChange(tx, id, {
-        target: Number(stockQty),
+        target: toStockMilli(stockMilli, stockQty),
         type: "MANUAL_ADJUSTMENT",
         reason: "Product edited",
         actorId: authCheck.user?.id,
       });
-      return { ...updated, stockQty: quantity };
+      return { ...updated, stockMilli: quantity };
     });
 
-    return NextResponse.json({ product });
+    return NextResponse.json({ product: withLegacyStockThreshold(product) });
   } catch (error: any) {
     console.error("PUT /api/admin/products error:", error);
+    if (error instanceof RangeError) return NextResponse.json({ error: error.message }, { status: 400 });
     if (error.code === "P2002") {
-      const target = (error.meta?.target as string[]) || [];
+      const target = [error.meta?.target ?? ""].flat().map(String);
       if (target.includes("itemCode") || String(error.message).includes("itemCode")) {
         return NextResponse.json(
           { error: "Item code is already assigned to another product" },
@@ -356,7 +376,7 @@ export async function DELETE(request: NextRequest) {
       data: { isActive: false },
     });
 
-    return NextResponse.json({ product });
+    return NextResponse.json({ product: withLegacyStockThreshold(product) });
   } catch (error: any) {
     console.error("DELETE /api/admin/products error:", error);
     return NextResponse.json(

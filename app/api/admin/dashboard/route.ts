@@ -1,3 +1,4 @@
+import { withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
@@ -40,7 +41,7 @@ export async function GET() {
       db.product.findMany({
         where: {
           isActive: true,
-          stockQty: { lte: db.product.fields.lowStockThreshold },
+          stockMilli: { lte: db.product.fields.lowStockMilli },
         },
         take: 10,
       }),
@@ -55,7 +56,7 @@ export async function GET() {
       todayRevenue: todayAgg._sum.total || 0,
       todayOrderCount: todayAgg._count.id || 0,
       pendingOrdersCount,
-      lowStockProducts,
+      lowStockProducts: lowStockProducts.map(withLegacyStockThreshold),
       recentOrders,
     });
   } catch (error) {

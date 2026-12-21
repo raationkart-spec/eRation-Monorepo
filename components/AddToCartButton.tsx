@@ -1,4 +1,5 @@
 "use client";
+import { hasWholeUnitStock } from "@/lib/inventory/quantity";
 import { Minus, Plus } from "lucide-react";
 import { useCart } from "@/lib/store";
 import type { Product } from "@/lib/types";
@@ -18,7 +19,7 @@ export function AddToCartButton({
   const show = useToast((s) => s.show);
 
   const qty = items.find((i) => i.productId === product.id)?.quantity ?? 0;
-  const outOfStock = product.stockQty <= 0;
+  const outOfStock = !hasWholeUnitStock(product);
 
   const dims =
     size === "sm" ? "h-8 text-xs min-w-[76px]" : "h-9 text-sm min-w-[92px]";
@@ -72,7 +73,7 @@ export function AddToCartButton({
       <button
         aria-label="Increase"
         onClick={() =>
-          qty >= product.stockQty
+          !hasWholeUnitStock(product, qty + 1)
             ? show(`Only ${product.stockQty} in stock`)
             : setQty(product.id, qty + 1)
         }

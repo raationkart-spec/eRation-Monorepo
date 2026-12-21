@@ -22,11 +22,11 @@ vi.mock("@/lib/inventory/concurrency", async () => {
       state.restoreCalls++;
     }),
     deductInventoryAtomic: vi.fn(async (_tx: any, items: any[]) => ({
-      aggregatedItems: items,
+      aggregatedItems: actual.aggregateItemRequests(items),
       products: new Map(
         items.map((i) => [
           i.productId,
-          { id: i.productId, name: "DB Name", unit: "1 kg", emoji: null, price: 5000, mrp: 6000, stockQty: 50 },
+          { id: i.productId, name: "DB Name", unit: "1 kg", emoji: null, price: 5000, mrp: 6000, stockMilli: 50000 },
         ])
       ),
     })),
@@ -90,7 +90,7 @@ const req = (url: string, init: any = {}) => new NextRequest(`http://localhost${
 function seedOrder(over: any = {}) {
   state.orders.o1 = {
     id: "o1", orderNumber: "QC-9", userId: "userB", accessToken: null, status: "PLACED",
-    paymentStatus: "PENDING", items: [{ productId: "p1", quantity: 1 }], tokensEarned: 0,
+    paymentStatus: "PENDING", items: [{ productId: "p1", quantity: 1, qtyMilli: 1000 }], tokensEarned: 0,
     tokensRedeemed: 0, couponCode: null, ...over,
   };
 }
