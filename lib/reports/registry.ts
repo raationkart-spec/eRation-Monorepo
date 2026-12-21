@@ -12,6 +12,7 @@ import { stockLedger } from "./definitions/stock-ledger";
 import { partyAgeing } from "./definitions/party-ageing";
 import { expensePetty } from "./definitions/expense-petty";
 import { monthlyPnl } from "./definitions/monthly-pnl";
+import { riderCod } from "./definitions/rider-cod";
 
 // To add a report: create a definition under ./definitions and list it here.
 const all: ReportDefinition<any>[] = [
@@ -28,6 +29,7 @@ const all: ReportDefinition<any>[] = [
   stockSummary,
   stockLedger,
   partyAgeing,
+  riderCod,
 ];
 
 export const REPORTS: Record<string, ReportDefinition<any>> = Object.fromEntries(all.map((r) => [r.id, r]));

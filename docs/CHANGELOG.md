@@ -125,3 +125,10 @@ When submitting a pull request that introduces changes or fixes, append an entry
 - Item master: cost, wholesale, uom/loose/step, alternate units, multiple barcodes with internal EAN-13 generator, rack, preferred supplier, bulk edit grid with audit log, `.xlsx` export.
 - Excel import spec v2 with Vyapar/Marg/Busy header aliases.
 - Opening stock screen (`OPENING` movement).
+
+## Unreleased: purchase orders, fulfilment, riders, new-order alerts
+
+- Purchase orders with reorder suggestions by preferred supplier (`/admin/purchase-orders`), PDF and WhatsApp share, receive into a draft purchase with partial-receive tracking.
+- Online-order pick list with barcode scan verification, loose weights, out-of-stock/short handling with ledger restore and total recompute, and packing (`/admin/orders/[id]/pick`).
+- Rider role, delivery assignment, rider API and mobile Rider screen; COD cash/UPI capture creates `Payment`; counter deposits post `RIDER_COD_DEPOSIT`; `rider-cod` report.
+- SSE new-order alert (toast, beep, desktop notification) in the admin layout.

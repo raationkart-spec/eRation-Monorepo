@@ -13,6 +13,7 @@ enum Role {
   ADMIN
   CASHIER
   MANAGER
+  RIDER
 }
 
 enum OrderStatus {
@@ -54,6 +55,7 @@ enum DiscountType {
 }
 
 model User {
+  deliveries         DeliveryAssignment[] @relation("RiderDeliveries")
   id                 String               @id @default(cuid())
   name               String?
   email              String?              @unique
@@ -164,6 +166,7 @@ model Product {
   barcodes             ProductBarcode[]
   batches              Batch[]
   purchaseItems        PurchaseItem[]
+  purchaseOrderItems   PurchaseOrderItem[]
   emoji                String
   imageUrl             String?
   imageUrls            String[]         @default([])
@@ -303,6 +306,7 @@ model Order {
   statusHistory   OrderStatusHistory[]
   payments        Payment[]
   idempotency     IdempotencyKey?
+  delivery        DeliveryAssignment?
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
   deliveredAt     DateTime?
@@ -338,6 +342,7 @@ model OrderItem {
   batchId          String?
   batch            Batch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
   returnedQtyMilli Int      @default(0)
+  pickedQtyMilli   Int      @default(0)
   subtotal         Int
 
   @@index([orderId])
@@ -649,6 +654,7 @@ model Party {
   orders         Order[]
   purchases      Purchase[]
   preferredFor   Product[]          @relation("PreferredSupplier")
+  purchaseOrders PurchaseOrder[]
 }
 
 model PartyLedgerEntry {
@@ -690,11 +696,14 @@ model Purchase {
   postedAt     DateTime?
   cancelledAt  DateTime?
   status       PurchaseStatus   @default(DRAFT)
+  purchaseOrderId String?
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
   items        PurchaseItem[]
   returns      PurchaseReturn[]
   createdAt    DateTime         @default(now())
 
   @@index([supplierId, billDate])
+  @@index([purchaseOrderId])
 }
 
 model PurchaseItem {
@@ -769,6 +778,7 @@ model Shift {
   status          ShiftStatus     @default(OPEN)
   orders          Order[]
   cashbookEntries CashbookEntry[]
+  riderDeposits   DeliveryAssignment[]
 
   @@index([terminalId, status])
   @@index([cashierId])
@@ -843,4 +853,67 @@ model AuditLog {
 
   @@index([entity, entityId, at])
   @@index([actorId])
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SENT
+  PARTIAL
+  RECEIVED
+  CANCELLED
+}
+
+model PurchaseOrder {
+  id           String              @id @default(cuid())
+  supplierId   String
+  supplier     Party               @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  docNumber    String              @unique
+  status       PurchaseOrderStatus @default(DRAFT)
+  expectedDate DateTime?           @db.Date
+  notes        String?
+  items        PurchaseOrderItem[]
+  purchases    Purchase[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([supplierId, createdAt])
+  @@index([status])
+}
+
+model PurchaseOrderItem {
+  id               String        @id @default(cuid())
+  purchaseOrderId  String
+  purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  qtyMilli         Int
+  rate             Int           @default(0)
+  receivedQtyMilli Int           @default(0)
+
+  @@unique([purchaseOrderId, productId])
+  @@index([productId])
+}
+
+enum CodMethod {
+  CASH
+  UPI
+}
+
+model DeliveryAssignment {
+  id             String    @id @default(cuid())
+  orderId        String    @unique
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  riderId        String
+  rider          User      @relation("RiderDeliveries", fields: [riderId], references: [id], onDelete: Restrict)
+  assignedAt     DateTime  @default(now())
+  pickedUpAt     DateTime?
+  deliveredAt    DateTime?
+  codCollected   Int       @default(0)
+  codMethod      CodMethod?
+  depositedAt    DateTime?
+  depositShiftId String?
+  depositShift   Shift?    @relation(fields: [depositShiftId], references: [id], onDelete: SetNull)
+
+  @@index([riderId, deliveredAt])
+  @@index([depositShiftId])
 }

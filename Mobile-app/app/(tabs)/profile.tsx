@@ -270,6 +270,16 @@ export default function ProfileScreen() {
             <Text style={styles.linkText}>Order History & Live Tracking</Text>
           </TouchableOpacity>
 
+          {user?.role === "RIDER" ? (
+            <>
+              <View style={styles.divider} />
+              <TouchableOpacity style={styles.linkRow} onPress={() => router.push("/rider")}>
+                <Package size={18} color="#0f172a" />
+                <Text style={styles.linkText}>Rider: my deliveries</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
+
           <View style={styles.divider} />
 
           <View style={styles.linkRow}>

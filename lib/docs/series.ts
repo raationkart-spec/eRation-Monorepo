@@ -5,6 +5,7 @@ const series = {
   ONLINE: { field: "onlineInvoicePrefix", fallback: "SO" },
   RETURN: { field: "returnInvoicePrefix", fallback: "SR" },
   PURCHASE: { field: "purchaseInvoicePrefix", fallback: "PU" },
+  PO: { field: null, fallback: "PO" },
 } as const;
 
 export type DocumentSeriesKey = keyof typeof series;
@@ -35,11 +36,13 @@ export async function reserveBlock(
     throw new RangeError("Invoice block size must be between 1 and 999999");
   }
   const { field, fallback } = series[key];
-  const config = await tx.storeConfig.findUnique({
-    where: { id: storeId === "main" ? "default" : storeId },
-    select: { [field]: true },
-  });
-  const prefix = config?.[field] || fallback;
+  const config = field
+    ? await tx.storeConfig.findUnique({
+        where: { id: storeId === "main" ? "default" : storeId },
+        select: { [field]: true },
+      })
+    : null;
+  const prefix = (field && config?.[field]) || fallback;
   if (!/^[A-Z0-9]{1,3}$/.test(prefix)) {
     throw new Error("Invoice prefix must have 1–3 uppercase letters or digits");
   }
