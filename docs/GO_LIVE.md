@@ -57,6 +57,8 @@ In the window, in this exact order:
 
 1. [ ] **Stop writes.** Close the store to online orders: as an ADMIN, click the **Store open** switch in the admin header and confirm (it calls `PUT /api/admin/config {isStoreOpen:false}`; managers do not see the switch). The header then shows "Store Closed" and online checkout answers 503. Tell cashiers to close the POS app (terminals queue offline sales and sync after, per RUNBOOK). Confirm no open shift is mid-sale.
 2. [ ] **Snapshot.** Neon console → create branch `pre-cutover-YYYYMMDD-HHMM` from production main (this is your instant restore point; PITR also covers it). Note the timestamp.
+   - [ ] **Overflow pre-flight** (must return 0 rows; otherwise `retail_core` aborts): `SELECT id, quantity FROM "OrderItem" WHERE quantity > 2147483;` (also check the legacy `Product`/`StockMovement` quantity columns, see DEPLOY_NOTES).
+   - [ ] If a deploy fails inside `20261222000000_retail_core`, Prisma blocks further deploys with **P3009**. After fixing the data run `npx prisma migrate resolve --rolled-back 20261222000000_retail_core` and deploy again.
 3. [ ] **Migrate the production database** (direct URL, not the pooled one):
    ```bash
    export DIRECT_URL='<production direct url>'
@@ -85,6 +87,10 @@ This is why Step 5 gates reopening: the rollback window is only the period befor
 
 ---
 
+### 1D. Known break: mobile app v1.0.x loses order history
+
+Old app versions (1.0.x) fetched `GET /api/orders?email=...` with no token. That unauthenticated lookup leaked customer PII and **will not be reopened**. Orders now require a signed-in token, so v1.0.x users see an empty order list (the server answers 401 `{"error":"Please update the Semart app to see your orders","updateRequired":true}`; v1.0 swallows non-OK responses and shows no list). Users must update to **1.1.0**. Publish the 1.1.0 store build **before or alongside** the server deploy, and consider setting `MIN_APP_VERSION=1.1.0` once it is live.
+
 ## 2. Environment variables and secrets
 
 One table for everything (merged from RUNBOOK §1, DEPLOY_NOTES and the code). "Req" = required for go-live.
@@ -103,7 +109,7 @@ One table for everything (merged from RUNBOOK §1, DEPLOY_NOTES and the code). "
 | `OWNER_EMAIL` | yes | Where the nightly digest is sent |
 | `CRON_SECRET` | yes | Vercel sends it as `Authorization: Bearer …` to `/api/cron/*`. Without it the crons answer 401 |
 | `CLOUDFLARE_R2_ACCOUNT_ID`, `CLOUDFLARE_R2_ACCESS_KEY_ID`, `CLOUDFLARE_R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_R2_BUCKET_NAME`, `CLOUDFLARE_R2_PUBLIC_URL` | yes | Image uploads (without them uploads go to ephemeral disk on Vercel) |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | strongly | Shared rate limiter (otherwise per-instance and weak) and the Redis health check |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | **REQUIRED** | Shared rate limiter (otherwise per-instance and ineffective on serverless) and the Redis health check. If missing in production (`NODE_ENV=production` and `VERCEL_ENV=production`) the app logs a loud startup warning and sends a Sentry message |
 | `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN` | strongly | Error reporting |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | optional | Source-map upload at build only |
 | `SENTRY_TRACES_SAMPLE_RATE`, `LOG_LEVEL` | optional | Default `0.05` / `info` |
@@ -120,7 +126,7 @@ One table for everything (merged from RUNBOOK §1, DEPLOY_NOTES and the code). "
 | `DIRECT_URL` | db-backup, CI | Neon direct URL |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BACKUP_BUCKET` | db-backup | Nightly dump to R2 (03:00 IST) |
 | `EXPO_TOKEN`, `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_TRUECALLER_CLIENT_ID` | mobile OTA/build | |
-| `ANDROID_RELEASE_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `GOOGLE_SERVICES_JSON_B64` | build-apk | See SECURITY.md finding 5 before touching the keystore |
+| `ANDROID_RELEASE_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `GOOGLE_SERVICES_JSON_B64` | build-apk | See SECURITY.md finding 5 before touching the keystore. **The release keystore is in git history**, so treat it as compromised: the owner should enroll the app in Play App Signing or request an upload-key reset from Play Console support, then rotate these secrets |
 | `GITLEAKS_LICENSE` | secret scan | |
 
 ### Terminals (each Windows counter PC)

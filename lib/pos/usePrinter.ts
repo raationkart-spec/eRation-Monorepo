@@ -87,12 +87,12 @@ declare global {
           savedAt: string;
         } | null>;
         saveOfflineSession: (session: any) => Promise<boolean>;
-        syncNow: () => Promise<{ online: boolean; pending: number; deadLetters: number; lastPullAt: string | null }>;
-        getSyncStatus: () => Promise<{ online: boolean; pending: number; deadLetters: number; lastPullAt: string | null }>;
+        syncNow: () => Promise<{ online: boolean; pending: number; deadLetters: number; lastPullAt: string | null; reauthRequired?: boolean }>;
+        getSyncStatus: () => Promise<{ online: boolean; pending: number; deadLetters: number; lastPullAt: string | null; reauthRequired?: boolean }>;
         listHeldBills: () => Promise<Array<{ id: string; label: string | null; payload: any; createdAt: string; updatedAt: string }>>;
         saveHeldBill: (bill: { id: string; label?: string | null; payload: any }) => Promise<any>;
         deleteHeldBill: (id: string) => Promise<boolean>;
-        onSyncEvent: (cb: (event: { type: string; status?: { online: boolean; pending: number; deadLetters: number; lastPullAt: string | null }; [key: string]: any }) => void) => () => void;
+        onSyncEvent: (cb: (event: { type: string; status?: { online: boolean; pending: number; deadLetters: number; lastPullAt: string | null; reauthRequired?: boolean }; [key: string]: any }) => void) => () => void;
       };
     };
   }

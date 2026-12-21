@@ -37,6 +37,15 @@ export function OutboxPanel({ close, onChanged }: { close: () => void; onChanged
     return () => unsub?.();
   }, [load]);
 
+  const [reauth, setReauth] = useState(false);
+  useEffect(() => {
+    const offline = window.quickcartDesktop?.offline;
+    void offline?.getSyncStatus?.().then((s) => setReauth(Boolean(s?.reauthRequired))).catch(() => {});
+    return offline?.onSyncEvent((evt) => {
+      if (evt.status) setReauth(Boolean(evt.status.reauthRequired));
+    });
+  }, []);
+
   const pendingCount = items.filter((i) => i.status === "PENDING").length;
   const deadCount = items.filter((i) => i.status === "DEAD_LETTER").length;
 
@@ -57,6 +66,7 @@ export function OutboxPanel({ close, onChanged }: { close: () => void; onChanged
             <RefreshCw size={16} /> Sync now
           </button>
         </div>
+        {reauth && <RegisterError message="Re-login needed to sync. Sign in again; queued sales are safe and will upload afterwards." />}
         <RegisterError message={submit.error} />
         {items.length === 0 && <p>Outbox is empty.</p>}
         {items.map((item) => {

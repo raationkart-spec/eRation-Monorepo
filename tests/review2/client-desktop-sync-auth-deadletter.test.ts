@@ -21,7 +21,7 @@ describe("desktop offline sync: auth failures must not drain the outbox", () => 
   // Expected (correct) behaviour: a 401/403 (token rotated, grant expired, transient auth outage) keeps
   // sales PENDING and stops the loop. Actual: every queued sale is dead-lettered one by one.
   for (const status of [401, 403]) {
-    it.fails(`HTTP ${status} leaves queued sales pending`, async () => {
+    it(`HTTP ${status} leaves queued sales pending`, async () => {
       const { store, engine } = setup(status);
       await engine.pushOutboxOnce();
       expect(store.getSyncStats().deadLetters).toBe(0);

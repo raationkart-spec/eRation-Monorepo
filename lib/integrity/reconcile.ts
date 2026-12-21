@@ -24,7 +24,18 @@ export function serializeDrifts(rows: DriftRow[]): SerializedDriftRow[] {
   }));
 }
 
+/**
+ * Optional cutover: RECONCILE_SINCE (ISO timestamp) limits the payment and cash checks to
+ * orders/shifts created on or after it, so pre-ledger history cannot raise alerts.
+ */
+function reconcileSince(): Date {
+  const raw = process.env.RECONCILE_SINCE;
+  const d = raw ? new Date(raw) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : new Date(0);
+}
+
 export async function runReconcile(client: PrismaClient = db): Promise<DriftRow[]> {
+  const since = reconcileSince();
   return client.$transaction(async (tx) => {
     await tx.$executeRaw`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
     return tx.$queryRaw<DriftRow[]>`
@@ -74,6 +85,7 @@ export async function runReconcile(client: PrismaClient = db): Promise<DriftRow[
       SELECT 'payment', o."id", o."total", COALESCE(p.collected, 0)
       FROM "Order" o LEFT JOIN payments p ON p."orderId" = o."id"
       WHERE o."paymentStatus" = 'COLLECTED' AND o."total" <> COALESCE(p.collected, 0)
+        AND o."createdAt" >= ${since}
       UNION ALL
       SELECT 'return payment', o.id, o.total, COALESCE(p.net, 0)
       FROM "Order" o LEFT JOIN payments p ON p."orderId" = o.id
@@ -92,6 +104,7 @@ export async function runReconcile(client: PrismaClient = db): Promise<DriftRow[
       FROM tender t FULL JOIN cash c ON c."refId" = t.id AND c.account::text = t.account
       JOIN "Order" o ON o.id = COALESCE(t.id, c."refId")
       WHERE o.channel = 'POS' AND o."shiftId" IS NOT NULL AND COALESCE(c.net, 0) <> COALESCE(t.net, 0)
+        AND o."createdAt" >= ${since}
       UNION ALL
       SELECT 'POS khata', o.id, COALESCE(l.net, 0),
              CASE WHEN o.type = 'SALE_RETURN' AND o."paymentMethod" = 'CREDIT' THEN -o.total ELSE o."dueAmount" END
@@ -101,7 +114,7 @@ export async function runReconcile(client: PrismaClient = db): Promise<DriftRow[
       UNION ALL
       SELECT 'cash drawer', s."id", s."expectedCash", COALESCE(d.balance, 0)
       FROM "Shift" s LEFT JOIN drawer d ON d."shiftId" = s."id"
-      WHERE s."expectedCash" <> COALESCE(d.balance, 0)
+      WHERE s."expectedCash" <> COALESCE(d.balance, 0) AND s."openedAt" >= ${since}
       ORDER BY ledger, id
     `;
   });

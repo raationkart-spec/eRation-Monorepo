@@ -28,8 +28,8 @@ echo "== 2. clean deploy + drift"
 $P migrate deploy >/dev/null
 $P migrate diff --from-url "$DIRECT_URL" --to-schema-datamodel prisma/schema.prisma --exit-code >/dev/null && echo "ok: no schema drift"
 
-echo "== 3. FINDING: legacy delivered online COD orders (COLLECTED, no Payment row) show as ledger drift forever"
+echo "== 3. legacy delivered online COD orders (COLLECTED) must be backfilled with Payment rows by the migrations"
 n=$(psql $DATABASE_URL -tAc "SELECT count(*) FROM \"Order\" o WHERE o.\"paymentStatus\"='COLLECTED' AND NOT EXISTS (SELECT 1 FROM \"Payment\" p WHERE p.\"orderId\"=o.id AND p.status='COLLECTED')")
 echo "legacy collected orders without payment rows (=> 'payment' drift rows in /api/cron/integrity + scripts/reconcile.ts): $n"
-[ "$n" -gt 0 ] && echo "CONFIRMED"
+if [ "$n" -eq 0 ]; then echo "ok: section 3 clean"; else echo "FAIL: $n unbackfilled"; fi
 psql $A/postgres -qc "DROP DATABASE $D"; rm -rf $T

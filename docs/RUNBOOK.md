@@ -8,7 +8,7 @@ Operational guide for the owner/on-call. Every external service below is optiona
 |---|---|---|
 | `DATABASE_URL` | Vercel, local | Neon **pooled** URL: host contains `-pooler`, and append `?sslmode=require&pgbouncer=true&connection_limit=1`. |
 | `DIRECT_URL` | Vercel (build), local, GitHub secret | Neon **direct** (non-pooled) URL. Used by `prisma migrate` and by the backup job. `prisma generate` and the running app do not need it. |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Vercel | Enables distributed rate limiting and the Redis check in `/api/health`. Unset means in-memory limiter, which is per serverless instance and weaker. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Vercel | **REQUIRED in production.** Enables distributed rate limiting and the Redis check in `/api/health`. Unset means an in-memory limiter, which is per serverless instance and ineffective; production then logs a startup warning and sends a Sentry message. |
 | `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | Vercel | Server/edge and browser error reporting. |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Vercel build only | Source-map upload. Without the token nothing is uploaded. |
 | `SENTRY_TRACES_SAMPLE_RATE` | optional | Default `0.05`. |

@@ -114,19 +114,45 @@ export async function authenticatePosClient(request: NextRequest): Promise<PosCl
 }
 
 /** Reserves an offline invoice-number block for a terminal and persists its bounds. */
+export const MAX_INVOICE_BLOCK_SIZE = 500;
+export const INVOICE_BLOCK_UNUSED_LIMIT = 50;
+export const INVOICE_BLOCKS_PER_DAY = 10;
+
 export function reserveTerminalInvoiceBlock(terminalId: string, size = 200) {
-  if (!Number.isInteger(size) || size < 1 || size > 1000) {
-    throw new PosError(400, "Block size must be an integer between 1 and 1000");
+  if (!Number.isInteger(size) || size < 1 || size > MAX_INVOICE_BLOCK_SIZE) {
+    throw new PosError(400, `Block size must be an integer between 1 and ${MAX_INVOICE_BLOCK_SIZE}`);
   }
   return posTransaction(async tx => {
     const terminal = await tx.terminal.findUnique({
       where: { id: terminalId },
-      select: { id: true, storeId: true },
+      select: { id: true, storeId: true, offlineBlockNext: true, offlineBlockEnd: true },
     });
     if (!terminal) throw new PosError(404, "Terminal not found");
+    // Abuse guards: numbers burned by repeated reservations create permanent invoice gaps.
+    if (terminal.offlineBlockNext != null && terminal.offlineBlockEnd != null) {
+      const unused = terminal.offlineBlockEnd - terminal.offlineBlockNext + 1;
+      if (unused > INVOICE_BLOCK_UNUSED_LIMIT) {
+        throw new PosError(409, `Terminal still has ${unused} unused invoice numbers`);
+      }
+    }
+    const recent = await tx.auditLog.count({
+      where: {
+        action: "pos.invoice_block.reserve", entity: "Terminal", entityId: terminalId,
+        at: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      },
+    });
+    if (recent >= INVOICE_BLOCKS_PER_DAY) {
+      throw new PosError(429, "Invoice block reservation limit reached for this terminal (10 per day)");
+    }
     const block = await reserveBlock(tx, "POS", size, { storeId: terminal.storeId });
     await tx.terminalInvoiceBlock.create({
       data: { terminalId, prefix: block.prefix, fy: block.fy, start: block.start, end: block.end },
+    });
+    await tx.auditLog.create({
+      data: {
+        action: "pos.invoice_block.reserve", entity: "Terminal", entityId: terminalId,
+        after: { prefix: block.prefix, fy: block.fy, start: block.start, end: block.end, size },
+      },
     });
     await tx.terminal.update({
       where: { id: terminalId },
