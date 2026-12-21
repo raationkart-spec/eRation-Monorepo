@@ -24,6 +24,7 @@ jobs:
       - run: npx vitest run tests/unit
       - run: node desktop/src/escpos/encoder.test.js
       - run: node desktop/src/labels/labels.test.js
+      - run: node desktop/src/offline/offline.test.js
 
   integration:
     runs-on: ubuntu-latest

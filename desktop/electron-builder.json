@@ -4,6 +4,10 @@
   "directories": {
     "output": "dist"
   },
+  "npmRebuild": true,
+  "asarUnpack": [
+    "node_modules/better-sqlite3/**/*"
+  ],
   "files": [
     "src/**/*",
     "package.json"

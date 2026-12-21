@@ -319,8 +319,11 @@ model Order {
   deliverySlot    DeliverySlot?        @relation(fields: [deliverySlotId], references: [id], onDelete: SetNull)
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
-  deliveredAt     DateTime?
-  printedAt       DateTime?
+  deliveredAt      DateTime?
+  printedAt        DateTime?
+  isOffline        Boolean              @default(false)
+  createdAtClient  DateTime?
+  hasNegativeStock Boolean              @default(false)
 
   @@index([createdAt])
   @@index([status, createdAt])
@@ -333,6 +336,7 @@ model Order {
   @@index([cashierId])
   @@index([originalOrderId])
   @@index([deliverySlotId])
+  @@index([isOffline, hasNegativeStock, createdAt])
 }
 
 model OrderItem {
@@ -851,8 +855,11 @@ model Terminal {
   tokenHash         String?         @unique
   pairingCodeHash   String?         @unique
   pairingExpiresAt  DateTime?
-  offlineBlockStart Int?
-  offlineBlockEnd   Int?
+  offlineBlockStart  Int?
+  offlineBlockEnd    Int?
+  offlineBlockNext   Int?
+  offlineBlockPrefix String?
+  offlineBlockFy     String?
   shifts            Shift[]
   orders            Order[]
   cashbookEntries   CashbookEntry[]

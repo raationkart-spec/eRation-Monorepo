@@ -21,7 +21,12 @@ export function batchExpiryCutoff() {
   return new Date(`${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}T00:00:00Z`);
 }
 
-export async function prepareSaleLines(tx: Tx, inputs: SaleLine[], storeId: string) {
+export async function prepareSaleLines(
+  tx: Tx,
+  inputs: SaleLine[],
+  storeId: string,
+  options: { allowNegativeStock?: boolean } = {},
+) {
   const ids = [...new Set(inputs.map(line => line.productId))];
   await lockProducts(tx, ids);
   const expiryCutoff = batchExpiryCutoff();
@@ -36,11 +41,11 @@ export async function prepareSaleLines(tx: Tx, inputs: SaleLine[], storeId: stri
   return inputs.map(input => {
     const product = byId.get(input.productId);
     if (!product) throw new PosError(400, "Product is inactive or unavailable in this store");
-    return prepareLine(product, input, expiryCutoff);
+    return prepareLine(product, input, expiryCutoff, Boolean(options.allowNegativeStock));
   });
 }
 
-function prepareLine(product: SaleProduct, input: SaleLine, expiryCutoff: Date) {
+function prepareLine(product: SaleProduct, input: SaleLine, expiryCutoff: Date, allowNegativeStock: boolean) {
   const { qtyMilli, barcodeId, batchId } = input;
   const barcode = product.barcodes.find(b => b.id === barcodeId);
   if (barcodeId && !barcode) throw new PosError(400, "Barcode does not belong to this product");
@@ -49,7 +54,13 @@ function prepareLine(product: SaleProduct, input: SaleLine, expiryCutoff: Date) 
       (barcode && barcode.unitMultiplierMilli !== 1000 && qtyMilli % barcode.unitMultiplierMilli !== 0)) {
     throw new PosError(400, "Quantity does not match the product step or barcode pack size");
   }
-  if (product.stockMilli < qtyMilli) throw new InsufficientStockError(product.name, product.id, product.stockMilli, qtyMilli);
+  let wentNegative = false;
+  if (product.stockMilli < qtyMilli) {
+    if (!allowNegativeStock) {
+      throw new InsufficientStockError(product.name, product.id, product.stockMilli, qtyMilli);
+    }
+    wentNegative = true;
+  }
   product.stockMilli -= qtyMilli;
 
   const allocations: Allocation[] = [];
@@ -68,7 +79,16 @@ function prepareLine(product: SaleProduct, input: SaleLine, expiryCutoff: Date) 
       left -= take;
       if (!left) break;
     }
-    if (left) throw new PosError(409, "Insufficient unexpired batch stock");
+    if (left) {
+      if (!allowNegativeStock) throw new PosError(409, "Insufficient unexpired batch stock");
+      wentNegative = true;
+      if (allocations.length > 0 && candidates[0]) {
+        allocations[0].qtyMilli += left;
+        candidates[0].qtyMilli -= left;
+      } else {
+        allocations.push({ batchId: null, qtyMilli: left });
+      }
+    }
   } else {
     if (batchId) throw new PosError(400, "Product does not track batches");
     allocations.push({ batchId: null, qtyMilli });
@@ -89,5 +109,5 @@ function prepareLine(product: SaleProduct, input: SaleLine, expiryCutoff: Date) 
   const overrideDiscount = Math.max(0, computeLine({ ...catalog, qtyMilli }).gross -
     computeLine({ ...billing, qtyMilli }).gross);
 
-  return { ...input, product, catalog, billing, unitPrice, mrp, allocations, overrideDiscount, overridden };
+  return { ...input, product, catalog, billing, unitPrice, mrp, allocations, overrideDiscount, overridden, wentNegative };
 }

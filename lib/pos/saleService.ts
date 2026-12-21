@@ -69,11 +69,16 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
     const shift = await lockOpenShift(tx, actor, sale?.shiftId ?? active[0].id, sale?.terminalId ?? active[0].terminalId);
     const { storeId, terminalId } = shift;
     const config = await storeConfig(tx, storeId);
+    // ── Offline POS sale support ─────────────────────────────────────────
+    const isOfflineSale = Boolean(sale?.isOffline || sale?.offlineInvoiceNumber);
+    const allowNegativeStock = Boolean(config?.allowNegativeStock || isOfflineSale);
     const rawLines = sale?.lines ?? aggregateItemRequests(legacy!.items);
     if (rawLines.reduce((sum, line) => sum + line.qtyMilli, 0) > POS_LIMITS.MAX_TOTAL_QUANTITY * 1000) {
       throw new PosError(400, "Order exceeds maximum total quantity");
     }
-    const lines = await prepareSaleLines(tx, rawLines, storeId);
+    const lines = await prepareSaleLines(tx, rawLines, storeId, { allowNegativeStock });
+    const negativeLines = lines.filter(line => line.wentNegative);
+    const hasNegativeStock = negativeLines.length > 0;
     const overrides = lines.filter(line => line.overridden);
     if (overrides.length) requirePermission(actor, "pos.price_override");
     if (sale?.billDiscount || sale?.lines.some(line => line.lineDiscount) || sale?.shortChangeWriteOff) {
@@ -142,7 +147,51 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
     });
 
     const orderNumber = await generateOrderNumber(tx, "POS");
-    const invoiceNumber = await nextNumber(tx, "POS", { storeId });
+    // ── Offline POS invoice block validation ─────────────────────────────
+    let invoiceNumber: string;
+    if (sale?.offlineInvoiceNumber) {
+      const match = /^([A-Z0-9]{1,3})\/(\d{2}-\d{2})\/(\d{6})$/.exec(sale.offlineInvoiceNumber);
+      if (!match) {
+        throw new PosError(409, "Invalid offline invoice number format");
+      }
+      const [, prefix, fy, seqStr] = match;
+      const seq = Number(seqStr);
+      const [term] = await tx.$queryRaw<{
+        offlineBlockStart: number | null;
+        offlineBlockEnd: number | null;
+        offlineBlockNext: number | null;
+        offlineBlockPrefix: string | null;
+        offlineBlockFy: string | null;
+      }[]>`
+        SELECT "offlineBlockStart", "offlineBlockEnd", "offlineBlockNext", "offlineBlockPrefix", "offlineBlockFy"
+        FROM "Terminal" WHERE "id" = ${terminalId} FOR UPDATE
+      `;
+      if (
+        !term ||
+        term.offlineBlockStart == null ||
+        term.offlineBlockEnd == null ||
+        seq < term.offlineBlockStart ||
+        seq > term.offlineBlockEnd ||
+        (term.offlineBlockPrefix && term.offlineBlockPrefix !== prefix) ||
+        (term.offlineBlockFy && term.offlineBlockFy !== fy)
+      ) {
+        throw new PosError(409, "Offline invoice number is outside terminal's reserved block");
+      }
+      const existingInvoice = await tx.order.findUnique({
+        where: { invoiceNumber: sale.offlineInvoiceNumber },
+        select: { id: true },
+      });
+      if (existingInvoice) {
+        throw new PosError(409, "Offline invoice number has already been used");
+      }
+      await tx.terminal.update({
+        where: { id: terminalId },
+        data: { offlineBlockNext: Math.max(term.offlineBlockNext ?? term.offlineBlockStart, seq + 1) },
+      });
+      invoiceNumber = sale.offlineInvoiceNumber;
+    } else {
+      invoiceNumber = await nextNumber(tx, "POS", { storeId });
+    }
 
     // ── POS Loyalty (P5-7) ────────────────────────────────────────────────
     const tokensEarned = config?.posLoyaltyEnabled && party?.userId
@@ -159,6 +208,9 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
         addressLine: "Counter Sale", subtotal: bill.subtotal, deliveryFee: 0, discount,
         billDiscount: bill.billDiscount, roundOff: finalRound, tokensEarned, total,
         notes: sanitizeNotes(sale?.notes ?? legacy?.notes), deliveredAt: new Date(),
+        isOffline: isOfflineSale,
+        createdAtClient: sale?.createdAtClient ? new Date(sale.createdAtClient) : null,
+        hasNegativeStock,
         items: { create: items },
         statusHistory: { create: { status: "DELIVERED", actorId: actor.id, note: "POS sale completed" } },
       },
@@ -190,12 +242,32 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
       `;
       moneySum([locked.balance, dueAmount]);
       const over = locked.creditLimit !== null && locked.balance + dueAmount > locked.creditLimit;
-      if (over && !hasPermission(actor, "pos.credit_override")) throw new PosError(409, "Party credit limit exceeded");
+      if (over && !isOfflineSale && !hasPermission(actor, "pos.credit_override")) throw new PosError(409, "Party credit limit exceeded");
       const entry = await postEntry(tx, { partyId: party.id, type: "SALE", debit: dueAmount, allowOverLimit: over,
         ref: { type: "Order", id: order.id }, actorId: actor.id });
       khataBalance = entry.balanceAfter;
-      if (over) await audit(tx, actor, "pos.credit_override", "Order", order.id,
-        { partyId: party.id, balance: khataBalance }, locked);
+      if (over) {
+        await audit(
+          tx,
+          actor,
+          isOfflineSale ? "pos.offline_credit_warning" : "pos.credit_override",
+          "Order",
+          order.id,
+          { partyId: party.id, balance: khataBalance, creditLimit: locked.creditLimit, isOffline: isOfflineSale },
+          locked,
+        );
+      }
+    }
+    if (hasNegativeStock) {
+      await audit(tx, actor, "pos.negative_stock", "Order", order.id, {
+        invoiceNumber,
+        isOffline: isOfflineSale,
+        lines: negativeLines.map(line => ({
+          productId: line.productId,
+          qtyMilli: line.qtyMilli,
+          stockAfterMilli: line.product.stockMilli,
+        })),
+      });
     }
     for (const line of overrides) {
       await audit(tx, actor, "pos.price_override", "Order", order.id,

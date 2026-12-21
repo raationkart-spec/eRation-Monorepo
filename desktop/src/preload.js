@@ -84,4 +84,24 @@ contextBridge.exposeInMainWorld("quickcartDesktop", {
    * Opens the customer-facing display window on a secondary monitor when available.
    */
   openCustomerDisplay: () => ipcRenderer.invoke("pos:open-customer-display"),
+
+  /**
+   * Local-first offline POS SQLite engine & outbox sync API.
+   */
+  offline: {
+    getCatalog: () => ipcRenderer.invoke("pos:offline:get-catalog"),
+    searchProducts: (q) => ipcRenderer.invoke("pos:offline:search-products", q),
+    findByBarcode: (code) => ipcRenderer.invoke("pos:offline:find-by-barcode", code),
+    queueSale: (payload) => ipcRenderer.invoke("pos:offline:queue-sale", payload),
+    getSyncStatus: () => ipcRenderer.invoke("pos:offline:get-sync-status"),
+    listHeldBills: () => ipcRenderer.invoke("pos:offline:list-held-bills"),
+    saveHeldBill: (bill) => ipcRenderer.invoke("pos:offline:save-held-bill", bill),
+    deleteHeldBill: (id) => ipcRenderer.invoke("pos:offline:delete-held-bill", id),
+    onSyncEvent: (cb) => {
+      if (typeof cb !== "function") return () => {};
+      const listener = (_event, data) => cb(data);
+      ipcRenderer.on("pos:offline:sync-event", listener);
+      return () => ipcRenderer.removeListener("pos:offline:sync-event", listener);
+    },
+  },
 });
