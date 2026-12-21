@@ -36,6 +36,10 @@ export async function PATCH(
       });
       if (!order) return { error: "Order not found", status: 404 };
 
+      if (status === "CANCELLED" && order.channel === "POS" && order.shiftId) {
+        return { error: "Use the POS void endpoint to cancel this invoice", status: 409 };
+      }
+
       if (status !== undefined) {
         if (!canTransitionOrder(order.status, status)) {
           return { error: `Cannot move order from ${order.status} to ${status}`, status: 409 };

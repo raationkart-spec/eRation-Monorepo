@@ -65,6 +65,8 @@ model User {
   isActive           Boolean              @default(true)
   permissions        String[]             @default([])
   posPinHash         String?
+  posPinFailures     Int                  @default(0)
+  posPinLockedUntil  DateTime?
   party              Party?
   cashierOrders      Order[]              @relation("OrderCashier")
   shifts             Shift[]
@@ -330,7 +332,13 @@ model OrderItem {
   quantity         Int
   qtyMilli         Int
   discount         Int      @default(0)
+  billDiscount     Int      @default(0)
+  qtyStepMilli     Int?
   costAtSale       Int?
+  netAtSale        Int?
+  uom              UnitOfMeasure?
+  barcodeId        String?
+  originalLineId   String?
   batchId          String?
   batch            Batch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
   returnedQtyMilli Int      @default(0)
@@ -379,6 +387,9 @@ model StoreConfig {
   onlineInvoicePrefix           String       @default("SO")
   returnInvoicePrefix           String       @default("SR")
   purchaseInvoicePrefix         String       @default("PU")
+  posMaxDiscountPercent          Int          @default(20)
+  shortChangeMaxWriteOff         Int          @default(500)
+  posReturnWindowDays            Int          @default(7)
   updatedAt                     DateTime     @updatedAt
 }
 
@@ -450,6 +461,7 @@ model Payment {
   order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
   amount         Int           // in paise
   tenderedAmount Int?          // in paise (CASH tendered)
+  reversalOfId   String?       @unique
   changeAmount   Int?          // in paise (CASH change returned)
   method         PaymentMethod
   status         PaymentStatus @default(COLLECTED)
@@ -490,6 +502,7 @@ model OrderSequence {
 enum StockMovementType {
   SALE_ONLINE
   SALE_POS
+  SALE_RETURN
   CANCEL_RESTORE
   RESTOCK_PURCHASE
   EXCEL_IMPORT
@@ -747,6 +760,8 @@ model Shift {
   countedCash     Int?
   variance        Int?
   denominations   Json?
+  countedDenominations Json?
+  zReport         Json?
   status          ShiftStatus     @default(OPEN)
   orders          Order[]
   cashbookEntries CashbookEntry[]
@@ -776,6 +791,7 @@ model CashbookEntry {
   approvedById  String?
   approvedBy    User?             @relation("CashbookApprover", fields: [approvedById], references: [id], onDelete: SetNull)
   attachmentUrl String?
+  reversalOfId  String?          @unique
   createdAt     DateTime          @default(now())
 
   @@index([account, createdAt])
@@ -793,6 +809,9 @@ model Terminal {
   storeId           String          @default("main")
   deviceFingerprint String          @unique
   lastSeenAt        DateTime?
+  tokenHash         String?         @unique
+  pairingCodeHash   String?         @unique
+  pairingExpiresAt  DateTime?
   offlineBlockStart Int?
   offlineBlockEnd   Int?
   shifts            Shift[]

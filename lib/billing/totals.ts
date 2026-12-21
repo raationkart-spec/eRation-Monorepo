@@ -16,6 +16,7 @@ export type RoundOffMode = "NEAREST_RUPEE" | "NONE" | "DOWN_RUPEE";
 export interface ComputeLineInput {
   unitPrice: number;
   qtyMilli: number;
+  pricePerQtyMilli?: number;
   lineDiscount?: DiscountInput;
 }
 
@@ -126,9 +127,11 @@ export function computeLine(input: ComputeLineInput): ComputeLineResult {
   assertNonNegativeInteger(input.unitPrice, "unitPrice");
   assertPositiveInteger(input.qtyMilli, "qtyMilli", "INVALID_QTY");
 
+  const pricePerQtyMilli = input.pricePerQtyMilli ?? 1000;
+  assertPositiveInteger(pricePerQtyMilli, "pricePerQtyMilli", "INVALID_QTY");
   const gross = roundHalfUpDiv(
     BigInt(input.unitPrice) * BigInt(input.qtyMilli),
-    1000n,
+    BigInt(pricePerQtyMilli),
   );
   const lineDiscount = computeDiscountAmount(
     gross,
@@ -319,4 +322,18 @@ export function refundForReturnedQty(
         );
 
   return cumulativeAfter - cumulativeBefore;
+}
+
+/** Allocates an integer amount by cumulative rounding and preserves its sum. */
+export function allocateAmountByWeight(amount: number, weights: number[]): number[] {
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  if (!totalWeight) return weights.map((_, index) => index === 0 ? amount : 0);
+
+  let previous = 0;
+  return weights.map(weight => {
+    if (!weight) return 0;
+    const share = refundForReturnedQty({ qtyMilli: totalWeight, net: amount }, weight, previous);
+    previous += weight;
+    return share;
+  });
 }

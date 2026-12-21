@@ -2,6 +2,8 @@ import { withReceiptQuantities } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
+import { invoiceReceipt } from "@/lib/pos/invoiceReceipt";
+import { storeConfig } from "@/lib/pos/operations";
 import { formatReceipt } from "@/lib/pos/receiptFormatter";
 
 export async function GET(
@@ -42,6 +44,12 @@ export async function GET(
 
     if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
+    if (order.channel === "POS" && order.shiftId) {
+      const config = await storeConfig(db, order.storeId);
+      const receipt = invoiceReceipt(order, order.payments, config, order.payments[0]?.recordedBy?.name, null);
+      return NextResponse.json({ success: true, receipt });
     }
 
     const receipt = formatReceipt({

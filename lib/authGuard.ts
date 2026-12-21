@@ -10,6 +10,7 @@ export interface AuthCheckResult {
     email?: string | null;
     name?: string | null;
     role: Role;
+    permissions?: string[];
   };
   response?: NextResponse;
 }
@@ -46,6 +47,7 @@ export async function assertAuthorizedRoles(
         name: true,
         role: true,
         isActive: true,
+        permissions: true,
       },
     });
 
@@ -80,6 +82,7 @@ export async function assertAuthorizedRoles(
         email: dbUser.email,
         name: dbUser.name,
         role: currentRole,
+        permissions: dbUser.permissions,
       },
     };
   } catch (dbErr: any) {

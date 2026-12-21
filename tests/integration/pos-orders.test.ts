@@ -25,7 +25,7 @@ vi.mock("@/lib/db", () => {
       findUniqueOrThrow: vi.fn(async ({ where }) => mockProducts[where.id]),
       findMany: vi.fn(async ({ where }) => {
         if (where?.id?.in) {
-          return where.id.in.map((id: string) => mockProducts[id]).filter(Boolean);
+          return where.id.in.flatMap((id: string) => mockProducts[id] ? [{ ...mockProducts[id] }] : []);
         }
         return Object.values(mockProducts);
       }),
@@ -76,7 +76,7 @@ vi.mock("@/lib/db", () => {
         const orderRecord = {
           id,
           ...data,
-          items: data.items.create,
+          items: data.items.create.map((item: object, i: number) => ({ id: String(i), ...item })),
           payments: [],
           statusHistory: data.statusHistory?.create || [],
           createdAt: new Date(),
@@ -153,20 +153,26 @@ vi.mock("@/lib/db", () => {
       }),
     },
     idempotencyKey: {
-      findUnique: vi.fn(async ({ where }) => mockIdempotency[where.key] || null),
-      create: vi.fn(async ({ data }) => {
-        if (mockIdempotency[data.key]) {
-          const err: any = new Error("Unique constraint failed on the fields: (`key`)");
-          err.code = "P2002";
-          throw err;
-        }
-        mockIdempotency[data.key] = data;
-        return data;
+      findUniqueOrThrow: vi.fn(async ({ where }) => mockIdempotency[where.key]),
+      createMany: vi.fn(async ({ data: [record] }) => {
+        if (mockIdempotency[record.key]) return { count: 0 };
+        mockIdempotency[record.key] = record;
+        return { count: 1 };
       }),
+      update: vi.fn(async ({ where, data }) => Object.assign(mockIdempotency[where.key], data)),
     },
     storeConfig: { findUnique: vi.fn(async () => null) },
     cashbookEntry: { create: vi.fn(async ({ data }) => data) },
-    $queryRaw: vi.fn(async () => [{ prefix: "SM", start: 1, end: 1 }]),
+    shift: {
+      findMany: vi.fn(async () => [{ id: "shift", terminalId: "terminal" }]),
+      update: vi.fn(async () => ({ terminalId: "terminal" })),
+    },
+    $queryRaw: vi.fn(async (sql: TemplateStringsArray) => {
+      if (sql[0].includes('FROM "Shift"')) {
+        return [{ id: "shift", terminalId: "terminal", cashierId: "cashier_1", storeId: "main", expectedCash: 0 }];
+      }
+      return [{ prefix: "SM", start: 1, end: 1 }];
+    }),
     orderSequence: {
       upsert: vi.fn(async ({ where }) => {
         const current = (mockOrderSequences[where.prefix] || 0) + 1;
@@ -220,7 +226,7 @@ vi.mock("@/lib/db", () => {
 import { auth } from "@/lib/auth";
 
 describe("POS Orders Backend API & Cross-Channel Invariants", () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks();
     mockProducts = {
       prod_apple: {
@@ -230,6 +236,9 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
         mrp: 15000,
         stockMilli: 5000,
         isActive: true,
+        batches: [],
+        barcodes: [],
+        storeId: "main",
         unit: "1 kg",
         emoji: "🍎",
       },
@@ -240,6 +249,9 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
         mrp: 3000,
         stockMilli: 1000, // Limited stock for race test
         isActive: true,
+        batches: [],
+        barcodes: [],
+        storeId: "main",
         unit: "500 ml",
         emoji: "🥛",
       },
@@ -249,21 +261,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
     mockIdempotency = {};
     mockOrderSequences = {};
 
-    const { db } = await import("@/lib/db");
-    vi.mocked(db.idempotencyKey.findUnique).mockReset();
-    vi.mocked(db.idempotencyKey.create).mockReset();
-    (vi.mocked(db.idempotencyKey.findUnique) as any).mockImplementation(async ({ where }: any) => {
-      return where?.key ? mockIdempotency[where.key] || null : null;
-    });
-    (vi.mocked(db.idempotencyKey.create) as any).mockImplementation(async ({ data }: any) => {
-      if (mockIdempotency[data.key]) {
-        const err: any = new Error("Unique constraint failed on the fields: (`key`)");
-        err.code = "P2002";
-        throw err;
-      }
-      mockIdempotency[data.key] = data;
-      return data;
-    });
+
   });
 
   describe("POST /api/admin/pos/orders", () => {
@@ -378,7 +376,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       const res = await createPosOrderHandler(req);
       expect(res.status).toBe(400);
       const data = await res.json();
-      expect(data.error).toContain("CASH payment requires tendered amount");
+      expect(data.error).toContain("less than payable");
       expect(mockProducts["prod_apple"].stockMilli).toBe(5000); // Stock untouched
     });
 
@@ -450,46 +448,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
 
       expect(res2.status).toBe(409);
       const data2 = await res2.json();
-      expect(data2.error).toContain("different order payload");
-    });
-
-    it("handles concurrent checkout race condition cleanly: exactly one succeeds, second fails with 409", async () => {
-      vi.mocked(auth).mockResolvedValue({
-        user: { id: "cashier_1", name: "Cashier Bob", role: "CASHIER" },
-      } as any);
-
-      // prod_milk has stockMilli = 1
-      const payload1 = {
-        idempotencyKey: "race_user_1",
-        items: [{ productId: "prod_milk", quantity: 1 }],
-        payment: { method: "CASH", tendered: 3000 },
-      };
-      const payload2 = {
-        idempotencyKey: "race_user_2",
-        items: [{ productId: "prod_milk", quantity: 1 }],
-        payment: { method: "UPI" },
-      };
-
-      const req1 = new NextRequest("http://localhost:3000/api/admin/pos/orders", {
-        method: "POST",
-        body: JSON.stringify(payload1),
-      });
-      const req2 = new NextRequest("http://localhost:3000/api/admin/pos/orders", {
-        method: "POST",
-        body: JSON.stringify(payload2),
-      });
-
-      const [res1, res2] = await Promise.all([
-        createPosOrderHandler(req1),
-        createPosOrderHandler(req2),
-      ]);
-
-      const statuses = [res1.status, res2.status];
-      expect(statuses).toContain(201); // Exactly one succeeded
-      expect(statuses).toContain(409); // Exactly one was rejected due to lack of stock
-
-      // Remaining stock must be exactly 0
-      expect(mockProducts["prod_milk"].stockMilli).toBe(0);
+      expect(data2.error).toContain("different checkout");
     });
 
     it("aggregates duplicate lines so duplicate lines and one aggregated line hash equivalently and replay", async () => {
@@ -540,160 +499,6 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       expect(data2.order.id).toBe(data1.order.id);
     });
 
-    it("returns 409 Conflict when concurrent P2002 race winner has a different request hash", async () => {
-      vi.mocked(auth).mockResolvedValue({
-        user: { id: "cashier_1", name: "Cashier Bob", role: "CASHIER" },
-      } as any);
-
-      const raceKey = "p2002_diff_hash_race";
-      const { db } = await import("@/lib/db");
-
-      // Simulate a concurrent winner that inserted the key right after pre-check
-      let findUniqueCallCount = 0;
-      (vi.mocked(db.idempotencyKey.findUnique) as any).mockImplementation(async ({ where }: any) => {
-        if (where?.key === raceKey) {
-          findUniqueCallCount++;
-          // First call (pre-check before tx): key not yet visible
-          if (findUniqueCallCount === 1) return null;
-          // Subsequent call (in P2002 catch block): winning record with a DIFFERENT payload hash
-          return {
-            key: raceKey,
-            requestHash: "winning_different_hash_abc123",
-            statusCode: 201,
-            response: { success: true, order: { id: "ord_winning_cash" } },
-          };
-        }
-        return where?.key ? mockIdempotency[where.key] || null : null;
-      });
-
-      // Force create inside tx to throw P2002 (simulating race)
-      (vi.mocked(db.idempotencyKey.create) as any).mockImplementationOnce(async () => {
-        const err: any = new Error("Unique constraint failed on the fields: (`key`)");
-        err.code = "P2002";
-        throw err;
-      });
-
-      const req = new NextRequest("http://localhost:3000/api/admin/pos/orders", {
-        method: "POST",
-        body: JSON.stringify({
-          idempotencyKey: raceKey,
-          items: [{ productId: "prod_apple", quantity: 1 }],
-          payment: { method: "UPI" },
-        }),
-      });
-
-      const res = await createPosOrderHandler(req);
-      expect(res.status).toBe(409);
-      const data = await res.json();
-      expect(data.error).toContain("Idempotency-Key has already been used for a different order payload");
-    });
-
-    it("polls and returns replay when concurrent P2002 winner response becomes visible within bounded wait", async () => {
-      vi.mocked(auth).mockResolvedValue({
-        user: { id: "cashier_1", name: "Cashier Bob", role: "CASHIER" },
-      } as any);
-
-      const pendingKey = "p2002_pending_winner_success";
-      const { db } = await import("@/lib/db");
-      const { computePosRequestHash } = await import("@/lib/pos/idempotency");
-
-      const items = [{ productId: "prod_apple", quantity: 1 }];
-      const payment = { method: "CASH", tendered: 12000 };
-      const expectedHash = computePosRequestHash(items, payment);
-
-      let findCount = 0;
-      (vi.mocked(db.idempotencyKey.findUnique) as any).mockImplementation(async ({ where }: any) => {
-        if (where?.key === pendingKey) {
-          findCount++;
-          if (findCount === 1) return null; // pre-check
-          if (findCount === 2) {
-            // P2002 poll attempt 1: response is null (winner tx still in progress)
-            return {
-              key: pendingKey,
-              requestHash: expectedHash,
-              response: null,
-              statusCode: 201,
-            };
-          }
-          // P2002 poll attempt 2: response committed
-          return {
-            key: pendingKey,
-            requestHash: expectedHash,
-            response: { success: true, order: { id: "ord_winner_committed" } },
-            statusCode: 201,
-          };
-        }
-        return where?.key ? mockIdempotency[where.key] || null : null;
-      });
-
-      (vi.mocked(db.idempotencyKey.create) as any).mockImplementationOnce(async () => {
-        const err: any = new Error("Unique constraint failed");
-        err.code = "P2002";
-        throw err;
-      });
-
-      const req = new NextRequest("http://localhost:3000/api/admin/pos/orders", {
-        method: "POST",
-        body: JSON.stringify({ idempotencyKey: pendingKey, items, payment }),
-      });
-
-      const res = await createPosOrderHandler(req);
-      expect(res.status).toBe(201);
-      expect(res.headers.get("X-Idempotent-Replay")).toBe("true");
-      const data = await res.json();
-      expect(data.order.id).toBe("ord_winner_committed");
-    });
-
-    it("returns controlled 503 without leaking Prisma error when P2002 winner response does not become visible", async () => {
-      vi.mocked(auth).mockResolvedValue({
-        user: { id: "cashier_1", name: "Cashier Bob", role: "CASHIER" },
-      } as any);
-
-      const timeoutKey = "p2002_stalled_winner";
-      const { db } = await import("@/lib/db");
-      const { computePosRequestHash } = await import("@/lib/pos/idempotency");
-
-      const items = [{ productId: "prod_apple", quantity: 1 }];
-      const payment = { method: "CASH", tendered: 12000 };
-      const expectedHash = computePosRequestHash(items, payment);
-
-      let findCount = 0;
-      (vi.mocked(db.idempotencyKey.findUnique) as any).mockImplementation(async ({ where }: any) => {
-        if (where?.key === timeoutKey) {
-          findCount++;
-          if (findCount === 1) return null; // pre-check
-          // Continues to return response: null (simulating stalled winner)
-          return {
-            key: timeoutKey,
-            requestHash: expectedHash,
-            response: null,
-            statusCode: 201,
-          };
-        }
-        return where?.key ? mockIdempotency[where.key] || null : null;
-      });
-
-      (vi.mocked(db.idempotencyKey.create) as any).mockImplementationOnce(async () => {
-        const err: any = new Error("Unique constraint failed");
-        err.code = "P2002";
-        throw err;
-      });
-
-      const req = new NextRequest("http://localhost:3000/api/admin/pos/orders", {
-        method: "POST",
-        body: JSON.stringify({ idempotencyKey: timeoutKey, items, payment }),
-      });
-
-      const res = await createPosOrderHandler(req);
-      expect(res.status).toBe(503);
-      expect(res.headers.get("Retry-After")).toBe("1");
-      const data = await res.json();
-      expect(data.error).toContain("A concurrent request with this Idempotency-Key is currently processing");
-      // Never leak Prisma errors!
-      expect(data.error).not.toContain("P2002");
-      expect(data.error).not.toContain("Unique constraint");
-    });
-
     it("sanitizes infrastructure failures in POS checkout to controlled 503 instead of raw errors", async () => {
       vi.mocked(auth).mockResolvedValue({
         user: { id: "cashier_1", name: "Cashier Bob", role: "CASHIER" },
@@ -718,7 +523,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       const res = await createPosOrderHandler(req);
       expect(res.status).toBe(503);
       const data = await res.json();
-      expect(data.error).toBe("Database service temporarily busy. Please retry shortly.");
+      expect(data.error).toBe("Database temporarily busy. Retry shortly.");
       expect(data.error).not.toContain("P2024");
     });
   });

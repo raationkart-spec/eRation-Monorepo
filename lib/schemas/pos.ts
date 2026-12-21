@@ -30,3 +30,70 @@ export const posOrderSchema = z.object({
   }).nullish(),
   notes: z.string().nullish(),
 });
+
+const id = z.string().trim().min(1).max(128);
+const qtyMilli = z.number().int().positive().max(POS_LIMITS.MAX_ITEM_QUANTITY * 1000);
+const amount = paise.min(1);
+const discount = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("PCT"), bps: z.number().int().min(0).max(10000) }),
+  z.object({ type: z.literal("FLAT"), amount: paise }),
+]);
+const reason = z.string().trim().min(1).max(200);
+const note = z.string().trim().max(200);
+export const pinSchema = z.string().regex(/^\d{4,6}$/, "PIN must contain 4–6 digits");
+export const shiftRef = z.object({ shiftId: id, terminalId: id });
+
+export const posSaleSchema = shiftRef.extend({
+  idempotencyKey: z.string().optional(),
+  partyId: id.optional(),
+  lines: z.array(z.object({
+    productId: id,
+    barcodeId: id.optional(),
+    batchId: id.optional(),
+    qtyMilli,
+    unitPrice: paise.optional(),
+    lineDiscount: discount.optional(),
+  })).min(1).max(POS_LIMITS.MAX_CART_LINES),
+  billDiscount: discount.optional(),
+  payments: z.array(z.object({
+    method: z.enum(["CASH", "UPI", "CARD", "CREDIT"]),
+    amount,
+    tenderedAmount: paise.optional(),
+    reference: z.string().trim().max(80).optional(),
+  }).refine(p => p.method === "CASH" ? p.tenderedAmount !== undefined : p.tenderedAmount === undefined,
+    "Only CASH requires a tenderedAmount")).max(20),
+  notes: note.optional(),
+  shortChangeWriteOff: paise.optional(),
+});
+
+export const posReturnSchema = shiftRef.extend({
+  invoiceNumber: id.optional(),
+  orderId: id.optional(),
+  lines: z.array(z.object({ orderItemId: id, qtyMilli, damaged: z.boolean().default(false) })).min(1).max(100),
+  refundMethod: z.enum(["CASH", "UPI", "CREDIT"]),
+  reason: note.optional(),
+}).refine(v => Boolean(v.invoiceNumber) !== Boolean(v.orderId), "Provide one invoiceNumber or orderId");
+
+export const posVoidSchema = z.object({ reason });
+
+const denominations = z.array(z.object({ denom: z.number().int().positive().max(2000), count: paise })).max(20);
+export const openShiftSchema = z.object({ terminalId: id, openingFloat: paise, denominations: denominations.optional() });
+export const closeShiftSchema = shiftRef.extend({ countedCash: denominations });
+
+export const cashMovementTypes = ["PETTY_PAYOUT", "CASH_IN", "EXPENSE", "BANK_DEPOSIT", "OWNER_WITHDRAWAL"] as const;
+export const cashMovementSchema = shiftRef.extend({
+  type: z.enum(cashMovementTypes),
+  amount,
+  category: z.string().trim().min(1).max(80).optional(),
+  paidTo: z.string().trim().max(100).optional(),
+  note: note.optional(),
+  attachmentUrl: z.url().max(2048).refine(v => /^https?:\/\//i.test(v)).optional(),
+  approverId: id.optional(),
+  pin: pinSchema.optional(),
+});
+export const reverseCashSchema = shiftRef.extend({ reason });
+export const pairTerminalSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("create"), name: z.string().trim().min(1).max(80), storeId: id.default("main") }),
+  z.object({ action: z.literal("exchange"), code: z.string().regex(/^[0-9a-f]{32}$/), deviceFingerprint: id }),
+]);
+export const verifyPinSchema = z.object({ userId: id, pin: pinSchema });

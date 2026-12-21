@@ -5,6 +5,7 @@ import type { ImportRollbackRow } from "./types";
 export type StockMovementType =
   | "SALE_ONLINE"
   | "SALE_POS"
+  | "SALE_RETURN"
   | "CANCEL_RESTORE"
   | "RESTOCK_PURCHASE"
   | "EXCEL_IMPORT"
@@ -305,4 +306,33 @@ export function withLegacyMovement<T extends Pick<StockMovementEntry, "deltaMill
     beforeQty: movement.beforeMilli / MILLI_PER_UNIT,
     afterQty: movement.afterMilli / MILLI_PER_UNIT,
   };
+}
+
+/** Updates on-hand stock and its lot, then records the exact before/after balances. */
+export async function movePosStock(tx: Prisma.TransactionClient, input: {
+  productId: string;
+  batchId: string | null;
+  deltaMilli: number;
+  type: "SALE_POS" | "SALE_RETURN" | "CANCEL_RESTORE" | "DAMAGE_SHRINKAGE";
+  referenceId: string;
+  actorId: string;
+}) {
+  const { productId, batchId, deltaMilli } = input;
+  const product = await tx.product.update({
+    where: { id: productId },
+    data: { stockMilli: { increment: deltaMilli } },
+    select: { stockMilli: true, storeId: true },
+  });
+  if (batchId) {
+    await tx.batch.update({
+      where: { id: batchId, productId },
+      data: { qtyMilli: { increment: deltaMilli } },
+    });
+  }
+  await recordStockMovements(tx, [{
+    ...input,
+    storeId: product.storeId,
+    beforeMilli: product.stockMilli - deltaMilli,
+    afterMilli: product.stockMilli,
+  }]);
 }

@@ -122,7 +122,7 @@ describe.skipIf(!safeTestDb)("Retail core on PostgreSQL", () => {
 
   it("records a 375 milli-unit POS cash sale at net amount and replays it without another cashbook entry", async () => {
     const product = await db.product.create({
-      data: { name: "Loose grain", slug: testId, categorySlug: testId, unit: "kg", uom: "KG",
+      data: { name: "Loose grain", slug: testId, categorySlug: testId, storeId: testId, unit: "kg", uom: "KG",
         qtyStepMilli: 125, isLoose: true, price: 20000, mrp: 24000, stockMilli: 1000, openingStockMilli: 1000, emoji: "🌾" },
     });
     const code = `${testId}-barcode`;
@@ -139,7 +139,7 @@ describe.skipIf(!safeTestDb)("Retail core on PostgreSQL", () => {
     await db.product.update({ where: { id: product.id }, data: { trackBatch: true } });
     await db.batch.create({ data: { productId: product.id, batchNo: "expired",
       expiryDate: new Date("2020-01-01T00:00:00Z"), mrp: 24000, costPrice: 10000, qtyMilli: 1000 } });
-    expect((await send(375, `${testId}-expired`)).status).toBe(400);
+    expect((await send(375, `${testId}-expired`)).status).toBe(409);
     await db.batch.deleteMany({ where: { productId: product.id } });
     await db.product.update({ where: { id: product.id }, data: { trackBatch: false } });
     expect((await send(374, `${testId}-invalid`)).status).toBe(400);
@@ -148,7 +148,7 @@ describe.skipIf(!safeTestDb)("Retail core on PostgreSQL", () => {
     expect(response.status).toBe(201);
     const payload = await response.json();
     expect(payload.receipt.items).toMatchObject([{ quantity: 0.375, total: 7500 }]);
-    expect(payload.order.invoiceNumber).toMatch(/^SM\/\d{2}-\d{2}\/\d{6}$/);
+    expect(payload.order.invoiceNumber).toMatch(/^T99\/\d{2}-\d{2}\/\d{6}$/);
     expect(await db.order.findUnique({ where: { id: payload.order.id }, include: { items: true } })).toMatchObject({
       cashTendered: 10000, changeGiven: 2500, total: 7500,
       items: [{ qtyMilli: 375, quantity: 1, subtotal: 7500 }],
@@ -165,7 +165,7 @@ describe.skipIf(!safeTestDb)("Retail core on PostgreSQL", () => {
     expect(card.status).toBe(201);
     const cardSale = await card.json();
     expect(await db.cashbookEntry.findMany({ where: { refId: cardSale.order.id } })).toMatchObject([
-      { account: "UPI", direction: "IN", type: "SALE", amount: 2500 },
+      { account: "BANK", direction: "IN", type: "SALE", amount: 2500 },
     ]);
   });
 });
