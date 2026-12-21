@@ -17,6 +17,7 @@ interface CatalogState {
   flashDeals: FlashDeal[];
   bundles: Bundle[];
   config: StoreConfig;
+  minAppVersion: string | null;
   lastFetchedAt: number;
   refreshCatalog: (force?: boolean) => Promise<void>;
 }
@@ -45,6 +46,7 @@ export const useCatalogStore = create<CatalogState>()(
       flashDeals: [],
       bundles: [],
       config: DEFAULT_CONFIG,
+      minAppVersion: null,
       lastFetchedAt: 0,
       refreshCatalog: async (force = false) => {
         const { lastFetchedAt, products } = get();
@@ -64,7 +66,7 @@ export const useCatalogStore = create<CatalogState>()(
                 api.getProducts({ inStock: false }),
                 api.getFlashDeals(),
                 api.getBundles(),
-                api.getConfig(),
+                api.getConfigWithMeta(),
               ]);
 
             set({
@@ -73,7 +75,8 @@ export const useCatalogStore = create<CatalogState>()(
               products: prodsRes,
               flashDeals: dealsRes,
               bundles: bundlesRes,
-              config: cfgRes,
+              config: cfgRes.config,
+              minAppVersion: cfgRes.minAppVersion,
               lastFetchedAt: Date.now(),
             });
             useCartStore.getState().syncStockLimits(prodsRes);

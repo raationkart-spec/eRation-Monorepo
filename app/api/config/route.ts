@@ -21,7 +21,12 @@ export async function GET() {
       return { config, pincodes };
     });
 
-    return NextResponse.json(payload, { headers: CATALOG_CACHE_HEADERS });
+    const minAppVersion = process.env.MIN_APP_VERSION?.trim() || null;
+
+    return NextResponse.json(
+      { ...payload, minAppVersion },
+      { headers: CATALOG_CACHE_HEADERS }
+    );
   } catch (error) {
     console.error("GET /api/config error:", error);
     return NextResponse.json(

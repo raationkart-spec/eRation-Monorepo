@@ -63,16 +63,24 @@ export const api = {
    * Fetch store configuration
    */
   async getConfig(): Promise<StoreConfig> {
+    const { config } = await this.getConfigWithMeta();
+    return config;
+  },
+
+  async getConfigWithMeta(): Promise<{ config: StoreConfig; minAppVersion: string | null }> {
     try {
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/config`);
       if (res.ok) {
         const data = await res.json();
-        return data.config || DEFAULT_CONFIG;
+        return {
+          config: data.config || DEFAULT_CONFIG,
+          minAppVersion: typeof data.minAppVersion === "string" ? data.minAppVersion : null,
+        };
       }
     } catch (e) {
       console.log("API config fetch fallback:", e);
     }
-    return DEFAULT_CONFIG;
+    return { config: DEFAULT_CONFIG, minAppVersion: null };
   },
 
   /**
@@ -684,6 +692,72 @@ export const api = {
       return { success: false, added: [], skipped: [], error: data.error || "Failed to add list" };
     } catch (e: any) {
       return { success: false, added: [], skipped: [], error: e.message || "Network error" };
+    }
+  },
+
+  async registerDeviceToken(
+    expoPushToken: string,
+    platform: "android" | "ios" | "web",
+    authToken: string
+  ): Promise<boolean> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/device-token`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ expoPushToken, platform }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async unregisterDeviceToken(
+    expoPushToken: string | null | undefined,
+    authToken: string
+  ): Promise<boolean> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/device-token`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify(expoPushToken ? { expoPushToken } : {}),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async getProfile(
+    authToken?: string | null
+  ): Promise<{ id: string; name: string | null; email: string | null; phone: string | null; marketingOptIn: boolean } | null> {
+    if (!authToken) return null;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/profile`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.user ?? null;
+    } catch {
+      return null;
+    }
+  },
+
+  async updateMarketingOptIn(
+    marketingOptIn: boolean,
+    authToken?: string | null
+  ): Promise<boolean> {
+    if (!authToken) return false;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/profile`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ marketingOptIn }),
+      });
+      return res.ok;
+    } catch {
+      return false;
     }
   },
 

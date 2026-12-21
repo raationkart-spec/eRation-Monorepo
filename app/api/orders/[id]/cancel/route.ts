@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
 import { canAccessOrder, readOrderAccessToken, resolveRequester } from "@/lib/orders/access";
 import { releaseDeliverySlotAtomic } from "@/lib/deliverySlots";
+import { sendOrderStatusPush } from "@/lib/push/expoPush";
 
 export const maxDuration = 30;
 
@@ -124,6 +125,17 @@ export async function POST(
         },
       });
     });
+
+    if (updatedOrder.userId && updatedOrder.channel !== "POS") {
+      void sendOrderStatusPush({
+        orderId: updatedOrder.id,
+        orderNumber: updatedOrder.orderNumber,
+        userId: updatedOrder.userId,
+        status: "CANCELLED",
+      }).catch((err) => {
+        logger.error({ err, orderId: updatedOrder.id }, "Customer cancel push failed");
+      });
+    }
 
     return NextResponse.json({ order: updatedOrder });
   } catch (error) {
