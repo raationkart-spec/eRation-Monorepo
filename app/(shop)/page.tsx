@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { legalLinks } from "@/lib/storeInfo";
 import { useCatalog } from "@/lib/store";
 import { BannerCarousel } from "@/components/BannerCarousel";
 import { CategoryChip } from "@/components/CategoryChip";
@@ -68,15 +70,16 @@ export default function HomePage() {
       <footer className="mt-8 border-t border-slate-100 pt-6 pb-4 text-center text-xs text-slate-400">
         <p className="font-bold text-slate-600">Semart • Siliguri</p>
         <p className="mt-1 text-2xs">Daily groceries & essentials delivered fast across Siliguri.</p>
-        <div className="mt-3 flex items-center justify-center gap-4 text-2xs font-semibold">
-          <a href="/terms" className="text-slate-500 underline hover:text-orange-500">
-            Terms of Service
-          </a>
-          <span>•</span>
-          <a href="/privacy" className="text-slate-500 underline hover:text-orange-500">
-            Privacy Policy
-          </a>
-        </div>
+        <nav
+          aria-label="Legal"
+          className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-2xs font-semibold"
+        >
+          {legalLinks.map((l) => (
+            <Link key={l.href} href={l.href} className="text-slate-500 underline hover:text-orange-500">
+              {l.label}
+            </Link>
+          ))}
+        </nav>
         <p className="mt-3 text-[10px] text-slate-300">© 2026 Semart. All rights reserved.</p>
       </footer>
     </div>

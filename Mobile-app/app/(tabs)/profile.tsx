@@ -12,14 +12,24 @@ import {
   StatusBar,
 } from "react-native";
 import { useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { User, MapPin, Package, PhoneCall, LogOut, Plus, Check, Trash2, Pencil } from "lucide-react-native";
+import { User, MapPin, Package, PhoneCall, LogOut, ShieldCheck, FileText, RotateCcw, Store, Plus, Check, Trash2, Pencil } from "lucide-react-native";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 
 import { useAuthStore } from "../../store/useAuthStore";
 import { useShopStore } from "../../store/useShopStore";
-import { api } from "../../lib/api";
+import { api, API_BASE_URL } from "../../lib/api";
 import { Toast } from "../../components/Toast";
+
+const WEB_BASE_URL = API_BASE_URL;
+
+const LEGAL_LINKS = [
+  { path: "/legal/seller-info", label: "Seller Information", Icon: Store },
+  { path: "/legal/privacy", label: "Privacy Policy", Icon: ShieldCheck },
+  { path: "/legal/terms", label: "Terms of Sale (COD)", Icon: FileText },
+  { path: "/legal/refunds", label: "Returns & Refunds", Icon: RotateCcw },
+];
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -43,6 +53,28 @@ export default function ProfileScreen() {
   const [editedName, setEditedName] = useState(user?.name || "");
   const [savingName, setSavingName] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [deleteText, setDeleteText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  const handleDeleteAccount = async () => {
+    if (deleteText !== "DELETE" || !authToken) return;
+    setDeleting(true);
+    const result = await api.deleteAccount(authToken);
+    setDeleting(false);
+    if (!result.success) {
+      setToastMessage(result.error || "Could not delete account");
+      return;
+    }
+    try {
+      await GoogleSignin.signOut();
+    } catch {
+      // ignore
+    }
+    setDeleteModalVisible(false);
+    logout();
+    router.replace("/login");
+  };
 
   // Address Form State (Empty by default)
   const [label, setLabel] = useState("Home");
@@ -246,6 +278,25 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        {/* Legal & Support */}
+        <View style={styles.sectionCard}>
+          <View style={[styles.sectionHeaderLeft, { marginBottom: 6 }]}>
+            <Text style={styles.sectionTitle}>Legal & Support</Text>
+          </View>
+          {LEGAL_LINKS.map((item, i) => (
+            <View key={item.path}>
+              {i > 0 ? <View style={styles.divider} /> : null}
+              <TouchableOpacity
+                style={styles.linkRow}
+                onPress={() => WebBrowser.openBrowserAsync(`${WEB_BASE_URL}${item.path}`)}
+              >
+                <item.Icon size={18} color="#0f172a" />
+                <Text style={styles.linkText}>{item.label}</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+        </View>
+
         {/* Logout Action */}
         <TouchableOpacity
           style={styles.logoutBtn}
@@ -262,6 +313,17 @@ export default function ProfileScreen() {
         >
           <LogOut size={16} color="#dc2626" />
           <Text style={styles.logoutText}>Log Out</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.deleteLink}
+          onPress={() => {
+            setDeleteText("");
+            setDeleteModalVisible(true);
+          }}
+        >
+          <Trash2 size={13} color="#94a3b8" />
+          <Text style={styles.deleteLinkText}>Delete my account</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -327,6 +389,43 @@ export default function ProfileScreen() {
 
               <TouchableOpacity style={styles.saveBtn} onPress={handleSaveAddress}>
                 <Text style={styles.saveBtnText}>Save Address</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Delete Account Modal */}
+      <Modal visible={deleteModalVisible} animationType="fade" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Delete your account?</Text>
+            <Text style={{ fontSize: 12, color: "#475569", marginBottom: 12, lineHeight: 18 }}>
+              This permanently removes your profile, addresses and sign-in. Past orders are kept
+              for accounting with your name and phone masked. This cannot be undone.
+            </Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Type DELETE to confirm"
+              value={deleteText}
+              onChangeText={setDeleteText}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setDeleteModalVisible(false)}
+                disabled={deleting}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.saveBtn, { backgroundColor: "#dc2626", opacity: deleteText === "DELETE" && !deleting ? 1 : 0.4 }]}
+                onPress={handleDeleteAccount}
+                disabled={deleteText !== "DELETE" || deleting}
+              >
+                <Text style={styles.saveBtnText}>{deleting ? "Deleting..." : "Delete account"}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -623,6 +722,18 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: "#f1f5f9",
     marginVertical: 4,
+  },
+  deleteLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 14,
+  },
+  deleteLinkText: {
+    color: "#94a3b8",
+    fontSize: 12,
+    fontWeight: "700",
   },
   logoutBtn: {
     flexDirection: "row",

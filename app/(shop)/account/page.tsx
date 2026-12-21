@@ -12,8 +12,13 @@ import {
   Settings,
   Star,
   Mail,
+  ShieldCheck,
+  FileText,
+  RotateCcw,
+  Store,
 } from "lucide-react";
 import { useAuth } from "@/lib/store";
+import { DeleteAccountButton } from "@/components/legal/DeleteAccountButton";
 import { EmptyState } from "@/components/misc";
 import { Skel } from "@/components/skeletons";
 import { useHydrated } from "@/lib/useHydrated";
@@ -142,6 +147,18 @@ export default function AccountPage() {
         />
       </section>
 
+      <section>
+        <h2 className="mb-2 px-1 text-xs font-extrabold uppercase tracking-wide text-slate-400">
+          Legal &amp; Support
+        </h2>
+        <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm divide-y divide-slate-100">
+          <MenuItem href="/legal/seller-info" icon={<Store size={20} />} label="Seller Information" />
+          <MenuItem href="/legal/privacy" icon={<ShieldCheck size={20} />} label="Privacy Policy" />
+          <MenuItem href="/legal/terms" icon={<FileText size={20} />} label="Terms of Sale (COD)" />
+          <MenuItem href="/legal/refunds" icon={<RotateCcw size={20} />} label="Returns & Refunds" />
+        </div>
+      </section>
+
       {/* Logout Button in soft red */}
       <div>
         <button
@@ -151,6 +168,8 @@ export default function AccountPage() {
           <LogOut size={18} /> Logout
         </button>
       </div>
+
+      <DeleteAccountButton />
 
       <p className="text-center text-2xs font-semibold text-slate-400">
         Semart Instant Grocery Platform · v1.0
