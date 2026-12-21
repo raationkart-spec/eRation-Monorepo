@@ -34,9 +34,11 @@ yarn-error.log*
 # editor
 .idea
 
-# mobile build outputs
+# mobile build outputs and signing secrets
 *.apk
 *.aab
+*.keystore
+Mobile-app/release-keystore.b64
 quickcart-apk/
 quickcart-aab/
 
