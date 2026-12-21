@@ -8,12 +8,13 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "test": "node src/escpos/encoder.test.js && node src/labels/labels.test.js",
+    "test": "node src/escpos/encoder.test.js && node src/labels/labels.test.js && node src/offline/offline.test.js",
     "dist": "electron-builder --win",
     "dist:portable": "electron-builder --win portable"
   },
   "dependencies": {
     "@sentry/electron": "^8.5.0",
+    "better-sqlite3": "^11.8.1",
     "electron-updater": "^6.3.9"
   },
   "devDependencies": {

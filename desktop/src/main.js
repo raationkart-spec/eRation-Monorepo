@@ -56,7 +56,13 @@ const {
   safeFormatCurrency,
   safeFormatQuantity,
   sanitizeReceiptData,
+  sanitizeSearchQuery,
+  sanitizeBarcode,
+  validateQueueSalePayload,
+  validateHeldBillId,
+  validateHeldBillInput,
 } = require("./validation");
+const { createOfflineService } = require("./offline");
 const { createDisplayWindowManager } = require("./displayWindow");
 const { SerializedPrintQueue } = require("./printQueue");
 const { createDesktopUpdater } = require("./updater");
@@ -851,4 +857,82 @@ ipcMain.handle("pos:install-update-now", (event) => {
   return desktopUpdater
     ? desktopUpdater.installNow()
     : { success: false, error: "Updater is not initialized" };
+});
+
+// 6. Offline POS SQLite & Sync Engine IPC
+let offlineService = null;
+function getOfflineService() {
+  if (!offlineService) {
+    offlineService = createOfflineService({
+      dbPath: path.join(app.getPath("userData"), "pos-offline.db"),
+      getConfig: () => {
+        const settings = readStoredSettings();
+        let baseUrl = "";
+        try {
+          baseUrl = new URL(getTargetUrl()).origin;
+        } catch {
+          baseUrl = "";
+        }
+        return {
+          baseUrl,
+          terminalId: settings.terminalId,
+          terminalToken: settings.terminalToken || process.env.POS_TERMINAL_TOKEN || null,
+        };
+      },
+      onEvent: (evt) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("pos:offline:sync-event", evt);
+        }
+      },
+    });
+    offlineService.startSync();
+  }
+  return offlineService;
+}
+
+ipcMain.handle("pos:offline:get-catalog", (event) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  return getOfflineService().getCatalog();
+});
+
+ipcMain.handle("pos:offline:search-products", (event, q) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  return getOfflineService().searchProducts(sanitizeSearchQuery(q));
+});
+
+ipcMain.handle("pos:offline:find-by-barcode", (event, code) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  const clean = sanitizeBarcode(code);
+  if (!clean) return null;
+  return getOfflineService().findByBarcode(clean);
+});
+
+ipcMain.handle("pos:offline:queue-sale", (event, payload) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  const check = validateQueueSalePayload(payload);
+  if (!check.valid) throw new Error(check.error);
+  return getOfflineService().queueSale(payload);
+});
+
+ipcMain.handle("pos:offline:get-sync-status", (event) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  return getOfflineService().getSyncStatus();
+});
+
+ipcMain.handle("pos:offline:list-held-bills", (event) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  return getOfflineService().listHeldBills();
+});
+
+ipcMain.handle("pos:offline:save-held-bill", (event, bill) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  const check = validateHeldBillInput(bill);
+  if (!check.valid) throw new Error(check.error);
+  return getOfflineService().saveHeldBill(check.sanitized);
+});
+
+ipcMain.handle("pos:offline:delete-held-bill", (event, id) => {
+  if (!isSenderAuthorized(event)) throw new Error("Unauthorized IPC sender origin");
+  if (!validateHeldBillId(id)) throw new Error("Invalid held bill id");
+  return getOfflineService().deleteHeldBill(id.trim());
 });

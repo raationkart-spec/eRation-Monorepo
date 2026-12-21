@@ -64,6 +64,28 @@ export const posSaleSchema = shiftRef.extend({
     "Only CASH requires a tenderedAmount")).max(20),
   notes: note.optional(),
   shortChangeWriteOff: paise.optional(),
+  isOffline: z.boolean().optional(),
+  offlineInvoiceNumber: z.string().trim().min(1).max(64).optional(),
+  createdAtClient: z
+    .string()
+    .trim()
+    .refine((v) => !Number.isNaN(Date.parse(v)), "createdAtClient must be a valid ISO timestamp")
+    .optional(),
+}).superRefine((data, ctx) => {
+  if (data.isOffline && !data.offlineInvoiceNumber) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["offlineInvoiceNumber"],
+      message: "offlineInvoiceNumber is required for offline sales",
+    });
+  }
+  if (data.isOffline && !data.createdAtClient) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["createdAtClient"],
+      message: "createdAtClient is required for offline sales",
+    });
+  }
 });
 
 export const posReturnSchema = shiftRef.extend({

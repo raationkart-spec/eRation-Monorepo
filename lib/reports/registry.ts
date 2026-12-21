@@ -9,6 +9,7 @@ import { cashflowStatement } from "./definitions/cashflow-statement";
 import { dayBook } from "./definitions/day-book";
 import { stockSummary } from "./definitions/stock-summary";
 import { stockLedger } from "./definitions/stock-ledger";
+import { negativeStock } from "./definitions/negative-stock";
 import { partyAgeing } from "./definitions/party-ageing";
 import { expensePetty } from "./definitions/expense-petty";
 import { monthlyPnl } from "./definitions/monthly-pnl";
@@ -28,6 +29,7 @@ const all: ReportDefinition<any>[] = [
   paymentModes,
   stockSummary,
   stockLedger,
+  negativeStock,
   partyAgeing,
   riderCod,
 ];

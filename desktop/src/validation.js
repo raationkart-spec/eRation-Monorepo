@@ -298,6 +298,74 @@ function sanitizeReceiptData(receipt) {
   };
 }
 
+function sanitizeSearchQuery(q) {
+  if (typeof q !== "string") return "";
+  return q.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 120);
+}
+
+function sanitizeBarcode(code) {
+  if (typeof code !== "string") return "";
+  const clean = code.replace(/[\x00-\x1F\x7F]/g, "").trim();
+  if (!clean || clean.length > 64) return "";
+  return clean;
+}
+
+function validateQueueSalePayload(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { valid: false, error: "Sale payload must be a non-null object" };
+  }
+  if (typeof payload.terminalId !== "string" || !payload.terminalId.trim()) {
+    return { valid: false, error: "terminalId is required" };
+  }
+  if (typeof payload.shiftId !== "string" || !payload.shiftId.trim()) {
+    return { valid: false, error: "shiftId is required" };
+  }
+  if (!Array.isArray(payload.lines) || payload.lines.length === 0 || payload.lines.length > 100) {
+    return { valid: false, error: "lines must contain 1 to 100 items" };
+  }
+  for (const line of payload.lines) {
+    if (!line || typeof line.productId !== "string" || !line.productId.trim()) {
+      return { valid: false, error: "Each line requires a valid productId" };
+    }
+    if (!Number.isInteger(line.qtyMilli) || line.qtyMilli <= 0) {
+      return { valid: false, error: "Each line requires a positive integer qtyMilli" };
+    }
+  }
+  if (!Array.isArray(payload.payments) || payload.payments.length > 20) {
+    return { valid: false, error: "payments must be an array of at most 20 entries" };
+  }
+  return { valid: true };
+}
+
+function validateHeldBillId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id.trim());
+}
+
+function validateHeldBillInput(bill) {
+  if (!bill || typeof bill !== "object" || Array.isArray(bill)) {
+    return { valid: false, error: "Held bill must be an object" };
+  }
+  if (!validateHeldBillId(bill.id)) {
+    return { valid: false, error: "Invalid held bill id" };
+  }
+  if (bill.label !== undefined && bill.label !== null) {
+    if (typeof bill.label !== "string" || bill.label.length > 80) {
+      return { valid: false, error: "Held bill label must be a string up to 80 chars" };
+    }
+  }
+  if (!bill.payload || typeof bill.payload !== "object" || Array.isArray(bill.payload)) {
+    return { valid: false, error: "Held bill payload must be an object" };
+  }
+  return {
+    valid: true,
+    sanitized: {
+      id: bill.id.trim(),
+      label: bill.label ? bill.label.replace(/[\x00-\x1F\x7F]/g, "").trim() : null,
+      payload: bill.payload,
+    },
+  };
+}
+
 module.exports = {
   ALLOWED_PAPER_WIDTHS,
   ALLOWED_PRINT_MODES,
@@ -312,4 +380,9 @@ module.exports = {
   safeFormatCurrency,
   safeFormatQuantity,
   sanitizeReceiptData,
+  sanitizeSearchQuery,
+  sanitizeBarcode,
+  validateQueueSalePayload,
+  validateHeldBillId,
+  validateHeldBillInput,
 };
