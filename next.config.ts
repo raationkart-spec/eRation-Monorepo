@@ -42,6 +42,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // pdfkit reads its bundled font metrics from disk; keep it out of the server bundle.
+  serverExternalPackages: ["pdfkit"],
   images: {
     minimumCacheTTL: 31536000,
     remotePatterns: [
