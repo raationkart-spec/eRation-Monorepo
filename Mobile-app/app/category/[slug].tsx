@@ -1,12 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   View,
   Text,
   StyleSheet,
   SafeAreaView,
-  ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
+  FlatList,
   Platform,
   StatusBar,
 } from "react-native";
@@ -24,12 +23,15 @@ import {
   LayoutGrid,
 } from "lucide-react-native";
 
-import { ProductCard } from "../../components/ProductCard";
+import { ProductCard, PRODUCT_CARD_HEIGHT } from "../../components/ProductCard";
+import { ProductGridSkeleton } from "../../components/Skeleton";
 import { UnserviceableLocationView } from "../../components/UnserviceableLocationView";
 import { PincodeModal } from "../../components/PincodeModal";
 import { Toast } from "../../components/Toast";
 import { useLocationStore } from "../../store/useLocationStore";
 import { useCatalogStore } from "../../store/useCatalogStore";
+import { SEMART_COLORS, SPACING, TABULAR_NUMS } from "../../lib/theme";
+import type { Product } from "../../lib/types";
 
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; color: string }>> = {
   "fruits-vegetables": Apple,
@@ -51,7 +53,10 @@ export default function SingleCategoryScreen() {
   const [locationModalVisible, setLocationModalVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
+  const topPadding = Math.max(
+    insets.top,
+    Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12
+  );
 
   const allCategories = useCatalogStore((s) => s.categories);
   const allProducts = useCatalogStore((s) => s.products);
@@ -71,23 +76,53 @@ export default function SingleCategoryScreen() {
   }, [refreshCatalog, slug]);
 
   const category = allCategories.find((c) => c.slug === slug) || null;
-  const products = allProducts.filter(
-    (p) =>
-      p.isActive &&
-      (p.categorySlug === slug ||
-        (slug === "fruits-vegetables" && p.categorySlug === "fruits-veg"))
+  const products = useMemo(
+    () =>
+      allProducts.filter(
+        (p) =>
+          p.isActive &&
+          (p.categorySlug === slug ||
+            (slug === "fruits-vegetables" && p.categorySlug === "fruits-veg"))
+      ),
+    [allProducts, slug]
   );
 
   const IconComp = (slug && CATEGORY_ICON_MAP[slug]) || LayoutGrid;
 
+  const renderProduct = useCallback(
+    ({ item }: { item: Product }) => (
+      <View style={styles.gridItem}>
+        <ProductCard product={item} />
+      </View>
+    ),
+    []
+  );
+
+  const getItemLayout = useCallback(
+    (_: ArrayLike<Product> | null | undefined, index: number) => {
+      const row = Math.floor(index / 2);
+      return {
+        length: PRODUCT_CARD_HEIGHT,
+        offset: PRODUCT_CARD_HEIGHT * row,
+        index,
+      };
+    },
+    []
+  );
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <ArrowLeft size={20} color="#0f172a" />
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <ArrowLeft size={20} color={SEMART_COLORS.navy} />
         </TouchableOpacity>
         <View style={styles.headerTitleWrapper}>
-          <IconComp size={18} color="#ea580c" />
+          <IconComp size={18} color={SEMART_COLORS.orange} />
           <Text style={styles.headerTitle}>{category?.name || "Category"}</Text>
         </View>
       </View>
@@ -98,24 +133,35 @@ export default function SingleCategoryScreen() {
         />
       ) : loading && products.length === 0 ? (
         <View style={styles.loadingBox}>
-          <ActivityIndicator size="large" color="#ea580c" />
+          <ProductGridSkeleton count={6} />
+        </View>
+      ) : products.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyEmoji}>🧺</Text>
+          <Text style={styles.emptyTitle}>Is category mein abhi koi item nahi</Text>
+          <Text style={styles.emptySub}>Check back soon or browse other categories.</Text>
         </View>
       ) : (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          <View style={styles.metaRow}>
-            <Text style={styles.metaText}>
-              Showing {products.length} {products.length === 1 ? "product" : "products"}
-            </Text>
-          </View>
-
-          <View style={styles.productGrid}>
-            {products.map((product) => (
-              <View key={product.id} style={styles.gridItem}>
-                <ProductCard product={product} />
-              </View>
-            ))}
-          </View>
-        </ScrollView>
+        <FlatList
+          data={products}
+          keyExtractor={(item) => item.id}
+          renderItem={renderProduct}
+          numColumns={2}
+          getItemLayout={getItemLayout}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          removeClippedSubviews
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          ListHeaderComponent={
+            <View style={styles.metaRow}>
+              <Text style={styles.metaText}>
+                Showing {products.length} {products.length === 1 ? "product" : "products"}
+              </Text>
+            </View>
+          }
+        />
       )}
 
       {/* Pincode Modal */}
@@ -133,20 +179,23 @@ export default function SingleCategoryScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#f8fafc",
+    backgroundColor: SEMART_COLORS.surface,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    backgroundColor: SEMART_COLORS.white,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
     borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
-    gap: 12,
+    borderBottomColor: SEMART_COLORS.line,
+    gap: SPACING.sm,
   },
   backBtn: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   headerTitleWrapper: {
     flexDirection: "row",
@@ -156,30 +205,47 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 16,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   loadingBox: {
     flex: 1,
+    padding: SPACING.md,
+  },
+  emptyBox: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    padding: SPACING.xxl,
+  },
+  emptyEmoji: {
+    fontSize: 40,
+    marginBottom: SPACING.sm,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: "900",
+    color: SEMART_COLORS.navy,
+    textAlign: "center",
+  },
+  emptySub: {
+    fontSize: 13,
+    color: SEMART_COLORS.muted,
+    textAlign: "center",
+    marginTop: SPACING.xs,
   },
   scrollContent: {
-    padding: 12,
-    paddingBottom: 40,
+    padding: SPACING.md,
+    paddingBottom: 90,
   },
   metaRow: {
-    marginBottom: 8,
-    paddingHorizontal: 4,
+    marginBottom: SPACING.sm,
+    paddingHorizontal: SPACING.xs,
   },
   metaText: {
+    ...TABULAR_NUMS,
     fontSize: 12,
     fontWeight: "700",
-    color: "#94a3b8",
-  },
-  productGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    marginHorizontal: -4,
+    color: SEMART_COLORS.muted,
   },
   gridItem: {
     width: "50%",

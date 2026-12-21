@@ -24,6 +24,7 @@ import { BillSummary } from "../components/BillSummary";
 import { Toast } from "../components/Toast";
 import { api } from "../lib/api";
 import { formatMoney } from "../lib/format";
+import { SEMART_COLORS, TABULAR_NUMS, SHADOWS } from "../lib/theme";
 import type { Product, PaymentMethod, Order, Address } from "../lib/types";
 
 export default function CheckoutScreen() {
@@ -139,7 +140,7 @@ export default function CheckoutScreen() {
 
   const itemTotal = cartProductMap.reduce((acc, { item, product }) => {
     const price = item.overridePrice ?? product.price;
-    return acc + price * item.quantity;
+    return acc + Math.round(price * item.quantity);
   }, 0);
 
   const deliveryFee = storeFees.deliveryFee;
@@ -248,7 +249,7 @@ export default function CheckoutScreen() {
           price,
           mrp: product.mrp,
           quantity: item.quantity,
-          subtotal: price * item.quantity,
+          subtotal: Math.round(price * item.quantity),
         };
       });
 
@@ -479,21 +480,26 @@ export default function CheckoutScreen() {
         {/* Payment Method Card */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <CreditCard size={18} color="#f65a0a" />
-            <Text style={styles.cardTitle}>Payment Method</Text>
+            <CreditCard size={18} color={SEMART_COLORS.orange} />
+            <Text style={styles.cardTitle}>Pay at Delivery (COD / UPI at Door)</Text>
           </View>
 
           <TouchableOpacity
             style={[styles.payOption, styles.payOptionActive]}
             onPress={() => setPaymentMethod("COD")}
-            activeOpacity={0.8}
+            activeOpacity={0.85}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: true }}
+            accessibilityLabel="Pay on delivery by cash or UPI QR at your doorstep"
           >
             <View style={[styles.radio, styles.radioSelected]}>
               <Check size={12} color="#ffffff" />
             </View>
-            <View>
-              <Text style={styles.payOptionTitle}>Cash on Delivery (COD)</Text>
-              <Text style={styles.payOptionSub}>Pay cash or UPI at doorstep on delivery</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.payOptionTitle}>Cash or UPI at Doorstep</Text>
+              <Text style={styles.payOptionSub}>
+                Pay cash or scan our rider's UPI QR (GPay / PhonePe / Paytm) when your order arrives. No online prepayment needed.
+              </Text>
             </View>
           </TouchableOpacity>
         </View>
@@ -645,7 +651,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backBtn: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   headerTitle: {
     fontSize: 16,
@@ -914,16 +923,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    ...SHADOWS.bar,
   },
   totalBox: {},
   totalTitle: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#94a3b8",
+    color: "#64748b",
     textTransform: "uppercase",
   },
   totalValue: {
-    fontSize: 18,
+    ...TABULAR_NUMS,
+    fontSize: 19,
     fontWeight: "900",
     color: "#f65a0a",
   },
@@ -931,7 +942,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#f65a0a",
     borderRadius: 14,
     paddingHorizontal: 22,
-    paddingVertical: 12,
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,

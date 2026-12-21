@@ -12,7 +12,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronDown, Search, User, Mic, MapPin, Zap } from "lucide-react-native";
 import { useLocationStore } from "../store/useLocationStore";
-import { SEMART_COLORS } from "../lib/theme";
+import { SEMART_COLORS, SPACING, RADII } from "../lib/theme";
 
 const SEMART_LOGO = require("../assets/semart-logo.png");
 
@@ -38,6 +38,8 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
           style={styles.brandRow}
           onPress={() => router.push("/(tabs)")}
           activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Semart Home"
         >
           <Image source={SEMART_LOGO} style={styles.brandLogo} resizeMode="contain" />
           <Text style={styles.brandText}>
@@ -46,7 +48,7 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
         </TouchableOpacity>
 
         <View style={styles.topRight}>
-          <View style={styles.deliveryBadge}>
+          <View style={styles.deliveryBadge} accessibilityLabel="10 minute delivery">
             <Zap size={11} color={SEMART_COLORS.orange} fill={SEMART_COLORS.orange} />
             <Text style={styles.deliveryTag}>10 min</Text>
           </View>
@@ -55,6 +57,8 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
             style={styles.avatarBtn}
             onPress={() => router.push("/(tabs)/profile")}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Account and Profile"
           >
             <User size={18} color={SEMART_COLORS.navy} />
           </TouchableOpacity>
@@ -64,13 +68,18 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
       <TouchableOpacity
         style={styles.locationBtn}
         onPress={onOpenLocationModal}
-        activeOpacity={0.8}
+        activeOpacity={0.75}
+        hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+        accessibilityRole="button"
+        accessibilityLabel={`Delivery location ${pincode} ${city}. Tap to change`}
       >
-        <MapPin size={14} color={SEMART_COLORS.orange} />
-        <Text style={styles.pincodeText} numberOfLines={1}>
-          {pincode} · {city}
-        </Text>
-        <ChevronDown size={14} color={SEMART_COLORS.muted} />
+        <View style={styles.locationChip}>
+          <MapPin size={13} color={SEMART_COLORS.orange} />
+          <Text style={styles.pincodeText} numberOfLines={1}>
+            {pincode} · {city}
+          </Text>
+          <ChevronDown size={14} color={SEMART_COLORS.muted} />
+        </View>
       </TouchableOpacity>
 
       {showSearch ? (
@@ -79,14 +88,19 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
             style={styles.searchTapArea}
             onPress={() => router.push("/search")}
             activeOpacity={0.85}
+            accessibilityRole="search"
+            accessibilityLabel="Search groceries like milk, tea, dal, pasta"
           >
             <Search size={16} color={SEMART_COLORS.muted} />
-            <Text style={styles.searchPlaceholder}>Search milk, tea, dal, pasta…</Text>
+            <Text style={styles.searchPlaceholder} numberOfLines={1}>
+              Search milk, atta, tea, dal…
+            </Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.voiceBtn}
             onPress={() => router.push("/search?autoVoice=1")}
             activeOpacity={0.75}
+            hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             accessibilityLabel="Voice Search"
             accessibilityRole="button"
           >
@@ -101,7 +115,7 @@ export function Header({ onOpenLocationModal, showSearch = true }: HeaderProps) 
 const styles = StyleSheet.create({
   container: {
     backgroundColor: SEMART_COLORS.white,
-    paddingHorizontal: 18,
+    paddingHorizontal: SPACING.lg,
     paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: SEMART_COLORS.line,
@@ -116,6 +130,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
+    minHeight: 40,
   },
   brandLogo: {
     width: 30,
@@ -144,7 +159,7 @@ const styles = StyleSheet.create({
     borderColor: SEMART_COLORS.orangeSoftBorder,
     paddingHorizontal: 9,
     paddingVertical: 5,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
   },
   deliveryTag: {
     fontSize: 11,
@@ -152,11 +167,21 @@ const styles = StyleSheet.create({
     color: SEMART_COLORS.orange,
   },
   locationBtn: {
+    marginTop: 6,
+    alignSelf: "flex-start",
+    minHeight: 34,
+    justifyContent: "center",
+  },
+  locationChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    marginTop: 8,
-    paddingVertical: 2,
+    backgroundColor: SEMART_COLORS.surface,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.line,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   pincodeText: {
     flexShrink: 1,
@@ -165,9 +190,9 @@ const styles = StyleSheet.create({
     color: SEMART_COLORS.navy,
   },
   avatarBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: SEMART_COLORS.white,
     borderWidth: 1,
     borderColor: SEMART_COLORS.line,
@@ -180,11 +205,11 @@ const styles = StyleSheet.create({
     backgroundColor: SEMART_COLORS.searchBg,
     borderWidth: 1,
     borderColor: SEMART_COLORS.line,
-    borderRadius: 14,
+    borderRadius: RADII.md + 2,
     paddingLeft: 14,
-    paddingRight: 6,
-    height: 44,
-    marginTop: 12,
+    paddingRight: 5,
+    height: 46,
+    marginTop: 10,
   },
   searchTapArea: {
     flex: 1,
@@ -194,16 +219,17 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   voiceBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: RADII.sm + 2,
     backgroundColor: SEMART_COLORS.orangeSoftBg,
     alignItems: "center",
     justifyContent: "center",
   },
   searchPlaceholder: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: "600",
     color: SEMART_COLORS.muted,
+    flex: 1,
   },
 });

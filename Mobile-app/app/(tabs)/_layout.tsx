@@ -3,10 +3,12 @@ import { Tabs } from "expo-router";
 import { View, Text, StyleSheet } from "react-native";
 import { Home, LayoutGrid, ShoppingBag, Package } from "lucide-react-native";
 import { useCartStore } from "../../store/useCartStore";
+import { getCartBadgeCount } from "../../lib/format";
+import { SEMART_COLORS } from "../../lib/theme";
 
 export default function TabLayout() {
   const items = useCartStore((s) => s.items);
-  const cartCount = items.reduce((acc, item) => acc + item.quantity, 0);
+  const cartCount = getCartBadgeCount(items);
 
   return (
     <Tabs

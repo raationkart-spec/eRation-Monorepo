@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -7,7 +7,7 @@ import {
   SafeAreaView,
   TouchableOpacity,
   RefreshControl,
-  ActivityIndicator,
+  FlatList,
 } from "react-native";
 import { useRouter } from "expo-router";
 import {
@@ -19,7 +19,7 @@ import {
   Package,
   Snowflake,
   Wheat,
-  LayoutGrid,
+  RotateCw,
 } from "lucide-react-native";
 
 import { Header } from "../../components/Header";
@@ -30,13 +30,12 @@ import { BuyItAgain } from "../../components/BuyItAgain";
 import { FlashDeals } from "../../components/FlashDeals";
 import { ChefsChoiceBundle } from "../../components/ChefsChoiceBundle";
 import { ProductCard } from "../../components/ProductCard";
+import { HomeSkeleton } from "../../components/Skeleton";
 import { UnserviceableLocationView } from "../../components/UnserviceableLocationView";
 import { Toast } from "../../components/Toast";
 import { useCatalogStore } from "../../store/useCatalogStore";
-
 import { useLocationStore } from "../../store/useLocationStore";
-import { api } from "../../lib/api";
-import type { Banner, Category, FlashDeal, Product } from "../../lib/types";
+import { SEMART_COLORS, SPACING, RADII } from "../../lib/theme";
 
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; color: string }>> = {
   "fruits-vegetables": Apple,
@@ -84,35 +83,48 @@ export default function HomeScreen() {
   };
 
   useEffect(() => {
-    // Only detect location once when user initially opens the app
     initLocationOnAppLaunch();
     loadData(false);
   }, []);
 
   const onRefresh = () => {
     setRefreshing(true);
-    // Force refresh catalog data without resetting location
     loadData(true);
   };
 
-  const activeCategories = categories
-    .filter((c) => c.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const activeCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => c.isActive)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [categories]
+  );
 
-  // Group products by category & filter out empty categories
-  const categorySections = activeCategories
-    .map((cat) => ({
-      category: cat,
-      products: products.filter(
-        (p) =>
-          (p.categorySlug === cat.slug ||
-            (cat.slug === "fruits-vegetables" && p.categorySlug === "fruits-veg")) &&
-          p.isActive
-      ),
-    }))
-    .filter((s) => s.products.length > 0);
+  const featuredProducts = useMemo(
+    () => products.filter((p) => p.isActive && p.isFeatured),
+    [products]
+  );
 
-  const nonEmptyCategories = categorySections.map((s) => s.category);
+  const categorySections = useMemo(
+    () =>
+      activeCategories
+        .map((cat) => ({
+          category: cat,
+          products: products.filter(
+            (p) =>
+              (p.categorySlug === cat.slug ||
+                (cat.slug === "fruits-vegetables" && p.categorySlug === "fruits-veg")) &&
+              p.isActive
+          ),
+        }))
+        .filter((s) => s.products.length > 0),
+    [activeCategories, products]
+  );
+
+  const nonEmptyCategories = useMemo(
+    () => categorySections.map((s) => s.category),
+    [categorySections]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -123,16 +135,40 @@ export default function HomeScreen() {
           onOpenPincodeModal={() => setLocationModalVisible(true)}
         />
       ) : loading && products.length === 0 ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#ea580c" />
-          <Text style={styles.loadingText}>Fetching fresh groceries...</Text>
+        <ScrollView showsVerticalScrollIndicator={false}>
+          <HomeSkeleton />
+        </ScrollView>
+      ) : products.length === 0 ? (
+        <View style={styles.emptyState}>
+          <Text style={styles.emptyEmoji}>🛒</Text>
+          <Text style={styles.emptyTitle}>Store load nahi ho paya</Text>
+          <Text style={styles.emptySub}>
+            Check your internet connection and tap retry to load fresh groceries.
+          </Text>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => {
+              setLoading(true);
+              loadData(true);
+            }}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading store"
+          >
+            <RotateCw size={15} color={SEMART_COLORS.white} />
+            <Text style={styles.retryBtnText}>Retry</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#f65a0a"]} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[SEMART_COLORS.orange]}
+            />
           }
         >
           {/* Semart Cream Hero Card */}
@@ -161,9 +197,12 @@ export default function HomeScreen() {
                 style={styles.seeAllBtn}
                 onPress={() => router.push("/(tabs)/categories")}
                 activeOpacity={0.7}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="See all categories"
               >
                 <Text style={styles.seeAllText}>See all</Text>
-                <ChevronRight size={14} color="#f65a0a" />
+                <ChevronRight size={14} color={SEMART_COLORS.orange} />
               </TouchableOpacity>
             </View>
           ) : null}
@@ -171,6 +210,30 @@ export default function HomeScreen() {
 
           {/* Buy It Again */}
           <BuyItAgain products={products} />
+
+          {/* Featured Rail */}
+          {featuredProducts.length > 0 ? (
+            <View style={styles.featuredSection}>
+              <View style={styles.featuredHeader}>
+                <View style={styles.sectionTitleWrapper}>
+                  <Sparkles size={17} color={SEMART_COLORS.orange} />
+                  <Text style={styles.sectionTitle}>Semart Specials</Text>
+                </View>
+              </View>
+              <FlatList
+                horizontal
+                data={featuredProducts.slice(0, 10)}
+                keyExtractor={(item) => item.id}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.featuredRail}
+                renderItem={({ item }) => (
+                  <View style={styles.featuredCardWrap}>
+                    <ProductCard product={item} />
+                  </View>
+                )}
+              />
+            </View>
+          ) : null}
 
           {/* Flash Deals */}
           {flashDeals.length > 0 ? <FlashDeals deals={flashDeals} /> : null}
@@ -185,7 +248,7 @@ export default function HomeScreen() {
               <View key={section.category.id} style={styles.sectionContainer}>
                 <View style={styles.sectionHeader}>
                   <View style={styles.sectionTitleWrapper}>
-                    <IconComp size={18} color="#f65a0a" />
+                    <IconComp size={18} color={SEMART_COLORS.orange} />
                     <Text style={styles.sectionTitle}>{section.category.name}</Text>
                   </View>
 
@@ -193,9 +256,12 @@ export default function HomeScreen() {
                     style={styles.seeAllBtn}
                     onPress={() => router.push(`/category/${section.category.slug}`)}
                     activeOpacity={0.7}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`See all in ${section.category.name}`}
                   >
                     <Text style={styles.seeAllText}>See all</Text>
-                    <ChevronRight size={14} color="#f65a0a" />
+                    <ChevronRight size={14} color={SEMART_COLORS.orange} />
                   </TouchableOpacity>
                 </View>
 
@@ -228,30 +294,54 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
   },
-  loadingContainer: {
+  emptyState: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 20,
+    padding: SPACING.xxl,
   },
-  loadingText: {
-    marginTop: 12,
+  emptyEmoji: {
+    fontSize: 44,
+    marginBottom: SPACING.sm,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: "900",
+    color: SEMART_COLORS.navy,
+  },
+  emptySub: {
+    fontSize: 13,
+    color: SEMART_COLORS.muted,
+    textAlign: "center",
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.lg,
+  },
+  retryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: SEMART_COLORS.orange,
+    paddingHorizontal: SPACING.xl,
+    minHeight: 44,
+    borderRadius: RADII.md,
+  },
+  retryBtnText: {
+    color: SEMART_COLORS.white,
     fontSize: 14,
-    fontWeight: "700",
-    color: "#64748b",
+    fontWeight: "900",
   },
   scrollContent: {
     paddingBottom: 92,
-    paddingTop: 12,
+    paddingTop: SPACING.md,
   },
   heroCard: {
     marginHorizontal: 14,
-    backgroundColor: "#fff4e9",
-    borderRadius: 20,
+    backgroundColor: SEMART_COLORS.cream,
+    borderRadius: RADII.xl,
     borderWidth: 1,
-    borderColor: "#f2dfd0",
+    borderColor: SEMART_COLORS.orangeSoftBorder,
     paddingHorizontal: 18,
     paddingVertical: 18,
     flexDirection: "row",
@@ -267,32 +357,32 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "900",
     letterSpacing: 0.9,
-    color: "#f65a0a",
+    color: SEMART_COLORS.orange,
     marginBottom: 4,
   },
   heroTitle: {
     fontSize: 24,
     fontWeight: "900",
-    color: "#101b2d",
+    color: SEMART_COLORS.navy,
     lineHeight: 28,
     letterSpacing: -0.6,
   },
   heroAccent: {
-    color: "#f65a0a",
+    color: SEMART_COLORS.orange,
   },
   heroSub: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#748091",
+    color: SEMART_COLORS.muted,
     marginTop: 6,
   },
   heroArtCircle: {
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
     borderWidth: 1,
-    borderColor: "#f2dfd0",
+    borderColor: SEMART_COLORS.orangeSoftBorder,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -303,19 +393,32 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 16,
-    marginTop: 16,
+    paddingHorizontal: SPACING.lg,
+    marginTop: SPACING.lg,
+  },
+  featuredSection: {
+    marginTop: SPACING.lg,
+  },
+  featuredHeader: {
+    paddingHorizontal: SPACING.lg,
+    marginBottom: SPACING.sm,
+  },
+  featuredRail: {
+    paddingHorizontal: SPACING.md,
+  },
+  featuredCardWrap: {
+    width: 164,
   },
   sectionContainer: {
-    marginTop: 20,
-    paddingHorizontal: 12,
+    marginTop: SPACING.xl,
+    paddingHorizontal: SPACING.md,
   },
   sectionHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 4,
-    marginBottom: 8,
+    paddingHorizontal: SPACING.xs,
+    marginBottom: SPACING.sm,
   },
   sectionTitleWrapper: {
     flexDirection: "row",
@@ -325,18 +428,20 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 17,
     fontWeight: "900",
-    color: "#101b2d",
+    color: SEMART_COLORS.navy,
     letterSpacing: -0.3,
   },
   seeAllBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
+    minHeight: 32,
+    paddingHorizontal: 4,
   },
   seeAllText: {
     fontSize: 12.5,
     fontWeight: "800",
-    color: "#f65a0a",
+    color: SEMART_COLORS.orange,
   },
   productGrid: {
     flexDirection: "row",

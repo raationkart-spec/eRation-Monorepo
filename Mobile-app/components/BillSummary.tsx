@@ -1,7 +1,8 @@
 import React from "react";
 import { View, Text, StyleSheet } from "react-native";
-import { Truck, CheckCircle2 } from "lucide-react-native";
+import { Truck, Sparkles } from "lucide-react-native";
 import { formatMoney } from "../lib/format";
+import { SEMART_COLORS, RADII, SPACING, SHADOWS, TABULAR_NUMS } from "../lib/theme";
 import type { CartItem, Product } from "../lib/types";
 
 interface BillSummaryProps {
@@ -25,15 +26,29 @@ export function BillSummary({
   freeDeliveryThreshold = 39900, // ₹399
   platformFee = 200, // ₹2
 }: BillSummaryProps) {
-  const itemTotal = items.reduce((acc, item) => {
-    const prod = products.find((p) => p.id === item.productId) || item.product;
-    const price = item.overridePrice ?? prod?.price ?? 0;
-    return acc + price * item.quantity;
-  }, 0);
+  const { itemTotal, mrpSavings } = items.reduce(
+    (acc, item) => {
+      const prod = products.find((p) => p.id === item.productId) || item.product;
+      const price = item.overridePrice ?? prod?.price ?? 0;
+      const mrp = prod?.mrp ?? price;
+      const lineTotal = Math.round(price * item.quantity);
+      const lineMrp = Math.round(Math.max(mrp, price) * item.quantity);
+      return {
+        itemTotal: acc.itemTotal + lineTotal,
+        mrpSavings: acc.mrpSavings + Math.max(0, lineMrp - lineTotal),
+      };
+    },
+    { itemTotal: 0, mrpSavings: 0 }
+  );
+
+  const totalSavings = mrpSavings + appliedDiscount + appliedTokenDiscount;
 
   const isFreeDelivery = itemTotal >= freeDeliveryThreshold;
   const actualDeliveryFee = isFreeDelivery ? 0 : deliveryFee;
-  const progressPercent = Math.min(100, Math.round((itemTotal / freeDeliveryThreshold) * 100));
+  const progressPercent = Math.min(
+    100,
+    Math.round((itemTotal / Math.max(1, freeDeliveryThreshold)) * 100)
+  );
   const remainingForFree = Math.max(0, freeDeliveryThreshold - itemTotal);
 
   const grandTotal = Math.max(
@@ -43,20 +58,37 @@ export function BillSummary({
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>Bill Details</Text>
+      <View style={styles.titleRow}>
+        <Text style={styles.title}>Bill Details</Text>
+        {totalSavings > 0 ? (
+          <View style={styles.savedPill}>
+            <Sparkles size={12} color={SEMART_COLORS.green} />
+            <Text style={styles.savedPillText}>You saved {formatMoney(totalSavings)}</Text>
+          </View>
+        ) : null}
+      </View>
 
       {/* Free Delivery Nudge */}
-      <View style={styles.nudgeBox}>
+      <View style={[styles.nudgeBox, isFreeDelivery && styles.nudgeBoxFree]}>
         <View style={styles.nudgeHeader}>
-          <Truck size={16} color={isFreeDelivery ? "#16a34a" : "#ea580c"} />
+          <Truck
+            size={16}
+            color={isFreeDelivery ? SEMART_COLORS.green : SEMART_COLORS.orange}
+          />
           <Text style={[styles.nudgeText, isFreeDelivery && styles.freeText]}>
             {isFreeDelivery
-              ? "🎉 You unlocked FREE Delivery!"
-              : `Add ${formatMoney(remainingForFree)} more for FREE Delivery`}
+              ? "Free delivery unlocked!"
+              : `Add ${formatMoney(remainingForFree)} more for FREE delivery`}
           </Text>
         </View>
-        <View style={styles.progressBg}>
-          <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
+        <View style={[styles.progressBg, isFreeDelivery && styles.progressBgFree]}>
+          <View
+            style={[
+              styles.progressFill,
+              isFreeDelivery && styles.progressFillFree,
+              { width: `${progressPercent}%` },
+            ]}
+          />
         </View>
       </View>
 
@@ -64,6 +96,13 @@ export function BillSummary({
         <Text style={styles.label}>Item Total</Text>
         <Text style={styles.value}>{formatMoney(itemTotal)}</Text>
       </View>
+
+      {mrpSavings > 0 ? (
+        <View style={styles.row}>
+          <Text style={styles.discountLabel}>MRP Savings</Text>
+          <Text style={styles.discountValue}>-{formatMoney(mrpSavings)}</Text>
+        </View>
+      ) : null}
 
       <View style={styles.row}>
         <Text style={styles.label}>Delivery Fee</Text>
@@ -103,26 +142,54 @@ export function BillSummary({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 16,
-    padding: 16,
-    marginVertical: 8,
+    borderColor: SEMART_COLORS.line,
+    borderRadius: RADII.lg,
+    padding: SPACING.lg,
+    marginVertical: SPACING.sm,
+    ...SHADOWS.card,
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: SPACING.md,
+    gap: SPACING.sm,
   },
   title: {
     fontSize: 15,
     fontWeight: "900",
-    color: "#0f172a",
-    marginBottom: 12,
+    color: SEMART_COLORS.navy,
+  },
+  savedPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: SEMART_COLORS.greenBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.greenBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+  },
+  savedPillText: {
+    ...TABULAR_NUMS,
+    fontSize: 11,
+    fontWeight: "900",
+    color: SEMART_COLORS.green,
   },
   nudgeBox: {
-    backgroundColor: "#fff7ed",
-    borderRadius: 12,
+    backgroundColor: SEMART_COLORS.cream,
+    borderRadius: RADII.md,
     padding: 10,
-    marginBottom: 12,
+    marginBottom: SPACING.md,
     borderWidth: 1,
-    borderColor: "#ffedd5",
+    borderColor: SEMART_COLORS.orangeSoftBorder,
+  },
+  nudgeBoxFree: {
+    backgroundColor: SEMART_COLORS.greenBg,
+    borderColor: SEMART_COLORS.greenBorder,
   },
   nudgeHeader: {
     flexDirection: "row",
@@ -131,24 +198,31 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   nudgeText: {
-    fontSize: 11,
+    ...TABULAR_NUMS,
+    fontSize: 11.5,
     fontWeight: "800",
-    color: "#ea580c",
+    color: SEMART_COLORS.orangeDark,
   },
   freeText: {
-    color: "#16a34a",
+    color: SEMART_COLORS.green,
     fontWeight: "900",
   },
   progressBg: {
     height: 6,
-    backgroundColor: "#ffedd5",
+    backgroundColor: SEMART_COLORS.orangeSoftBorder,
     borderRadius: 3,
     overflow: "hidden",
   },
+  progressBgFree: {
+    backgroundColor: SEMART_COLORS.greenBorder,
+  },
   progressFill: {
     height: "100%",
-    backgroundColor: "#ea580c",
+    backgroundColor: SEMART_COLORS.orange,
     borderRadius: 3,
+  },
+  progressFillFree: {
+    backgroundColor: SEMART_COLORS.green,
   },
   row: {
     flexDirection: "row",
@@ -157,48 +231,52 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
   label: {
-    fontSize: 12,
-    color: "#64748b",
+    fontSize: 12.5,
+    color: SEMART_COLORS.muted,
     fontWeight: "600",
   },
   value: {
-    fontSize: 12,
-    color: "#0f172a",
+    ...TABULAR_NUMS,
+    fontSize: 12.5,
+    color: SEMART_COLORS.navy,
     fontWeight: "800",
   },
   discountLabel: {
-    fontSize: 12,
-    color: "#16a34a",
+    fontSize: 12.5,
+    color: SEMART_COLORS.green,
     fontWeight: "700",
   },
   discountValue: {
-    fontSize: 12,
-    color: "#16a34a",
+    ...TABULAR_NUMS,
+    fontSize: 12.5,
+    color: SEMART_COLORS.green,
     fontWeight: "900",
   },
   tokenDiscountLabel: {
-    fontSize: 12,
-    color: "#d97706",
+    fontSize: 12.5,
+    color: SEMART_COLORS.amber,
     fontWeight: "700",
   },
   tokenDiscountValue: {
-    fontSize: 12,
-    color: "#d97706",
+    ...TABULAR_NUMS,
+    fontSize: 12.5,
+    color: SEMART_COLORS.amber,
     fontWeight: "900",
   },
   divider: {
     height: 1,
-    backgroundColor: "#e2e8f0",
-    marginVertical: 8,
+    backgroundColor: SEMART_COLORS.line,
+    marginVertical: SPACING.sm,
   },
   totalLabel: {
-    fontSize: 15,
+    fontSize: 15.5,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   totalValue: {
-    fontSize: 16,
+    ...TABULAR_NUMS,
+    fontSize: 17,
     fontWeight: "900",
-    color: "#ea580c",
+    color: SEMART_COLORS.orange,
   },
 });
