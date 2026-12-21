@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] — POS Bulk Inventory Import, Barcodes & Full-Stack Hardening
 
 ### Added
+- **Pure Billing Totals & Cash Engine (P1-3, P2-A6)**:
+  - `lib/billing/errors.ts`: Typed `BillingError` and integer/bounds validation helpers.
+  - `lib/billing/totals.ts`: Pure TypeScript `computeLine`, `computeBill` (with largest-remainder bill discount apportionment, `NEAREST_RUPEE`/`NONE`/`DOWN_RUPEE` round-off, and `mrpSavings`), and `refundForReturnedQty` for exact partial/full returns on discounted lines.
+  - `lib/billing/cash.ts`: Pure TypeScript `computeChange`, `addTenderedNote`, `suggestChangeNotes` (with drawer availability), and `applyShortChange`.
+  - `tests/unit/billing-totals.test.ts` & `tests/unit/billing-cash.test.ts`: Exhaustive unit test suites including 22 hand-computed golden bills, partial return invariants, and cash denomination/short-change cases.
+  - `docs/BILLING_ENGINE.md`: API reference for the shared billing and cash engine.
 - **Vercel dependency resolution**: Pinned Vitest to `4.1.11`, compatible with the repository's `@types/node` 20.x range, so clean Vercel `npm install` no longer fails on Vitest 5 peer requirements.
 - **Product create/edit media**: Admin product forms now persist optional unique item codes and matching barcode metadata, explicitly clear barcode fields when the code is removed, and support up to 10 product images with primary-image selection, reordering, preview, removal, and legacy `imageUrl` compatibility. The additive `imageUrls` migration artifact is documented but not applied automatically.
 - **Prisma Schema & Neon Database Migration**: Added `itemCode String? @unique`, `barcode String?`, and `barcodeSymbology String?` to `Product` model. Created `InventoryImport` model with `ImportStatus` enum (`COMMITTED`, `ROLLED_BACK`, `FAILED`) and pre-import JSON snapshot audit storage. Pushed safely to Neon Postgres via Prisma.
