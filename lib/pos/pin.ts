@@ -29,7 +29,7 @@ export async function verifyStaffPin(id: string, pin: string, managerOnly = fals
       SELECT id, role, name, "isActive", "posPinHash", "posPinFailures", "posPinLockedUntil"
       FROM "User" WHERE id = ${id} FOR UPDATE
     `;
-    if (!user?.isActive || !user.posPinHash || user.role === "CUSTOMER" || (managerOnly && user.role === "CASHIER")) {
+    if (!user?.isActive || !user.posPinHash || user.role === "CUSTOMER" || (managerOnly && user.role !== "ADMIN" && user.role !== "MANAGER")) {
       return { status: 403 } as const;
     }
     const now = Date.now();
