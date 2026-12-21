@@ -198,6 +198,9 @@ export interface CustomerDisplayPaymentState {
   activeReceipt: ReceiptData | null;
   subtotal: number; // paise
   vpa?: string;
+  upiAmount?: number;
+  billNo?: string;
+  totals?: { lines: CustomerDisplayLine[]; itemCount: number; savings: number; total: number };
   storeName?: string;
 }
 
@@ -247,17 +250,28 @@ export function usePublishCustomerDisplay(
     } else if (paymentState.isPaymentOpen && paymentState.subtotal > 0) {
       nextMessage = {
         type: "payment",
-        amountDue: paymentState.subtotal,
-        upiPayload: buildUpiPayload({
+        amountDue: paymentState.upiAmount || paymentState.subtotal,
+        upiPayload: paymentState.upiAmount === 0 ? "" : buildUpiPayload({
           vpa,
           storeName,
-          amountPaise: paymentState.subtotal,
-          billNo: "POS",
+          amountPaise: paymentState.upiAmount ?? paymentState.subtotal,
+          billNo: paymentState.billNo ?? "POS",
         }),
         paid: false,
         changeDue: 0,
         storeName,
       };
+    } else if (paymentState.totals?.lines.length) {
+      const { lines, itemCount, savings, total } = paymentState.totals;
+      let lastAddedKey: string | undefined;
+      const nextQty = new Map<string, number>();
+      for (const line of lines) {
+        const quantity = Number.parseFloat(line.qtyLabel);
+        if (quantity > (prevQtyRef.current.get(line.key) ?? 0)) lastAddedKey = line.key;
+        nextQty.set(line.key, quantity);
+      }
+      prevQtyRef.current = nextQty;
+      nextMessage = { type: "cart", lines, itemCount, savings, total, lastAddedKey, storeName };
     } else if (cart.length > 0) {
       const prevMap = prevQtyRef.current;
       let lastAddedKey: string | undefined;
@@ -320,6 +334,9 @@ export function usePublishCustomerDisplay(
     paymentState.activeReceipt,
     paymentState.subtotal,
     paymentState.vpa,
+    paymentState.upiAmount,
+    paymentState.billNo,
+    paymentState.totals,
     paymentState.storeName,
   ]);
 

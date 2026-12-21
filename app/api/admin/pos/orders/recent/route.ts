@@ -15,6 +15,7 @@ export async function GET(request: NextRequest) {
     const orders = await db.order.findMany({
       where: {
         channel: "POS",
+        type: "SALE",
       },
       include: {
         items: true,
@@ -32,6 +33,8 @@ export async function GET(request: NextRequest) {
 
     const formattedOrders = orders.map((o) => ({
       id: o.id,
+      shiftId: o.shiftId,
+      invoiceNumber: o.invoiceNumber,
       orderNumber: o.orderNumber,
       total: o.total,
       subtotal: o.subtotal,

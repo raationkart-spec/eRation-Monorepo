@@ -5,7 +5,7 @@ import { voidSale } from "@/lib/pos/returnService";
 
 export function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return posEndpoint(async actor => {
-    const { reason } = await parseBody(request, posVoidSchema);
-    return NextResponse.json(await voidSale(actor, (await params).id, reason));
+    const { reason, approval } = await parseBody(request, posVoidSchema);
+    return NextResponse.json(await voidSale(actor, (await params).id, reason, approval));
   });
 }

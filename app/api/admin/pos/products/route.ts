@@ -24,6 +24,7 @@ const POS_PRODUCT_SELECT = {
   barcodeSymbology: true,
   isActive: true,
   categorySlug: true,
+  category: { select: { name: true } },
   sortOrder: true,
 } as const;
 
@@ -36,6 +37,8 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const query = searchParams.get("q")?.trim();
+    const storeId = searchParams.get("storeId");
+    const scope = storeId ? { storeId } : {};
     const fetchAll = searchParams.get("all") === "true";
 
     // Full lightweight catalog snapshot for Electron/POS local cache (eliminates per-scan API calls)
@@ -43,7 +46,7 @@ export async function GET(request: NextRequest) {
       const pageSize = 500;
       const cursor = searchParams.get("cursor");
       const rows = await db.product.findMany({
-        where: { isActive: true, ...(cursor && { id: { gt: cursor } }) },
+        where: { ...scope, isActive: true, ...(cursor && { id: { gt: cursor } }) },
         select: POS_PRODUCT_SELECT,
         orderBy: { id: "asc" },
         take: pageSize + 1,
@@ -61,10 +64,10 @@ export async function GET(request: NextRequest) {
     // Fast indexed exact-match path for USB barcode and item code scans.
     if (query) {
       const match = await db.product.findFirst({
-        where: { isActive: true, barcodes: { some: { code: query } } },
+        where: { ...scope, isActive: true, barcodes: { some: { code: query } } },
         select: POS_PRODUCT_SELECT,
       }) ?? await db.product.findUnique({
-        where: { itemCode: query, isActive: true },
+        where: { ...scope, itemCode: query, isActive: true },
         select: POS_PRODUCT_SELECT,
       });
 
@@ -74,12 +77,12 @@ export async function GET(request: NextRequest) {
     }
 
     let whereClause: Prisma.ProductWhereInput = {
-      isActive: true,
+      ...scope, isActive: true,
     };
 
     if (query) {
       whereClause = {
-        isActive: true,
+        ...scope, isActive: true,
         OR: [
           { name: { contains: query, mode: "insensitive" } },
           { barcodes: { some: { code: { contains: query } } } },

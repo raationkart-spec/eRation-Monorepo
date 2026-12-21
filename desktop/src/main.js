@@ -590,7 +590,7 @@ async function printReceiptViaModel(rawReceipt, requestedPrinterName, paperWidth
   }
 
   if (mode === "escpos") {
-    const rawBuffer = encodeReceipt(model, { openDrawer: Boolean(model.meta?.hasCashPayment) });
+    const rawBuffer = encodeReceipt(model, { openDrawer: Boolean(model.meta?.hasCashPayment && !receipt.suppressDrawer) });
     const rawRes = await sendRawBufferToWindowsPrinter(
       rawBuffer,
       deviceName,

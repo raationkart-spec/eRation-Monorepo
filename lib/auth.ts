@@ -79,6 +79,29 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
     Credentials({
+      id: "pos-switch",
+      name: "Switch POS cashier",
+      credentials: { userId: {}, terminalId: {}, pin: {} },
+      async authorize(credentials) {
+        const session = await auth();
+        const current = session?.user as { id?: string; role?: Role; isActive?: boolean } | undefined;
+        if (!current?.id || !current.isActive || !["ADMIN", "MANAGER", "CASHIER"].includes(current.role ?? "")) return null;
+        const { userId, terminalId, pin } = credentials ?? {};
+        if (typeof userId !== "string" || typeof terminalId !== "string" || typeof pin !== "string" || !/^\d{4,6}$/.test(pin)) return null;
+        const terminal = await db.terminal.findFirst({
+          where: { id: terminalId, pairingCodeHash: null, shifts: { none: { status: "OPEN", cashierId: { not: userId } } } },
+          select: { id: true },
+        });
+        if (!terminal) return null;
+        const target = await db.user.findFirst({ where: { id: userId, role: "CASHIER", isActive: true } });
+        if (!target || !(await rateLimitAsync(`pos-switch:${current.id}`, 20, 60_000))) return null;
+        const { verifyStaffPin } = await import("./pos/pin");
+        const verified = await verifyStaffPin(target.id, pin).catch(() => null);
+        if (verified?.user.role !== "CASHIER") return null;
+        return { id: target.id, name: target.name, email: target.email, role: "CASHIER" };
+      },
+    }),
+    Credentials({
       id: "admin",
       name: "Staff Login",
       credentials: {

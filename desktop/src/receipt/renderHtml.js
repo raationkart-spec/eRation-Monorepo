@@ -23,7 +23,7 @@ function escapeHtml(str) {
  * @param {{ orderNumber?: string, paperWidth?: "58mm" | "80mm", blocks?: Array<object> }} model
  * @returns {string}
  */
-function renderHtml(model) {
+function renderHtml(model, symbols = {}) {
   const safePaperWidth = model?.paperWidth === "58mm" ? "58mm" : "80mm";
   const is58 = safePaperWidth === "58mm";
   const bodyWidth = is58 ? "54mm" : "76mm";
@@ -77,10 +77,16 @@ function renderHtml(model) {
       case "divider":
         return `<div class="divider"></div>`;
       case "qr":
+        if (/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(symbols[block.payload] || "")) {
+          return `<img class="receipt-symbol" width="168" height="168" alt="UPI QR" src="${symbols[block.payload]}">`;
+        }
         return `<div style="text-align:center; font-size:10px; border:1px dashed #000; padding:4px; margin:4px 0; word-break:break-all;">[UPI QR] ${escapeHtml(
           block.payload
         )}</div>`;
       case "barcode":
+        if (/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(symbols[block.payload] || "")) {
+          return `<img class="receipt-symbol" alt="Receipt barcode" src="${symbols[block.payload]}">`;
+        }
         return `<div style="text-align:center; font-size:10px; letter-spacing:1px; margin:4px 0;">*${escapeHtml(
           block.payload
         )}*</div>`;
@@ -114,7 +120,8 @@ function renderHtml(model) {
       background: #fff;
       width: ${bodyWidth};
     }
-    .divider { border-top: 1px dashed #000; margin: 6px 0; }
+    .receipt-symbol { display: block; max-width: 100%; object-fit: contain; margin: 5px auto; }
+  .divider { border-top: 1px dashed #000; margin: 6px 0; }
   </style>
 </head>
 <body>

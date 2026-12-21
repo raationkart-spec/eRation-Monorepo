@@ -14,6 +14,7 @@ import { computePosRequestHash, computeSaleRequestHash, getPosIdempotencyExpiry 
 import { audit, lockOpenShift, moneySum, PosError, type PosActor, posTransaction, requirePermission, storeConfig } from "./operations";
 import { POS_LIMITS, sanitizeCustomerName, sanitizeCustomerPhone, sanitizeNotes, sanitizeReference } from "./payload";
 import { invoiceReceipt, orderHeader } from "./invoiceReceipt";
+import { verifyStaffPin } from "./pin";
 import { prepareSaleLines } from "./saleInventory";
 
 type Sale = Omit<z.infer<typeof posSaleSchema>, "idempotencyKey">;
@@ -32,9 +33,10 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
   requirePermission(actor, "pos.sale");
   const legacy = "legacy" in input ? input.legacy : null;
   const sale = "sale" in input ? input.sale : null;
+  const { approval: priceApproval, ...salePayload } = sale ?? {};
   let hash: string;
   try {
-    hash = sale ? computeSaleRequestHash({ actorId: actor.id, sale }) :
+    hash = sale ? computeSaleRequestHash({ actorId: actor.id, sale: salePayload }) :
       computePosRequestHash(legacy!.items, { ...legacy!.payment, reference: legacy!.payment.reference ?? undefined }, {
         name: legacy!.customer?.name ?? undefined, phone: legacy!.customer?.phone ?? undefined,
       }, legacy!.notes);
@@ -75,7 +77,11 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
     }
     const lines = await prepareSaleLines(tx, rawLines, storeId);
     const overrides = lines.filter(line => line.overridden);
-    if (overrides.length) requirePermission(actor, "pos.price_override");
+    let priceApprovedBy: string | undefined;
+    if (overrides.length && !hasPermission(actor, "pos.price_override")) {
+      if (!priceApproval) requirePermission(actor, "pos.price_override");
+      else priceApprovedBy = (await verifyStaffPin(priceApproval.approverId, priceApproval.pin, true)).user.id;
+    }
     if (sale?.billDiscount || sale?.lines.some(line => line.lineDiscount) || sale?.shortChangeWriteOff) {
       requirePermission(actor, "pos.discount");
     }
@@ -187,7 +193,7 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
     }
     for (const line of overrides) {
       await audit(tx, actor, "pos.price_override", "Order", order.id,
-        { productId: line.productId, unitPrice: line.unitPrice }, {
+        { productId: line.productId, unitPrice: line.unitPrice, ...(priceApprovedBy && { approvedById: priceApprovedBy }) }, {
           unitPrice: line.catalog.unitPrice, pricePerQtyMilli: line.catalog.pricePerQtyMilli,
         });
     }

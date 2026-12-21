@@ -41,11 +41,13 @@ const discount = z.discriminatedUnion("type", [
 const reason = z.string().trim().min(1).max(200);
 const note = z.string().trim().max(200);
 export const pinSchema = z.string().regex(/^\d{4,6}$/, "PIN must contain 4–6 digits");
+const approval = z.object({ approverId: id, pin: pinSchema });
 export const shiftRef = z.object({ shiftId: id, terminalId: id });
 
 export const posSaleSchema = shiftRef.extend({
   idempotencyKey: z.string().optional(),
   partyId: id.optional(),
+  approval: approval.optional(),
   lines: z.array(z.object({
     productId: id,
     barcodeId: id.optional(),
@@ -74,7 +76,7 @@ export const posReturnSchema = shiftRef.extend({
   reason: note.optional(),
 }).refine(v => Boolean(v.invoiceNumber) !== Boolean(v.orderId), "Provide one invoiceNumber or orderId");
 
-export const posVoidSchema = z.object({ reason });
+export const posVoidSchema = z.object({ reason, approval: approval.optional() });
 
 const denominations = z.array(z.object({ denom: z.number().int().positive().max(2000), count: paise })).max(20);
 export const openShiftSchema = z.object({ terminalId: id, openingFloat: paise, denominations: denominations.optional() });

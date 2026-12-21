@@ -1,3 +1,5 @@
+import { hasPermission } from "@/lib/auth/permissions";
+import { verifyStaffPin } from "./pin";
 import type { Order, OrderItem, Prisma } from "@prisma/client";
 import type { z } from "zod";
 import { postCash } from "@/lib/accounts/cashbook";
@@ -111,8 +113,12 @@ export function returnSale(actor: PosActor, input: ReturnInput) {
   });
 }
 
-export function voidSale(actor: PosActor, orderId: string, reason: string) {
-  requirePermission(actor, "pos.void");
+export async function voidSale(actor: PosActor, orderId: string, reason: string, approval?: { approverId: string; pin: string }) {
+  let approvedById: string | undefined;
+  if (!hasPermission(actor, "pos.void")) {
+    if (!approval) requirePermission(actor, "pos.void");
+    else approvedById = (await verifyStaffPin(approval.approverId, approval.pin, true)).user.id;
+  }
   return posTransaction(async tx => {
     const sale = await tx.order.findFirst({
       where: { id: orderId, channel: "POS", type: "SALE" },
@@ -165,7 +171,7 @@ export function voidSale(actor: PosActor, orderId: string, reason: string) {
       },
       select: { id: true, invoiceNumber: true, status: true, paymentStatus: true },
     });
-    await audit(tx, actor, "pos.void", "Order", orderId, { reason, status: order.status }, { status: original.status });
+    await audit(tx, actor, "pos.void", "Order", orderId, { reason, status: order.status, ...(approvedById && { approvedById }) }, { status: original.status });
     return order;
   });
 }
