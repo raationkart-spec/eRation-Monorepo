@@ -82,9 +82,15 @@ describe.skipIf(!safeTestDb)("GET /api/cron/integrity", () => {
     );
     expect(cleanRes.status).toBe(200);
     const cleanBody = await cleanRes.json();
-    expect(cleanBody.ok).toBe(true);
-    expect(cleanBody.driftCount).toBe(0);
-    expect(mockSendEmail).not.toHaveBeenCalled();
+    // The DB is shared with other integration files running in parallel, so only
+    // assert on this test's own product rather than global drift.
+    const ownDrift = (body: any) => (body.drifts ?? []).filter((d: any) => d.id === prodId);
+    expect(ownDrift(cleanBody)).toHaveLength(0);
+    if (cleanBody.driftCount === 0) {
+      expect(cleanBody.ok).toBe(true);
+      expect(mockSendEmail).not.toHaveBeenCalled();
+    }
+    mockSendEmail.mockClear();
 
     // Seed drift: change stockMilli without a StockMovement row
     await db.product.update({
