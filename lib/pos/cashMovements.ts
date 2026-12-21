@@ -28,7 +28,7 @@ export async function addCashMovement(actor: PosActor, input: CashInput, idempot
   const config = await storeConfig(db, preliminary.storeId);
   const needsApproval = input.type === "PETTY_PAYOUT" && input.amount > (config?.pettyPayoutMaxWithoutApproval ?? 5000);
   if (needsApproval && (!input.approverId || !input.pin)) throw new PosError(403, "Manager PIN approval required");
-  const approval = needsApproval ? await verifyStaffPin(input.approverId!, input.pin!, true) : null;
+  const approval = needsApproval ? await verifyStaffPin(input.approverId!, input.pin!, { managerOnly: true, actorId: actor.id }) : null;
 
   const { idempotencyKey: _ik, offlineGrant: _og, pin: _pin, ...hashable } = input;
   const savedKey = idempotencyKey ? `cash|${actor.id}|${idempotencyKey}` : null;

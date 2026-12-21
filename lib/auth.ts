@@ -94,9 +94,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         });
         if (!terminal) return null;
         const target = await db.user.findFirst({ where: { id: userId, role: "CASHIER", isActive: true } });
-        if (!target || !(await rateLimitAsync(`pos-switch:${current.id}`, 20, 60_000))) return null;
+        if (!target) return null;
+        if (!(await rateLimitAsync(`pos-switch:${current.id}`, 20, 60_000))) return null;
+        if (!(await rateLimitAsync(`pos-switch:${current.id}:${userId}`, 10, 15 * 60_000))) return null;
         const { verifyStaffPin } = await import("./pos/pin");
-        const verified = await verifyStaffPin(target.id, pin).catch(() => null);
+        const verified = await verifyStaffPin(target.id, pin, { actorId: current.id }).catch(() => null);
         if (verified?.user.role !== "CASHIER") return null;
         return { id: target.id, name: target.name, email: target.email, role: "CASHIER" };
       },

@@ -6,7 +6,8 @@ import { authenticateTerminal, extractTerminalToken } from "./terminals";
 
 type ShiftIdentity = { terminalId: string; shiftId: string; cashierId: string };
 
-export const DEFAULT_OFFLINE_GRANT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const DEFAULT_OFFLINE_GRANT_TTL_MS = 24 * 60 * 60 * 1000;
+const OFFLINE_SHIFT_GRACE_MS = 5 * 60 * 1000;
 
 function signOfflineGrant(
   { terminalId, shiftId, cashierId }: ShiftIdentity,
@@ -30,7 +31,10 @@ export function offlineGrant(
   return `${exp}.${sig}`;
 }
 
-export async function authenticateOfflineCashier(request: NextRequest, input: ShiftIdentity & { offlineGrant: string }) {
+export async function authenticateOfflineCashier(
+  request: NextRequest,
+  input: ShiftIdentity & { offlineGrant: string; createdAtClient?: string | Date },
+) {
   await authenticateTerminal(request, input.terminalId);
   const dot = input.offlineGrant.indexOf(".");
   if (dot <= 0) {
@@ -48,6 +52,27 @@ export async function authenticateOfflineCashier(request: NextRequest, input: Sh
   }
   if (Date.now() > expiresAtMs) {
     throw new PosError(403, "Offline cashier authorization has expired");
+  }
+
+  const shift = await db.shift.findUnique({
+    where: { id: input.shiftId },
+    select: { id: true, terminalId: true, cashierId: true, status: true, openedAt: true, closedAt: true },
+  });
+  if (!shift || shift.terminalId !== input.terminalId || shift.cashierId !== input.cashierId) {
+    throw new PosError(403, "Offline cashier authorization does not match shift");
+  }
+  if (shift.status !== "OPEN") {
+    if (!input.createdAtClient || !shift.closedAt) {
+      throw new PosError(403, "Offline cashier authorization is no longer valid for closed shift");
+    }
+    const clientTime = new Date(input.createdAtClient).getTime();
+    if (
+      Number.isNaN(clientTime) ||
+      clientTime < shift.openedAt.getTime() ||
+      clientTime > shift.closedAt.getTime() + OFFLINE_SHIFT_GRACE_MS
+    ) {
+      throw new PosError(403, "Offline sale timestamp is outside the closed shift window");
+    }
   }
 
   const actor = await db.user.findUnique({

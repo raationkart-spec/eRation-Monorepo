@@ -13,6 +13,9 @@ export async function POST(request: NextRequest) {
     if (!requester) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (requester.role !== "CUSTOMER") {
+      return NextResponse.json({ error: "Staff accounts cannot self-delete" }, { status: 403 });
+    }
 
     if (!(await rateLimitAsync(`user-delete:${requester.id}`, 3, 60 * 60 * 1000))) {
       return NextResponse.json({ error: "Too many attempts. Try again later." }, { status: 429 });

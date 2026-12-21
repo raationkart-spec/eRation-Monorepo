@@ -68,9 +68,28 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
       where: { cashierId: actor.id, status: "OPEN" }, take: 2, select: { id: true, terminalId: true },
     }) : [];
     if (!sale && active.length !== 1) throw new PosError(409, "Open exactly one shift before using legacy checkout");
-    const isOfflineSale = Boolean(sale?.offlineInvoiceNumber);
+    const isOfflineSale = Boolean(sale?.offlineInvoiceNumber || sale?.isOffline);
+    const OFFLINE_GRACE_MS = 5 * 60 * 1000;
+    if (sale?.createdAtClient) {
+      const clientTime = new Date(sale.createdAtClient).getTime();
+      if (Number.isNaN(clientTime)) {
+        throw new PosError(400, "Invalid createdAtClient timestamp");
+      }
+      if (clientTime > Date.now() + OFFLINE_GRACE_MS) {
+        throw new PosError(400, "Offline sale timestamp cannot be in the future");
+      }
+    }
     const shift = await lockOpenShift(tx, actor, sale?.shiftId ?? active[0].id, sale?.terminalId ?? active[0].terminalId, false, isOfflineSale);
     const closedShift = shift.status === "CLOSED";
+    if (closedShift) {
+      if (!isOfflineSale || !sale?.createdAtClient || !shift.closedAt) {
+        throw new PosError(409, "Cannot record sale into a closed shift without offline client timestamp");
+      }
+      const clientTime = new Date(sale.createdAtClient).getTime();
+      if (clientTime < shift.openedAt.getTime() || clientTime > shift.closedAt.getTime() + OFFLINE_GRACE_MS) {
+        throw new PosError(409, "Offline sale timestamp is outside the closed shift window");
+      }
+    }
     const { storeId, terminalId } = shift;
     const config = await storeConfig(tx, storeId);
     // ── Offline POS sale support ─────────────────────────────────────────
@@ -86,7 +105,7 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
     let priceApprovedBy: string | undefined;
     if (overrides.length && !hasPermission(actor, "pos.price_override")) {
       if (!priceApproval) requirePermission(actor, "pos.price_override");
-      else priceApprovedBy = (await verifyStaffPin(priceApproval.approverId, priceApproval.pin, true)).user.id;
+      else priceApprovedBy = (await verifyStaffPin(priceApproval.approverId, priceApproval.pin, { managerOnly: true, actorId: actor.id })).user.id;
     }
     if (sale?.billDiscount || sale?.lines.some(line => line.lineDiscount) || sale?.shortChangeWriteOff) {
       requirePermission(actor, "pos.discount");
@@ -165,9 +184,15 @@ export async function createSale(actor: PosActor, key: string, input: SaleInput)
       const seq = Number(seqStr);
       const block = await tx.terminalInvoiceBlock.findFirst({
         where: { terminalId, prefix, fy, start: { lte: seq }, end: { gte: seq } },
-        select: { start: true },
+        select: { start: true, createdAt: true },
       });
       if (!block) throw new PosError(409, "Offline invoice number is outside terminal's reserved block");
+      if (closedShift) {
+        const reservedAt = block.createdAt.getTime();
+        if (reservedAt < shift.openedAt.getTime() || (shift.closedAt && reservedAt > shift.closedAt.getTime())) {
+          throw new PosError(409, "Offline invoice block was not reserved while this shift was open");
+        }
+      }
       const existingInvoice = await tx.order.findUnique({
         where: { invoiceNumber: sale.offlineInvoiceNumber },
         select: { id: true },
