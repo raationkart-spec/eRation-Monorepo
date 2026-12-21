@@ -76,13 +76,62 @@ export function usePosCart(scope: string) {
   const key = "quickcart.pos.cart.v1." + scope;
   const [state, dispatch] = useReducer(posCartReducer, { active: blankBill(""), held: [], loaded: false });
   useEffect(() => {
+    let cancelled = false;
     let saved: Cart | undefined;
     try { saved = JSON.parse(localStorage.getItem(key) ?? "null") ?? undefined; } catch {}
-    dispatch({ type: "restore", state: { active: saved?.active ?? blankBill(crypto.randomUUID()), held: saved?.held ?? [], loaded: true } });
+    const offline = typeof window !== "undefined" ? window.quickcartDesktop?.offline : undefined;
+    if (!offline) {
+      dispatch({ type: "restore", state: { active: saved?.active ?? blankBill(crypto.randomUUID()), held: saved?.held ?? [], loaded: true } });
+      return;
+    }
+    offline.listHeldBills()
+      .then((rows) => {
+        if (cancelled) return;
+        const heldFromDb = rows
+          .map((row) => row.payload as Bill)
+          .filter((bill) => bill && Array.isArray(bill.lines));
+        dispatch({
+          type: "restore",
+          state: {
+            active: saved?.active ?? blankBill(crypto.randomUUID()),
+            held: heldFromDb.length > 0 ? heldFromDb : (saved?.held ?? []),
+            loaded: true,
+          },
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        dispatch({ type: "restore", state: { active: saved?.active ?? blankBill(crypto.randomUUID()), held: saved?.held ?? [], loaded: true } });
+      });
+    return () => { cancelled = true; };
   }, [key]);
   useEffect(() => {
     if (!state.loaded) return;
     try { localStorage.setItem(key, JSON.stringify(state)); } catch {}
   }, [key, state]);
-  return [state, dispatch] as const;
+
+  const wrappedDispatch = (action: CartAction) => {
+    const offline = typeof window !== "undefined" ? window.quickcartDesktop?.offline : undefined;
+    if (offline) {
+      if (action.type === "hold" && state.active.lines.length) {
+        void offline.saveHeldBill({
+          id: state.active.id,
+          label: state.active.customer?.name || null,
+          payload: state.active,
+        }).catch(() => {});
+      } else if (action.type === "recall") {
+        void offline.deleteHeldBill(action.id).catch(() => {});
+        if (state.active.lines.length) {
+          void offline.saveHeldBill({
+            id: state.active.id,
+            label: state.active.customer?.name || null,
+            payload: state.active,
+          }).catch(() => {});
+        }
+      }
+    }
+    dispatch(action);
+  };
+
+  return [state, wrappedDispatch] as const;
 }

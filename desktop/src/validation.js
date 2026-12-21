@@ -337,6 +337,37 @@ function validateQueueSalePayload(payload) {
   return { valid: true };
 }
 
+const CASH_MOVEMENT_TYPES = new Set([
+  "PETTY_PAYOUT",
+  "CASH_IN",
+  "EXPENSE",
+  "BANK_DEPOSIT",
+  "OWNER_WITHDRAWAL",
+]);
+
+function validateQueueCashMovementPayload(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { valid: false, error: "Cash movement payload must be a non-null object" };
+  }
+  if (typeof payload.terminalId !== "string" || !payload.terminalId.trim()) {
+    return { valid: false, error: "terminalId is required" };
+  }
+  if (typeof payload.shiftId !== "string" || !payload.shiftId.trim()) {
+    return { valid: false, error: "shiftId is required" };
+  }
+  if (!CASH_MOVEMENT_TYPES.has(payload.type)) {
+    return { valid: false, error: "Invalid cash movement type" };
+  }
+  if (!Number.isInteger(payload.amount) || payload.amount <= 0 || payload.amount > 2147483647) {
+    return { valid: false, error: "amount must be a positive integer in paise" };
+  }
+  return { valid: true };
+}
+
+function validateOutboxId(id) {
+  return typeof id === "string" && id.trim().length >= 1 && id.trim().length <= 64;
+}
+
 function validateHeldBillId(id) {
   return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id.trim());
 }
@@ -383,6 +414,8 @@ module.exports = {
   sanitizeSearchQuery,
   sanitizeBarcode,
   validateQueueSalePayload,
+  validateQueueCashMovementPayload,
+  validateOutboxId,
   validateHeldBillId,
   validateHeldBillInput,
 };

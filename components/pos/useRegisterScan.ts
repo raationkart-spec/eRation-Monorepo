@@ -11,8 +11,8 @@ export type ScanPrompt =
   | { kind: "batch"; entry: ScanMatch; batches: Batch[] }
   | { kind: "quantity"; entry: ScanMatch; batch?: Batch };
 
-export function useRegisterScan({ codes, lines, active, add, notify, focus }: {
-  codes: Map<string, ScanMatch[]>; lines: CartLine[]; active: boolean;
+export function useRegisterScan({ codes, lines, active, allowNegativeStock = false, add, notify, focus }: {
+  codes: Map<string, ScanMatch[]>; lines: CartLine[]; active: boolean; allowNegativeStock?: boolean;
   add: (line: CartLine) => void; notify: (message: string) => void; focus: () => void;
 }) {
   const [prompt, setPrompt] = useState<ScanPrompt | null>(null);
@@ -55,7 +55,7 @@ export function useRegisterScan({ codes, lines, active, add, notify, focus }: {
       notify(`Quantity must match the item’s increment (${qty(step)}).`);
       return false;
     }
-    if (currentQty + qtyMilli > product.stockMilli || (batch && batchQty + qtyMilli > batch.qtyMilli)) {
+    if (!allowNegativeStock && (currentQty + qtyMilli > product.stockMilli || (batch && batchQty + qtyMilli > batch.qtyMilli))) {
       notify(`${product.name} · Stock khatam / insufficient stock`);
       return false;
     }
@@ -97,13 +97,33 @@ export function useRegisterScan({ codes, lines, active, add, notify, focus }: {
     setBusy(true);
     try {
       const cached = batchCache.current.get(entry.product.id);
-      const batches = cached && Date.now() - cached.at < 8000 ? cached.lots :
-        (await posApi<{ batches: Batch[] }>(`products/${entry.product.id}/batches`)).batches;
+      let batches: Batch[];
+      if (cached && Date.now() - cached.at < 8000) {
+        batches = cached.lots;
+      } else {
+        try {
+          batches = (await posApi<{ batches: Batch[] }>(`products/${entry.product.id}/batches`)).batches;
+        } catch (err) {
+          const localBatches = (entry.product as { batches?: Batch[] }).batches;
+          if (window.quickcartDesktop?.offline && Array.isArray(localBatches)) {
+            batches = localBatches;
+          } else {
+            throw err;
+          }
+        }
+      }
       batchCache.current.set(entry.product.id, { at: Date.now(), lots: batches });
       const eligible = batches.filter(batch => latestLines.current
         .filter(line => line.batch?.id === batch.id).reduce((sum, line) => sum + line.qtyMilli, 0) < batch.qtyMilli);
       if (!latestActive.current) return;
-      if (!eligible.length) { notify("No unexpired stock for this item."); return; }
+      if (!eligible.length) {
+        if (allowNegativeStock && batches.length > 0) {
+          chooseBatch(entry, batches[0]);
+          return;
+        }
+        notify("No unexpired stock for this item.");
+        return;
+      }
       if (eligible.length > 1) setPrompt({ kind: "batch", entry, batches: eligible });
       else chooseBatch(entry, eligible[0]);
     } catch (error) { notify((error as Error).message); }
@@ -122,6 +142,16 @@ export function useRegisterScan({ codes, lines, active, add, notify, focus }: {
     }
     if (matches?.length === 1) void choose(matches[0]);
     else if (matches?.length) setPrompt({ kind: "product", entries: matches });
+    else if (window.quickcartDesktop?.offline) {
+      void window.quickcartDesktop.offline.findByBarcode(raw).then((found) => {
+        if (found?.product) {
+          void choose({ product: found.product, barcode: found.barcode ?? undefined });
+          return;
+        }
+        notify("Unknown barcode");
+      }).catch(() => {});
+      return true;
+    }
     return Boolean(matches?.length);
   }
 

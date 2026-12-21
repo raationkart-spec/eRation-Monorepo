@@ -6,20 +6,48 @@ import { authenticateTerminal, extractTerminalToken } from "./terminals";
 
 type ShiftIdentity = { terminalId: string; shiftId: string; cashierId: string };
 
-export function offlineGrant({ terminalId, shiftId, cashierId }: ShiftIdentity, token: string) {
+export const DEFAULT_OFFLINE_GRANT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function signOfflineGrant(
+  { terminalId, shiftId, cashierId }: ShiftIdentity,
+  token: string,
+  expiresAtMs: number,
+) {
   const secret = process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET;
   if (!secret) throw new PosError(503, "Offline authorization is not configured");
   return createHmac("sha256", secret)
-    .update(JSON.stringify(["quickcart-pos-offline-v1", terminalId, shiftId, cashierId, token]))
+    .update(JSON.stringify(["quickcart-pos-offline-v1", terminalId, shiftId, cashierId, token, expiresAtMs]))
     .digest("base64url");
+}
+
+export function offlineGrant(
+  identity: ShiftIdentity,
+  token: string,
+  expiresAtMs = Date.now() + DEFAULT_OFFLINE_GRANT_TTL_MS,
+) {
+  const exp = Math.trunc(expiresAtMs);
+  const sig = signOfflineGrant(identity, token, exp);
+  return `${exp}.${sig}`;
 }
 
 export async function authenticateOfflineCashier(request: NextRequest, input: ShiftIdentity & { offlineGrant: string }) {
   await authenticateTerminal(request, input.terminalId);
-  const expected = offlineGrant(input, extractTerminalToken(request)!);
-  const presented = Buffer.from(input.offlineGrant);
-  if (presented.length !== expected.length || !timingSafeEqual(presented, Buffer.from(expected))) {
+  const dot = input.offlineGrant.indexOf(".");
+  if (dot <= 0) {
     throw new PosError(403, "Invalid cashier authorization for this terminal and shift");
+  }
+  const expiresAtMs = Number(input.offlineGrant.slice(0, dot));
+  const presentedSig = input.offlineGrant.slice(dot + 1);
+  if (!Number.isSafeInteger(expiresAtMs) || !presentedSig) {
+    throw new PosError(403, "Invalid cashier authorization for this terminal and shift");
+  }
+  const expectedSig = signOfflineGrant(input, extractTerminalToken(request)!, expiresAtMs);
+  const presented = Buffer.from(presentedSig);
+  if (presented.length !== expectedSig.length || !timingSafeEqual(presented, Buffer.from(expectedSig))) {
+    throw new PosError(403, "Invalid cashier authorization for this terminal and shift");
+  }
+  if (Date.now() > expiresAtMs) {
+    throw new PosError(403, "Offline cashier authorization has expired");
   }
 
   const actor = await db.user.findUnique({

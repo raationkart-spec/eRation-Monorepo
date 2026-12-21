@@ -220,6 +220,60 @@ function createMemoryStore() {
       }
       return { localId, idempotencyKey };
     },
+    enqueueCashMovement({ localId, idempotencyKey, payload }) {
+      const now = new Date().toISOString();
+      seqCounter += 1;
+      outbox.push({
+        seq: seqCounter,
+        id: localId,
+        idempotencyKey,
+        kind: "CASH_MOVEMENT",
+        payload,
+        payloadJson: JSON.stringify(payload),
+        status: "PENDING",
+        attempts: 0,
+        nextAttemptAt: null,
+        lastError: null,
+        responseJson: null,
+        createdAt: now,
+        sentAt: null,
+      });
+      return { localId, idempotencyKey };
+    },
+    listOutbox(limit = 100) {
+      const order = { DEAD_LETTER: 0, PENDING: 1, SENT: 2 };
+      return [...outbox]
+        .sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || b.seq - a.seq)
+        .slice(0, limit)
+        .map((r) => ({
+          seq: r.seq,
+          id: r.id,
+          idempotencyKey: r.idempotencyKey,
+          kind: r.kind,
+          payload: r.payload,
+          status: r.status,
+          attempts: r.attempts,
+          nextAttemptAt: r.nextAttemptAt,
+          lastError: r.lastError,
+          createdAt: r.createdAt,
+          sentAt: r.sentAt,
+        }));
+    },
+    retryDeadLetter(id) {
+      const entry = outbox.find((r) => r.id === id && r.status === "DEAD_LETTER");
+      if (!entry) return false;
+      entry.status = "PENDING";
+      entry.attempts = 0;
+      entry.nextAttemptAt = null;
+      entry.lastError = null;
+      return true;
+    },
+    discardDeadLetter(id) {
+      const idx = outbox.findIndex((r) => r.id === id && r.status === "DEAD_LETTER");
+      if (idx === -1) return false;
+      outbox.splice(idx, 1);
+      return true;
+    },
     listPendingOutbox(nowIso, limit = 50) {
       return outbox
         .filter((r) => r.status === "PENDING" && (!r.nextAttemptAt || r.nextAttemptAt <= nowIso))

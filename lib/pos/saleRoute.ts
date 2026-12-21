@@ -11,6 +11,13 @@ import { validateIdempotencyKey } from "./payload";
 
 export function handleSale(request: NextRequest, legacy: boolean) {
   return posResponse(async () => {
+    const token = request.headers.get("X-Terminal-Token");
+    let preCheckedActor: Awaited<ReturnType<typeof assertAuthorizedRoles>>["user"] | undefined;
+    if (!token) {
+      const check = await assertAuthorizedRoles();
+      if (!check.authorized) return check.response!;
+      preCheckedActor = check.user!;
+    }
     const body = legacy ? await parseBody(request, posOrderSchema) : await parseBody(request, posSaleSchema);
     let actor;
     if ("terminalId" in body && (body.isOffline || body.offlineInvoiceNumber)) {
@@ -18,10 +25,13 @@ export function handleSale(request: NextRequest, legacy: boolean) {
       if (!identity.success) throw new PosError(400, "Cashier authorization is required for offline sales");
       actor = await authenticateOfflineCashier(request, { ...body, ...identity.data });
     } else {
-      const check = await assertAuthorizedRoles();
-      if (!check.authorized) return check.response!;
-      actor = check.user!;
-      if ("terminalId" in body) await checkTerminalToken(request.headers.get("X-Terminal-Token"), body.terminalId);
+      if (!preCheckedActor) {
+        const check = await assertAuthorizedRoles();
+        if (!check.authorized) return check.response!;
+        preCheckedActor = check.user!;
+      }
+      actor = preCheckedActor;
+      if ("terminalId" in body) await checkTerminalToken(token, body.terminalId);
     }
     if (!rateLimit(`pos-checkout:${actor.id}`, 180, 60000)) {
       throw new PosError(429, "Too many checkout requests. Please slow down.");

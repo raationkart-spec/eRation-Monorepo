@@ -46,7 +46,7 @@ export const shiftRef = z.object({ shiftId: id, terminalId: id });
 
 export const offlineIdentity = z.object({
   cashierId: id,
-  offlineGrant: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  offlineGrant: z.string().regex(/^\d+\.[A-Za-z0-9_-]{43}$/),
 });
 
 export const posSaleSchema = shiftRef.extend({
@@ -113,6 +113,7 @@ export const closeShiftSchema = shiftRef.extend({ countedCash: denominations });
 
 export const cashMovementTypes = ["PETTY_PAYOUT", "CASH_IN", "EXPENSE", "BANK_DEPOSIT", "OWNER_WITHDRAWAL"] as const;
 export const cashMovementSchema = shiftRef.extend({
+  idempotencyKey: z.string().optional(),
   type: z.enum(cashMovementTypes),
   amount,
   category: z.string().trim().min(1).max(80).optional(),
@@ -121,6 +122,14 @@ export const cashMovementSchema = shiftRef.extend({
   attachmentUrl: z.url().max(2048).refine(v => /^https?:\/\//i.test(v)).optional(),
   approverId: id.optional(),
   pin: pinSchema.optional(),
+  cashierId: offlineIdentity.shape.cashierId.optional(),
+  offlineGrant: offlineIdentity.shape.offlineGrant.optional(),
+  isOffline: z.boolean().optional(),
+  createdAtClient: z
+    .string()
+    .datetime()
+    .refine((value) => Date.parse(value) <= Date.now() + 5 * 60_000, "Client timestamp cannot be in the future")
+    .optional(),
 });
 export const reverseCashSchema = shiftRef.extend({ reason });
 export const pairTerminalSchema = z.discriminatedUnion("action", [

@@ -7,7 +7,7 @@ import type { Language, Translate } from "@/app/admin/pos/strings";
 import type { Bill } from "./usePosCart";
 import type { Shift, Terminal } from "./register";
 
-export type HeaderAction = "petty" | "movements" | "recent" | "returns" | "online" | "shift" | "switch" | "help" | "settings";
+export type HeaderAction = "petty" | "movements" | "recent" | "returns" | "online" | "shift" | "switch" | "help" | "settings" | "outbox";
 
 function ShiftTimer({ opened }: { opened: string }) {
   const [now, setNow] = useState(() => Date.now());
@@ -17,9 +17,11 @@ function ShiftTimer({ opened }: { opened: string }) {
 }
 
 export function RegisterHeader({ t, language, setLanguage, terminal, cashier, shift, online, held, pending, active, queue,
-  canReturn, canPetty, canMove, action, recall, hold, display, drawer, end, focusSearch }: {
+  offlineSync, canReturn, canPetty, canMove, action, recall, hold, display, drawer, end, focusSearch }: {
   t: Translate; language: Language; setLanguage: () => void; terminal?: Terminal; cashier: string; shift: Shift | null;
-  online: boolean | null; held: Bill[]; pending: number; active: Bill; queue: number; canReturn: boolean; canPetty: boolean;
+  online: boolean | null; held: Bill[]; pending: number; active: Bill; queue: number;
+  offlineSync?: { pending: number; deadLetters: number } | null;
+  canReturn: boolean; canPetty: boolean;
   canMove: boolean; action: (action: HeaderAction) => void; recall: (id: string) => void; hold: () => void;
   display: () => void; focusSearch: () => void; drawer?: () => void; end?: ReactNode;
 }) {
@@ -32,6 +34,13 @@ export function RegisterHeader({ t, language, setLanguage, terminal, cashier, sh
         <i/>{online === true ? t("online") : online === false ? t("offline") : t("checking")}
       </div>
       {pending > 0 && <div className="sync-count" role="status">{pending} pending {pending === 1 ? "checkout" : "checkouts"}</div>}
+      {offlineSync && (
+        <button type="button" className="sync-count" onClick={() => action("outbox")} title="Inspect offline sync queue">
+          {offlineSync.pending > 0 || offlineSync.deadLetters > 0
+            ? `${offlineSync.pending} pending · ${offlineSync.deadLetters} failed`
+            : "Offline sync ready"}
+        </button>
+      )}
       <div className="header-end">
         <button type="button" onClick={() => action("switch")}><UserRound size={17}/><span>Switch cashier</span></button>
         <button type="button" onClick={setLanguage} aria-label="Toggle Hindi and English"><Languages size={18}/>{language ? "EN" : "हिंदी"}</button>

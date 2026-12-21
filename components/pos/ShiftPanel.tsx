@@ -24,9 +24,9 @@ const countNotes = (counts: Record<number, string>): Notes => Object.entries(cou
   .map(([denom, count]) => ({ denom: Number(denom), count: Number(count) })).filter(note => note.count > 0);
 const totalNotes = (notes: Notes) => notes.reduce((sum, note) => sum + note.denom * 100 * note.count, 0);
 
-export function ShiftGate({ terminals, terminal, setTerminal, settings, busy, onOpen, hindi }: {
+export function ShiftGate({ terminals, terminal, setTerminal, settings, busy, online = true, onOpen, hindi }: {
   terminals: Terminal[]; terminal?: Terminal; setTerminal: (id: string) => void; settings: Settings;
-  busy: boolean; onOpen: (shift: Shift) => void; hindi: boolean;
+  busy: boolean; online?: boolean | null; onOpen: (shift: Shift) => void; hindi: boolean;
 }) {
   const [counts, setCounts] = useState<Record<number, string>>({});
   const [entered, setEntered] = useState("");
@@ -55,8 +55,8 @@ export function ShiftGate({ terminals, terminal, setTerminal, settings, busy, on
           <input inputMode="decimal" value={notes.length ? (total / 100).toFixed(2) : entered} placeholder="0.00" readOnly={!!notes.length}
             onChange={event => setEntered(event.target.value)}/>
         </label>
-        <RegisterError message={submit.error}/>
-        <button className="primary" type="submit" disabled={busy || submit.busy || !terminal || Boolean(entered && !notes.length && parseAmount(entered) === null)}>
+        <RegisterError message={submit.error || (online === false ? "Opening a shift requires an internet connection." : "")}/>
+        <button className="primary" type="submit" disabled={busy || submit.busy || online === false || !terminal || Boolean(entered && !notes.length && parseAmount(entered) === null)}>
           {hindi ? "पाली शुरू करें" : "Open shift"} <ArrowUpRight size={18}/>
         </button>
       </form>
@@ -64,8 +64,10 @@ export function ShiftGate({ terminals, terminal, setTerminal, settings, busy, on
   </div>;
 }
 
-export function ShiftPanel({ shift, terminal, cashier, settings, print, onClosed, close }: {
-  shift: Shift; terminal: Terminal; cashier: string; settings: Settings; print: (receipt: PrintableReceipt) => Promise<void>;
+export function ShiftPanel({ shift, terminal, cashier, settings, online = true, outboxCount = 0, print, onClosed, close }: {
+  shift: Shift; terminal: Terminal; cashier: string; settings: Settings;
+  online?: boolean | null; outboxCount?: number;
+  print: (receipt: PrintableReceipt) => Promise<void>;
   onClosed: () => void; close: () => void;
 }) {
   const [counts, setCounts] = useState<Record<number, string>>({});
@@ -90,13 +92,20 @@ export function ShiftPanel({ shift, terminal, cashier, settings, print, onClosed
   const printReport = (value: ShiftReport) => print(buildShiftReportReceipt(value, terminal.name, cashier));
   const finish = () => { if (report?.type === "Z") onClosed(); close(); };
 
+  const closeBlockedReason = online === false
+    ? "Closing a shift requires an internet connection."
+    : outboxCount > 0
+      ? `Sync all ${outboxCount} pending or failed offline items before closing the shift.`
+      : "";
+
   return <PosDialog title={report ? `${report.type} report` : closing ? "Close shift" : "Shift"} close={() => { if (!submit.busy) finish(); }}>
     <div className="register-stack">
       {!report && !closing && <>
         <div className="tender-total"><span>Expected in drawer</span><strong>{money(expected)}</strong></div>
+        {closeBlockedReason && <RegisterError message={closeBlockedReason}/>}
         <div className="register-choices">
-          <button type="button" onClick={() => void submit.run(showReport)} disabled={submit.busy}><Clock3 size={20}/>X report</button>
-          <button type="button" className="primary" onClick={() => setClosing(true)}>Close shift</button>
+          <button type="button" onClick={() => void submit.run(showReport)} disabled={submit.busy || online === false}><Clock3 size={20}/>X report</button>
+          <button type="button" className="primary" onClick={() => setClosing(true)} disabled={Boolean(closeBlockedReason)}>Close shift</button>
         </div>
       </>}
       {closing && !report && <form className="register-stack" onSubmit={event => {
@@ -115,7 +124,8 @@ export function ShiftPanel({ shift, terminal, cashier, settings, print, onClosed
           <div><span>Counted</span><strong>{money(counted)}</strong></div>
           <div className={variance ? "negative" : "positive"}><span>Variance</span><strong data-testid="shift-variance">{money(variance)}</strong></div>
         </div>
-        <button type="submit" className="primary" disabled={submit.busy}>Close shift & print Z report</button>
+        <RegisterError message={closeBlockedReason || submit.error}/>
+        <button type="submit" className="primary" disabled={submit.busy || Boolean(closeBlockedReason)}>Close shift & print Z report</button>
       </form>}
       {report && <>
         <dl className="report-rows">{buildShiftReportReceipt(report, terminal.name, cashier).report!.rows.map(([name, value], index) =>

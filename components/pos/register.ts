@@ -22,6 +22,8 @@ export type Staff = { id: string; name: string; role: "ADMIN" | "MANAGER" | "CAS
 export type Settings = {
   roundOffMode: RoundOffMode; upiVpa: string | null; cashDenominations: number[]; pettyCategories: string[];
   pettyPayoutMaxWithoutApproval: number; shortChangeMaxWriteOff: number;
+  storeName?: string | null; storeAddress?: string | null; storePhone?: string | null;
+  fssai?: string | null; footerLines?: string[];
 };
 export const defaults: Settings = {
   roundOffMode: "NONE", upiVpa: null, cashDenominations: [2000, 500, 200, 100, 50, 20, 10, 5, 2, 1],
@@ -87,8 +89,24 @@ export function useCatalog(storeId?: string) {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!storeId) { setLoading(false); return; }
+    const offline = typeof window !== "undefined" ? window.quickcartDesktop?.offline : undefined;
     let request: AbortController | undefined;
+    let cancelled = false;
     async function sync() {
+      if (offline) {
+        try {
+          const local = (await offline.getCatalog()) as PosProduct[];
+          if (cancelled) return;
+          if (local.length > 0) {
+            setProducts([...local].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name)));
+            setError("");
+            setLoading(false);
+            return;
+          }
+        } catch {
+          // fall through to API if local catalog read fails
+        }
+      }
       if (request) return;
       const controller = new AbortController();
       request = controller;
@@ -112,10 +130,17 @@ export function useCatalog(storeId?: string) {
       }
     }
     void sync();
+    const unsubOffline = offline?.onSyncEvent((evt) => {
+      if (evt.type === "catalog-updated" || evt.type === "sale-synced") {
+        void sync();
+      }
+    });
     const interval = setInterval(sync, 300_000);
     window.addEventListener("focus", sync);
     window.addEventListener("online", sync);
     return () => {
+      cancelled = true;
+      unsubOffline?.();
       request?.abort();
       clearInterval(interval);
       window.removeEventListener("focus", sync);

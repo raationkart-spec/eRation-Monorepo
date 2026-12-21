@@ -21,6 +21,9 @@ function createSyncEngine({
   let online = true;
   let timer = null;
   let syncing = false;
+  let pushPromise = null;
+  let pushQueued = false;
+  let pushIgnoreBackoff = false;
 
   function emit(type, detail = {}) {
     try {
@@ -118,18 +121,39 @@ function createSyncEngine({
     return store.getInvoiceBlock();
   }
 
-  async function pushOutboxOnce() {
+  async function pushOutboxOnce({ ignoreBackoff = false } = {}) {
+    if (pushPromise) {
+      pushQueued = true;
+      if (ignoreBackoff) pushIgnoreBackoff = true;
+      await pushPromise;
+      if (pushPromise) return pushPromise;
+      if (!pushQueued) return { sent: 0, deadLettered: 0, retried: 0 };
+      pushQueued = false;
+      ignoreBackoff = pushIgnoreBackoff;
+      pushIgnoreBackoff = false;
+    }
+    pushPromise = runPushOutboxOnce({ ignoreBackoff });
+    try {
+      return await pushPromise;
+    } finally {
+      pushPromise = null;
+    }
+  }
+
+  async function runPushOutboxOnce({ ignoreBackoff = false } = {}) {
     const config = getConfig();
     if (!config?.baseUrl) return { sent: 0, deadLettered: 0, retried: 0 };
 
-    const nowMs = nowFn();
+    const nowMs = ignoreBackoff ? nowFn() + MAX_BACKOFF_MS * 2 : nowFn();
     const pending = store.listPendingOutbox(new Date(nowMs).toISOString(), 100);
     let sent = 0;
     let deadLettered = 0;
     let retried = 0;
 
     for (const entry of pending) {
-      const url = new URL("/api/admin/pos/sales", config.baseUrl);
+      const endpointPath =
+        entry.kind === "CASH_MOVEMENT" ? "/api/admin/pos/cash-movements" : "/api/admin/pos/sales";
+      const url = new URL(endpointPath, config.baseUrl);
       let res;
       try {
         res = await fetchImpl(url.toString(), {
@@ -161,7 +185,11 @@ function createSyncEngine({
         // Crash-safe: marked SENT only after 2xx response is received
         store.markOutboxSent(entry.id, body);
         sent += 1;
-        emit("sale-synced", { localId: entry.id, invoiceNumber: body?.invoiceNumber });
+        if (entry.kind === "CASH_MOVEMENT") {
+          emit("cash-movement-synced", { localId: entry.id, movementId: body?.id });
+        } else {
+          emit("sale-synced", { localId: entry.id, invoiceNumber: body?.invoiceNumber });
+        }
         continue;
       }
 
@@ -202,11 +230,11 @@ function createSyncEngine({
     return { sent, deadLettered, retried };
   }
 
-  async function syncTick() {
+  async function syncTick(opts = {}) {
     if (syncing) return getSyncStatus();
     syncing = true;
     try {
-      await pushOutboxOnce();
+      await pushOutboxOnce(opts);
       try {
         await ensureInvoiceBlock();
       } catch (err) {
@@ -243,7 +271,7 @@ function createSyncEngine({
 
   function notifyOnline() {
     online = true;
-    return syncTick();
+    return syncTick({ ignoreBackoff: true });
   }
 
   function getSyncStatus() {

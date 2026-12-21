@@ -1,6 +1,6 @@
 {
   "name": "quickcart-pos-desktop",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Semart Cashier POS Windows Desktop Client with Thermal Silent Printing",
   "main": "src/main.js",
   "author": "QuickCart Team",
@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "test": "node src/escpos/encoder.test.js && node src/labels/labels.test.js && node src/offline/offline.test.js",
+    "test": "node src/escpos/encoder.test.js && node src/labels/labels.test.js && node src/offline/offline.test.js && node test/offline.spec.js",
     "dist": "electron-builder --win",
     "dist:portable": "electron-builder --win portable"
   },

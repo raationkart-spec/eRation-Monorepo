@@ -1,7 +1,9 @@
+import type { Prisma } from "@prisma/client";
 import type { z } from "zod";
 import { db } from "@/lib/db";
 import { postCash } from "@/lib/accounts/cashbook";
 import { cashMovementTypes, type cashMovementSchema, type reverseCashSchema } from "@/lib/schemas/pos";
+import { computeSaleRequestHash, getPosIdempotencyExpiry } from "./idempotency";
 import { audit, lockOpenShift, moneySum, PosError, type PosActor, posTransaction, requireDrawerCash, requirePermission, storeConfig } from "./operations";
 import { verifyStaffPin } from "./pin";
 
@@ -9,11 +11,17 @@ type CashInput = z.infer<typeof cashMovementSchema>;
 type ReverseInput = z.infer<typeof reverseCashSchema>;
 const movementTypes = [...cashMovementTypes];
 
-export async function addCashMovement(actor: PosActor, input: CashInput) {
+export async function addCashMovement(actor: PosActor, input: CashInput, idempotencyKey?: string) {
   requirePermission(actor, input.type === "PETTY_PAYOUT" ? "pos.petty_payout" :
     input.type === "CASH_IN" ? "pos.shift" : "cashbook.expense");
+  const isOffline = Boolean(input.isOffline);
   const preliminary = await db.shift.findFirst({
-    where: { id: input.shiftId, terminalId: input.terminalId, cashierId: actor.id, status: "OPEN" },
+    where: {
+      id: input.shiftId,
+      terminalId: input.terminalId,
+      cashierId: actor.id,
+      ...(isOffline ? {} : { status: "OPEN" }),
+    },
     select: { storeId: true },
   });
   if (!preliminary) throw new PosError(409, "An open shift for this cashier and terminal is required");
@@ -21,8 +29,29 @@ export async function addCashMovement(actor: PosActor, input: CashInput) {
   const needsApproval = input.type === "PETTY_PAYOUT" && input.amount > (config?.pettyPayoutMaxWithoutApproval ?? 5000);
   if (needsApproval && (!input.approverId || !input.pin)) throw new PosError(403, "Manager PIN approval required");
   const approval = needsApproval ? await verifyStaffPin(input.approverId!, input.pin!, true) : null;
+
+  const { idempotencyKey: _ik, offlineGrant: _og, pin: _pin, ...hashable } = input;
+  const savedKey = idempotencyKey ? `cash|${actor.id}|${idempotencyKey}` : null;
+  const requestHash = savedKey ? computeSaleRequestHash({ actorId: actor.id, ...hashable }) : null;
+
   return posTransaction(async tx => {
-    const shift = await lockOpenShift(tx, actor, input.shiftId, input.terminalId);
+    if (savedKey) {
+      const claimed = await tx.idempotencyKey.createMany({
+        data: [{ key: savedKey, requestHash, expiresAt: getPosIdempotencyExpiry() }],
+        skipDuplicates: true,
+      });
+      if (!claimed.count) {
+        const saved = await tx.idempotencyKey.findUniqueOrThrow({ where: { key: savedKey } });
+        if (saved.requestHash && saved.requestHash !== requestHash) {
+          throw new PosError(409, "Idempotency key already used for a different cash movement");
+        }
+        if (!saved.response) throw new PosError(409, "Cash movement is already processing");
+        return saved.response;
+      }
+    }
+
+    const shift = await lockOpenShift(tx, actor, input.shiftId, input.terminalId, false, isOffline);
+    const closedShift = shift.status === "CLOSED";
     const current = await storeConfig(tx, shift.storeId);
     if (input.type === "PETTY_PAYOUT" && input.amount > (current?.pettyPayoutMaxWithoutApproval ?? 5000)) {
       if (!approval) throw new PosError(403, "Manager PIN approval required");
@@ -38,15 +67,30 @@ export async function addCashMovement(actor: PosActor, input: CashInput) {
       account: "CASH_DRAWER", direction: input.type === "CASH_IN" ? "IN" : "OUT", type: input.type,
       amount: input.amount, category: input.category, paidTo: input.paidTo, note: input.note,
       attachmentUrl: input.attachmentUrl, approvedById: approval?.user.id, actorId: actor.id,
-      shiftId: shift.id, terminalId: shift.terminalId, storeId: shift.storeId,
+      shiftId: shift.id, terminalId: shift.terminalId, storeId: shift.storeId, closedShift,
     });
     if (input.type === "BANK_DEPOSIT") {
       await postCash(tx, { account: "BANK", direction: "IN", type: entry.type, amount: entry.amount,
         ref: { type: "CashMovement", id: entry.id }, shiftId: shift.id, terminalId: shift.terminalId,
-        storeId: shift.storeId, actorId: actor.id, note: input.note, category: input.category });
+        storeId: shift.storeId, actorId: actor.id, note: input.note, category: input.category, closedShift });
     }
     if (approval) await audit(tx, actor, "pos.petty_approved", "CashbookEntry", entry.id,
       { approverId: approval.user.id, amount: entry.amount });
+    if (closedShift) {
+      await audit(tx, actor, "pos.offline_closed_shift_cash_movement", "CashbookEntry", entry.id, {
+        shiftId: shift.id,
+        type: entry.type,
+        amount: entry.amount,
+        closedAt: shift.closedAt?.toISOString() ?? null,
+        createdAtClient: input.createdAtClient ?? null,
+      });
+    }
+    if (savedKey) {
+      await tx.idempotencyKey.update({
+        where: { key: savedKey },
+        data: { statusCode: 201, response: JSON.parse(JSON.stringify(entry)) as Prisma.InputJsonValue },
+      });
+    }
     return entry;
   });
 }
