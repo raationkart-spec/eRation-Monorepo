@@ -33,6 +33,21 @@ export function calculateEan13Checksum(digits12: string): number {
 }
 
 /**
+ * Generates an internal EAN-13 barcode with an in-store prefix in 200..299
+ * and a valid GS1 Modulo-10 check digit.
+ */
+export function generateInternalEan13(prefix = 200, serial9?: number): string {
+  const safePrefix = Math.max(200, Math.min(299, Math.floor(prefix)));
+  const body =
+    serial9 !== undefined
+      ? String(Math.abs(Math.floor(serial9)) % 1_000_000_000).padStart(9, "0")
+      : String(Math.floor(Math.random() * 1_000_000_000)).padStart(9, "0");
+  const digits12 = `${safePrefix}${body}`;
+  const check = calculateEan13Checksum(digits12);
+  return `${digits12}${check}`;
+}
+
+/**
  * Validates whether a given string is a valid GS1 EAN-13 barcode
  * with a matching Modulo-10 checksum.
  */

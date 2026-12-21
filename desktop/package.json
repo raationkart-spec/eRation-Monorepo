@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "test": "node src/escpos/encoder.test.js",
+    "test": "node src/escpos/encoder.test.js && node src/labels/labels.test.js",
     "dist": "electron-builder --win",
     "dist:portable": "electron-builder --win portable"
   },

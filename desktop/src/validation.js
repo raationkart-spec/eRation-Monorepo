@@ -5,8 +5,9 @@
 
 const ALLOWED_PAPER_WIDTHS = ["58mm", "80mm"];
 const ALLOWED_PRINT_MODES = ["escpos", "gdi", "html"];
+const ALLOWED_LABEL_LANGS = ["tspl", "zpl"];
 const THERMAL_PRINTER_RE = /retsol|rtp|pos|thermal|epson|tvs|bixolon|star|xprinter/i;
-const WHITELISTED_SETTING_KEYS = ["printerName", "paperWidth", "terminalId", "printMode"];
+const WHITELISTED_SETTING_KEYS = ["printerName", "paperWidth", "terminalId", "printMode", "labelPrinterName", "labelPrinterLang"];
 const CUSTOMER_DISPLAY_ROUTE = "/pos/display";
 
 /**
@@ -79,6 +80,15 @@ function sanitizeSettings(input, existing = DEFAULT_SETTINGS) {
     paperWidth: ALLOWED_PAPER_WIDTHS.includes(existing?.paperWidth) ? existing.paperWidth : DEFAULT_SETTINGS.paperWidth,
     terminalId: typeof existing?.terminalId === "string" ? existing.terminalId : DEFAULT_SETTINGS.terminalId,
   };
+  if (existing && ALLOWED_PRINT_MODES.includes(existing.printMode)) {
+    base.printMode = existing.printMode;
+  }
+  if (existing && typeof existing.labelPrinterName === "string") {
+    base.labelPrinterName = existing.labelPrinterName;
+  }
+  if (existing && ALLOWED_LABEL_LANGS.includes(existing.labelPrinterLang)) {
+    base.labelPrinterLang = existing.labelPrinterLang;
+  }
   if (existing && ALLOWED_PRINT_MODES.includes(existing.printMode)) {
     base.printMode = existing.printMode;
   }
@@ -157,6 +167,46 @@ function sanitizeSettings(input, existing = DEFAULT_SETTINGS) {
       };
     }
     sanitized.printMode = mode;
+  }
+
+  // 5. labelPrinterName check (optional)
+  if ("labelPrinterName" in input) {
+    if (typeof input.labelPrinterName !== "string") {
+      return {
+        valid: false,
+        error: "labelPrinterName must be a string",
+        sanitized: base,
+      };
+    }
+    const cleanLabelPrinter = input.labelPrinterName.trim();
+    if (cleanLabelPrinter.length > 100) {
+      return {
+        valid: false,
+        error: "labelPrinterName exceeds maximum length of 100 characters",
+        sanitized: base,
+      };
+    }
+    if (/[\x00-\x1F\x7F]/.test(cleanLabelPrinter)) {
+      return {
+        valid: false,
+        error: "labelPrinterName contains invalid control characters",
+        sanitized: base,
+      };
+    }
+    sanitized.labelPrinterName = cleanLabelPrinter;
+  }
+
+  // 6. labelPrinterLang check (optional)
+  if ("labelPrinterLang" in input) {
+    const lang = String(input.labelPrinterLang || "").trim().toLowerCase();
+    if (!ALLOWED_LABEL_LANGS.includes(lang)) {
+      return {
+        valid: false,
+        error: `Invalid labelPrinterLang "${input.labelPrinterLang}". Allowed values: ${ALLOWED_LABEL_LANGS.join(", ")}`,
+        sanitized: base,
+      };
+    }
+    sanitized.labelPrinterLang = lang;
   }
 
   // Any other keys in input are intentionally excluded (dropped)

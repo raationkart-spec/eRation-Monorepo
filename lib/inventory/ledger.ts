@@ -64,6 +64,7 @@ export interface AdjustStockInput {
   reason: string;
   actorId?: string | null;
   referenceId?: string | null;
+  batchId?: string | null;
 }
 
 export interface AdjustStockResult {
@@ -85,7 +86,7 @@ export async function adjustProductStockAtomic(
   tx: Prisma.TransactionClient,
   input: AdjustStockInput
 ): Promise<AdjustStockResult> {
-  const { productId, deltaMilli, type, reason, actorId, referenceId } = input;
+  const { productId, deltaMilli, type, reason, actorId, referenceId, batchId } = input;
 
   if (!productId || typeof productId !== "string" || !productId.trim()) {
     throw new Error("Product ID is required");
@@ -156,6 +157,7 @@ export async function adjustProductStockAtomic(
     afterMilli,
     storeId: existing.storeId,
     type,
+    batchId: batchId ?? null,
     referenceId: referenceId ?? null,
     reason: cleanReason.slice(0, 240),
     actorId: actorId ?? null,

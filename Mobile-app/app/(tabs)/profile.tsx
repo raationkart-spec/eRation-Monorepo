@@ -14,7 +14,7 @@ import {
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { User, MapPin, Package, PhoneCall, LogOut, ShieldCheck, FileText, RotateCcw, Store, Plus, Check, Trash2, Pencil } from "lucide-react-native";
+import { User, MapPin, Package, PhoneCall, LogOut, ShieldCheck, FileText, RotateCcw, Store, Plus, Check, Trash2, Pencil, ClipboardCheck } from "lucide-react-native";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 
 import { useAuthStore } from "../../store/useAuthStore";
@@ -277,6 +277,24 @@ export default function ProfileScreen() {
             <Text style={styles.linkText}>Support: Semart Siliguri</Text>
           </View>
         </View>
+
+        {/* Staff-only hidden Stock Count entry */}
+        {(user?.role === "ADMIN" || user?.role === "MANAGER") && (
+          <View style={styles.sectionCard}>
+            <View style={[styles.sectionHeaderLeft, { marginBottom: 6 }]}>
+              <Text style={styles.sectionTitle}>Staff Tools</Text>
+            </View>
+            <TouchableOpacity
+              style={styles.linkRow}
+              onPress={() => router.push("/staff-stock-count")}
+            >
+              <ClipboardCheck size={18} color="#ea580c" />
+              <Text style={[styles.linkText, { color: "#ea580c", fontWeight: "700" }]}>
+                Staff: Stock count
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Legal & Support */}
         <View style={styles.sectionCard}>

@@ -50,6 +50,12 @@ contextBridge.exposeInMainWorld("quickcartDesktop", {
   openDrawer: (printerName) => ipcRenderer.invoke("pos:open-drawer", printerName),
 
   /**
+   * Prints barcode labels via TSPL/ZPL RAW spooler to the configured label printer.
+   */
+  printLabels: (payload, printerName) =>
+    ipcRenderer.invoke("pos:print-labels", payload, printerName),
+
+  /**
    * Reads persistent desktop POS workstation settings (printer name, paper width, terminal ID).
    */
   getSettings: () => ipcRenderer.invoke("pos:get-settings"),

@@ -80,6 +80,9 @@ model User {
   paymentsRecorded   Payment[]
   stockMovements     StockMovement[]
   orderStatusHistory OrderStatusHistory[]
+  stockAuditsCreated StockAudit[]         @relation("StockAuditCreatedBy")
+  stockAuditsApplied StockAudit[]         @relation("StockAuditAppliedBy")
+  stockAuditLines    StockAuditLine[]     @relation("StockAuditLineCountedBy")
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 }
@@ -178,6 +181,7 @@ model Product {
   flashDeals           FlashDeal[]
   bundleItems          BundleItem[]
   stockMovements       StockMovement[]
+  stockAuditLines      StockAuditLine[]
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
 
@@ -843,4 +847,55 @@ model AuditLog {
 
   @@index([entity, entityId, at])
   @@index([actorId])
+}
+
+enum StockAuditScope {
+  ALL
+  CATEGORY
+  RACK
+}
+
+enum StockAuditStatus {
+  DRAFT
+  COUNTING
+  REVIEW
+  APPLIED
+  CANCELLED
+}
+
+model StockAudit {
+  id          String           @id @default(cuid())
+  storeId     String           @default("main")
+  title       String?
+  scope       StockAuditScope  @default(ALL)
+  scopeValue  String?
+  status      StockAuditStatus @default(DRAFT)
+  createdById String?
+  createdBy   User?            @relation("StockAuditCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  appliedById String?
+  appliedBy   User?            @relation("StockAuditAppliedBy", fields: [appliedById], references: [id], onDelete: SetNull)
+  appliedAt   DateTime?
+  lines       StockAuditLine[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([status, createdAt])
+  @@index([storeId, createdAt])
+}
+
+model StockAuditLine {
+  id                    String     @id @default(cuid())
+  auditId               String
+  audit                 StockAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  productId             String
+  product               Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  systemQtyMilliAtCount Int
+  countedQtyMilli       Int
+  countedById           String?
+  countedBy             User?      @relation("StockAuditLineCountedBy", fields: [countedById], references: [id], onDelete: SetNull)
+  countedAt             DateTime   @default(now())
+
+  @@unique([auditId, productId])
+  @@index([auditId, countedAt])
+  @@index([productId])
 }
