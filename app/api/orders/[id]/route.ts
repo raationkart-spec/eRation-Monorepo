@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { canAccessOrder, readOrderAccessToken, resolveRequester } from "@/lib/orders/access";
@@ -53,7 +54,7 @@ export async function GET(
 
     return NextResponse.json({ order: formattedOrder });
   } catch (error) {
-    console.error("GET /api/orders/[id] error:", error);
+    logger.error({ err: error }, "GET /api/orders/[id] error");
     return NextResponse.json(
       { error: "Failed to fetch order" },
       { status: 500 }

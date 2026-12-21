@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { computeCouponDiscount } from "@/lib/coupon";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
 
 export async function POST(request: NextRequest) {
   try {
+    if (!(await rateLimitAsync(`coupon-validate:${getClientIp(request)}`, 30, 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
     const { code, subtotal } = await request.json();
 
     if (!code || typeof subtotal !== "number") {

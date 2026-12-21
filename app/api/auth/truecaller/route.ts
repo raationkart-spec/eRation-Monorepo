@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { signMobileToken } from "@/lib/auth/mobileToken";
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
 
     if (!tokenRes.ok) {
       const err = await tokenRes.json().catch(() => ({}));
-      console.error("Truecaller token exchange failed:", err);
+      logger.error({ err: err }, "Truecaller token exchange failed");
       return NextResponse.json(
         { error: err.error_description || "Failed to verify Truecaller code" },
         { status: 401 }
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
 
     if (!userinfoRes.ok) {
       const err = await userinfoRes.json().catch(() => ({}));
-      console.error("Truecaller userinfo failed:", err);
+      logger.error({ err: err }, "Truecaller userinfo failed");
       return NextResponse.json(
         { error: err.error_description || "Failed to fetch Truecaller profile" },
         { status: 401 }
@@ -134,8 +135,9 @@ export async function POST(request: NextRequest) {
     if (userByPhone && userByEmail && userByPhone.id !== userByEmail.id) {
       // Account collision: user previously logged in via Google/Email on email,
       // and via Truecaller on phone. Merge phone account into primary email account.
-      console.log(
-        `Merging Truecaller user ${userByPhone.id} into primary email user ${userByEmail.id}`
+      logger.info(
+        { fromUserId: userByPhone.id, intoUserId: userByEmail.id },
+        "Merging Truecaller user into primary email user"
       );
 
       // Reassign orders and addresses to primary user
@@ -239,7 +241,7 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error: any) {
-    console.error("POST /api/auth/truecaller error:", error);
+    logger.error({ err: error }, "POST /api/auth/truecaller error");
     return NextResponse.json(
       { error: "Failed to authenticate with Truecaller" },
       { status: 500 }

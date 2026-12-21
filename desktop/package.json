@@ -12,6 +12,7 @@
     "dist:portable": "electron-builder --win portable"
   },
   "dependencies": {
+    "@sentry/electron": "^8.5.0",
     "electron-updater": "^6.3.9"
   },
   "devDependencies": {

@@ -3,7 +3,7 @@ import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { db } from "./db";
-import { rateLimit } from "./rateLimit";
+import { rateLimitAsync } from "./rateLimit";
 import { getBootstrapAdminCredentials } from "./auth/bootstrap";
 import { verifyEmailOtp } from "./auth/otp";
 import { syncSessionUser } from "./auth/session";
@@ -52,7 +52,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const cleanEmail = email.toLowerCase().trim();
 
-        if (!rateLimit(`login-otp:${cleanEmail}`, 10, 15 * 60 * 1000)) return null;
+        if (!(await rateLimitAsync(`login-otp:${cleanEmail}`, 10, 15 * 60 * 1000))) return null;
 
         const isValid = await verifyEmailOtp(cleanEmail, otp);
         if (!isValid) return null;
@@ -92,7 +92,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const cleanEmail = email.toLowerCase().trim();
 
-        if (!rateLimit(`staff-login:${cleanEmail}`, 10, 15 * 60 * 1000)) {
+        if (!(await rateLimitAsync(`staff-login:${cleanEmail}`, 10, 15 * 60 * 1000))) {
           return null;
         }
 

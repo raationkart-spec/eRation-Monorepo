@@ -1,7 +1,8 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { signMobileToken } from "@/lib/auth/mobileToken";
-import { rateLimit } from "@/lib/rateLimit";
+import { rateLimitAsync } from "@/lib/rateLimit";
 import { verifyEmailOtp } from "@/lib/auth/otp";
 
 export async function POST(request: NextRequest) {
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
 
     const cleanEmail = email.toLowerCase().trim();
 
-    if (!rateLimit(`verify-otp:${cleanEmail}`, 10, 15 * 60 * 1000)) {
+    if (!(await rateLimitAsync(`verify-otp:${cleanEmail}`, 10, 15 * 60 * 1000))) {
       return NextResponse.json(
         { error: "Too many attempts. Please try again later." },
         { status: 429 }
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
       user,
     });
   } catch (error) {
-    console.error("POST /api/auth/verify-otp error:", error);
+    logger.error({ err: error }, "POST /api/auth/verify-otp error");
     return NextResponse.json(
       { error: "Failed to verify OTP" },
       { status: 500 }

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { generateOrderNumber } from "@/lib/orderNumber";
 import { computeCouponDiscount, redeemCouponAtomic } from "@/lib/coupon";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
+import { logger, requestLogger } from "@/lib/logger";
 import { formatMoney } from "@/lib/format";
 import { createOrderSchema, normalizePaymentMethod } from "@/lib/schemas/order";
 import { generateOrderAccessToken, resolveRequester } from "@/lib/orders/access";
@@ -56,7 +58,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ orders: pageOrders, nextCursor, hasMore });
   } catch (error) {
-    console.error("GET /api/orders error:", error);
+    logger.error({ err: error }, "GET /api/orders error");
     return NextResponse.json(
       { error: "Failed to fetch orders" },
       { status: 500 }
@@ -65,7 +67,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const log = requestLogger(request, "POST /api/orders");
   try {
+    if (!(await rateLimitAsync(`order-create:${getClientIp(request)}`, 20, 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
@@ -439,7 +445,7 @@ export async function POST(request: NextRequest) {
       headers: txResult.isReplay ? { "X-Idempotent-Replay": "true" } : undefined,
     });
   } catch (error: any) {
-    console.error("POST /api/orders error:", error);
+    log.error({ err: error }, "POST /api/orders error");
 
     if (error instanceof OrderGuardError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
