@@ -1,7 +1,7 @@
 import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { sendOtpEmail } from "@/lib/mailer";
-import { rateLimitAsync } from "@/lib/rateLimit";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
 import { issueEmailOtp } from "@/lib/auth/otp";
 
 /**
@@ -21,6 +21,10 @@ export async function POST(request: NextRequest) {
     }
 
     const cleanEmail = email.toLowerCase().trim();
+
+    if (!(await rateLimitAsync(`send-otp:ip:${getClientIp(request)}`, 20, 15 * 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
 
     if (!(await rateLimitAsync(`send-otp:${cleanEmail}`, 5, 15 * 60 * 1000))) {
       return NextResponse.json(

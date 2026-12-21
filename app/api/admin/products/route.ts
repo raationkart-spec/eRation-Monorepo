@@ -123,17 +123,39 @@ function pickMasterFields(body: Record<string, any>) {
   return out;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
     if (!authCheck.authorized) return authCheck.response!;
 
-    const products = await db.product.findMany({
-      orderBy: { sortOrder: "asc" },
-      include: { barcodes: { select: { code: true } } },
-    });
+    // Optional server-side filtering/paging (load test P6-1: the unfiltered list is ~9 MB at 10k SKUs).
+    // With no params the legacy full list is returned so existing admin screens keep working.
+    const sp = request.nextUrl.searchParams;
+    const q = sp.get("q")?.trim().slice(0, 80);
+    const limitParam = Number(sp.get("limit"));
+    const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 500) : null;
+    const cursor = sp.get("cursor");
+    const where: Prisma.ProductWhereInput = q
+      ? { OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          { itemCode: { contains: q, mode: "insensitive" } },
+          { barcode: { contains: q } },
+        ] }
+      : {};
 
-    return NextResponse.json({ products: products.map(withLegacyStockThreshold) });
+    const rows = await db.product.findMany({
+      where,
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+      include: { barcodes: { select: { code: true } } },
+      ...(limit && { take: limit + 1, ...(cursor && { cursor: { id: cursor }, skip: 1 }) }),
+    });
+    const hasMore = limit !== null && rows.length > limit;
+    const products = hasMore ? rows.slice(0, limit!) : rows;
+
+    return NextResponse.json({
+      products: products.map(withLegacyStockThreshold),
+      ...(limit !== null && { nextCursor: hasMore ? products[products.length - 1].id : null }),
+    });
   } catch (error) {
     console.error("GET /api/admin/products error:", error);
     return NextResponse.json(
@@ -270,7 +292,7 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: error.message || "Failed to create product" },
+      { error: "Failed to create product" },
       { status: 500 }
     );
   }
@@ -390,7 +412,7 @@ export async function PUT(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: error.message || "Failed to update product" },
+      { error: "Failed to update product" },
       { status: 500 }
     );
   }
@@ -422,7 +444,7 @@ export async function DELETE(request: NextRequest) {
   } catch (error: any) {
     console.error("DELETE /api/admin/products error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to delete product" },
+      { error: "Failed to delete product" },
       { status: 500 }
     );
   }

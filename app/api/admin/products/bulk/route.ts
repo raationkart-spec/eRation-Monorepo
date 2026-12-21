@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error("POST /api/admin/products/bulk error:", error);
     return NextResponse.json(
-      { error: "Bulk import failed: " + (error.message || "Unknown error") },
+      { error: "Bulk import failed" },
       { status: 500 }
     );
   }

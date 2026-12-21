@@ -104,7 +104,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     console.error("GET /api/admin/orders error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to fetch admin orders" },
+      { error: "Failed to fetch admin orders" },
       { status: 500 }
     );
   }

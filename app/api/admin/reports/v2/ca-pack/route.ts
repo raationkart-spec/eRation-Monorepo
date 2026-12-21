@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
   try {
     parseMonthBounds(month);
   } catch (e: any) {
-    return NextResponse.json({ error: e.message || "Invalid month" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid month (use YYYY-MM)" }, { status: 400 });
   }
 
   try {

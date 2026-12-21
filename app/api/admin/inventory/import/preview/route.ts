@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error("POST /api/admin/inventory/import/preview error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to process spreadsheet preview" },
+      { error: "Failed to process spreadsheet preview" },
       { status: 500 }
     );
   }

@@ -13,6 +13,9 @@ Operational guide for the owner/on-call. Every external service below is optiona
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Vercel build only | Source-map upload. Without the token nothing is uploaded. |
 | `SENTRY_TRACES_SAMPLE_RATE` | optional | Default `0.05`. |
 | `LOG_LEVEL` | optional | pino level, default `info`. |
+| `MIN_APP_VERSION`, `LATEST_APP_VERSION` | optional | Mobile force-update gate, returned by `/api/config` (see GO_LIVE.md section 2). |
+
+The full go-live env/secrets table (Vercel, GitHub, terminals) is in [GO_LIVE.md](./GO_LIVE.md#2-environment-variables-and-secrets).
 | `SENTRY_DSN` (desktop) | POS terminal environment | Enables `@sentry/electron` crash reports. |
 | `EXPO_PUBLIC_SENTRY_DSN` | GitHub Actions (`build-apk.yml`, `mobile-ota.yml`) | Enables `@sentry/react-native` crash reports with PII scrubbing in the mobile app. Source map upload in Gradle is disabled automatically when `SENTRY_AUTH_TOKEN` is unset. |
 | `EXPO_ACCESS_TOKEN` | Vercel (optional) | Expo Push API bearer token for enhanced push security. Push notifications still work via Expo Push API without it. |

@@ -1,5 +1,15 @@
 # QuickCart — Changelog
 
+## Load test, go-live and security audit (P6-1, P6-4, P5-6)
+
+- Added `tests/load/k6-all.js`, `scripts/load-seed.ts` (10k products, 2 terminals, open shifts) and `scripts/load-run.ts` (Node runner), plus `docs/LOAD_TEST.md` with measured results.
+- Added migration `20261225000000_load_test_indexes` (`OrderItem.originalLineId`, `OrderStatusHistory(orderId, at)`, `Address.userId`).
+- `GET /api/admin/products` accepts optional `q`, `limit`, `cursor`.
+- Added `docs/GO_LIVE.md` (DB cutover, env table, Vyapar data migration, terminal setup, staff, parallel run, day-2 ops).
+- Added `POST /api/admin/parties/import` (xlsx preview/commit, Vyapar "Party" aliases, opening balances posted to the party ledger).
+- `/api/config` now returns `minAppVersion` / `latestAppVersion` (env `MIN_APP_VERSION`, `LATEST_APP_VERSION`) and only public store fields. The mobile app shows a blocking "Update required" screen below the minimum (`ForceUpdateGate`).
+- Security audit of all API routes (`docs/SECURITY.md` section 8): new rate limits on auth, terminal pairing and guest order routes, error-message leak fixes, config/address validation, `tests/unit/api-route-guards.test.ts`, and `npm audit fix` (critical advisories cleared).
+
 ## POS server
 
 - Added transactional sales, split tender, returns, voids, cash movements, terminal pairing, shift closeout and staff PIN approval. The legacy checkout uses the same sale service.

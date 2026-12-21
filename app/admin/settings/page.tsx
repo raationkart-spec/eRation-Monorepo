@@ -39,7 +39,7 @@ export default function AdminSettings() {
 
   useEffect(() => {
     if (!hydrated) return;
-    fetch("/api/config")
+    fetch("/api/admin/config")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (typeof d?.config?.posLoyaltyEnabled === "boolean") {

@@ -2,13 +2,42 @@ import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 import { revalidateCatalog } from "@/lib/catalogCache";
+import { z } from "zod";
+
+const paise = z.coerce.number().int().min(0).max(100_000_000);
+const configBody = z.object({
+  deliveryFee: paise.optional(),
+  freeDeliveryThreshold: paise.optional(),
+  minOrderValue: paise.optional(),
+  storeName: z.string().trim().min(1).max(100).optional(),
+  isStoreOpen: z.boolean().optional(),
+  posLoyaltyEnabled: z.boolean().optional(),
+  pincodesToAdd: z.array(z.string().trim().regex(/^\d{6}$/, "Pincodes must be 6 digits")).max(200).optional(),
+  pincodeToRemove: z.string().trim().regex(/^\d{6}$/).optional(),
+});
+
+/** Full store configuration for the admin settings screen (not the public subset). */
+export async function GET() {
+  try {
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
+    const config = await db.storeConfig.findUnique({ where: { id: "default" } });
+    return NextResponse.json({ config });
+  } catch (error) {
+    console.error("GET /api/admin/config error:", error);
+    return NextResponse.json({ error: "Failed to load configuration" }, { status: 500 });
+  }
+}
 
 export async function PUT(request: NextRequest) {
   try {
     const authCheck = await assertAuthorizedRoles(["ADMIN"]);
     if (!authCheck.authorized) return authCheck.response!;
 
-    const body = await request.json();
+    const parsed = configBody.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid configuration" }, { status: 400 });
+    }
     const {
       deliveryFee,
       freeDeliveryThreshold,
@@ -18,7 +47,7 @@ export async function PUT(request: NextRequest) {
       posLoyaltyEnabled,
       pincodesToAdd,
       pincodeToRemove,
-    } = body;
+    } = parsed.data;
 
     const config = await db.storeConfig.upsert({
       where: { id: "default" },

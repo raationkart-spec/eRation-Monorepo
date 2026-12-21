@@ -208,6 +208,7 @@ In `lib/rateLimit.ts`:
   - `login-otp`: 10 attempts per 15 minutes per email.
   - `admin-login`: 5 attempts per 15 minutes per email.
   - `barcode-lookup`: 60 requests per minute per authenticated user.
+  - Added in the P6 audit (section 8): per-IP limits on all `/api/auth/*` routes, `pos-pair` (10/min), `order-read`/`order-cancel` (60/min), `party-import` (20/min per user).
 - **Serverless Limitation**: In Vercel serverless environments, each incoming request may run in a separate container/isolate. The in-memory map is not shared across lambda instances and resets on cold starts.
 - **Planned Hardening**: Migrate to a shared Redis/Upstash distributed sliding-window rate limiter.
 
@@ -233,3 +234,184 @@ In `lib/rateLimit.ts`:
 > [!IMPORTANT]
 > **Documentation Maintenance Rule**:
 > Any security audit, dependency CVE remediation, authentication handler update, or variable rule change must update this document and be logged in `docs/CHANGELOG.md` in the same pull request.
+
+---
+
+## 8. API route audit (P6 exit criterion, Dec 2026)
+
+Every `app/api/**/route.ts` (119 routes) was reviewed for authentication, rate limiting, input validation and IDOR. The table below is the result **after** the fixes in 8.2. Regenerate or extend it when you add a route; `tests/unit/api-route-guards.test.ts` fails the build if an `/api/admin/**` route has no known guard (`assertAuthorizedRoles`, `posEndpoint`/`handleSale`, `authorizeStockAuditStaff`, or the three reviewed legacy import routes), if a non-admin route is neither guarded nor in the explicit public list, or if an admin 500 handler echoes `error.message`.
+
+Legend. Auth: *staff* roles are always re-read from the database with `isActive` (`lib/authGuard.ts`), never taken from the token. Rate limit: key prefix of the in-memory/Upstash limiter (`-` = none). POS sale routes also use the shared `pos-checkout` limit (180/min per cashier). Validation: *zod* = schema parse, *manual checks* = hand-rolled type/range checks, *query params only* = read-only with no body.
+
+| Route | Methods | Auth | Rate limit | Input validation | IDOR risk |
+|---|---|---|---|---|---|
+| `/api/admin/banners` | DELETE,GET,POST,PUT | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/bundles` | DELETE,GET,POST,PUT | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/categories` | DELETE,GET,POST,PUT | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/config` | PUT | staff: ADMIN | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/coupons` | DELETE,GET,POST,PUT | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/dashboard` | GET | staff: ADMIN/MANAGER | - | n/a | n/a: single-store staff data, role-gated |
+| `/api/admin/expiry/[batchId]/damage` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/expiry/[batchId]/return` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/expiry` | GET | staff: ADMIN/MANAGER | - | n/a | n/a: single-store staff data, role-gated |
+| `/api/admin/flash-deals` | DELETE,GET,POST,PUT | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/inventory/adjust` | POST | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/inventory/import/[id]/rollback` | POST | staff: ADMIN | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/inventory/import/commit` | POST | staff: ADMIN/MANAGER (session role) | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/inventory/import/preview` | POST | staff: ADMIN/MANAGER (session role) | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/inventory/movements` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/inventory/opening` | GET,POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/labels/ensure-barcodes` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/labels/pdf` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/labels/purchase/[id]` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/orders/[id]/assign` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/orders/[id]/pick/pack` | POST | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/orders/[id]/pick` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/orders/[id]/pick/scan` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/orders/[id]/pick/unavailable` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/orders/[id]/status` | PATCH | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/orders` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/orders/stream` | GET | staff: ADMIN/MANAGER/CASHIER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/parties/[id]/payment-in` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/parties/[id]/payment-out` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/parties/[id]/reminder` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/parties/[id]` | GET,PUT | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/parties/[id]/statement` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/parties/import` | POST | staff: ADMIN/MANAGER | party-import | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/parties` | GET,POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/pos/cash-movements/[id]/reverse` | POST | staff: ADMIN/MANAGER/CASHIER + POS permission | - | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/cash-movements` | GET,POST | staff: ADMIN/MANAGER/CASHIER + POS permission | - | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/invoices/lookup` | GET | staff: ADMIN/MANAGER/CASHIER + POS permission | - | query params only | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/online-queue` | GET | staff: ADMIN/MANAGER/CASHIER | - | n/a | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/orders/[id]/receipt` | GET | staff: ADMIN/MANAGER/CASHIER | - | query params only | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/orders/recent` | GET | staff: ADMIN/MANAGER/CASHIER | - | query params only | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/orders` | POST | staff: ADMIN/MANAGER/CASHIER + POS permission | pos-checkout | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/pin/verify` | POST | staff: ADMIN/MANAGER/CASHIER + POS permission | - | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/products/[id]/batches` | GET | staff: ADMIN/MANAGER/CASHIER + POS permission | - | query params only | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/products` | GET | staff: ADMIN/MANAGER/CASHIER | - | query params only | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/returns` | POST | staff: ADMIN/MANAGER/CASHIER + POS permission | - | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/sales/[id]/void` | POST | staff: ADMIN/MANAGER/CASHIER + POS permission | - | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/sales` | POST | staff: ADMIN/MANAGER/CASHIER + POS permission | pos-checkout | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/shifts/[id]/report` | GET | staff: ADMIN/MANAGER/CASHIER + POS permission | - | query params only | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/shifts/close` | POST | staff: ADMIN/MANAGER/CASHIER + POS permission | - | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/shifts/current` | GET | staff: ADMIN/MANAGER/CASHIER + POS permission | - | query params only | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/shifts/open` | POST | staff: ADMIN/MANAGER/CASHIER + POS permission | - | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/shifts` | GET | staff: ADMIN/MANAGER/CASHIER + POS permission | - | query params only | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/terminals/pair` | POST | create: ADMIN; exchange: one-time pairing code | pos-pair | zod | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/pos/terminals` | GET | staff: ADMIN/MANAGER/CASHIER + POS permission | - | n/a | Low: cashier limited to own open shift (lockOpenShift); manager overrides by role |
+| `/api/admin/products/[id]/barcodes` | DELETE,GET,POST,PUT | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/products/[id]` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/products/barcodes/generate` | POST | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/products/bulk-edit` | PATCH | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/products/bulk` | POST | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/products/export` | GET | staff: ADMIN/MANAGER | - | n/a | n/a: single-store staff data, role-gated |
+| `/api/admin/products` | DELETE,GET,POST,PUT | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/purchase-orders/[id]/pdf` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/purchase-orders/[id]/receive` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/purchase-orders/[id]` | GET,PUT | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/purchase-orders/[id]/status` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/purchase-orders/from-suggestions` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/purchase-orders` | GET,POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/purchase-orders/suggestions` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/purchases/[id]/cancel` | POST | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/purchases/[id]/post` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/purchases/[id]/return` | POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/purchases/[id]` | GET,PUT | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/purchases` | GET,POST | staff: ADMIN/MANAGER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/reports/daily` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/reports/v2/[id]` | GET | staff: per-report roles (default ADMIN/MANAGER) | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/reports/v2/ca-pack` | GET | staff: ADMIN/MANAGER | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/riders/[id]/deposit` | POST | staff: ADMIN/MANAGER/CASHIER | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/riders` | GET | staff: ADMIN/MANAGER/CASHIER | - | n/a | n/a: single-store staff data, role-gated |
+| `/api/admin/staff/[id]/pin` | POST | staff: ADMIN (PIN set) | - | zod | Low: ADMIN only |
+| `/api/admin/staff/[id]` | DELETE,PATCH | staff: ADMIN | - | manual checks | Low: ADMIN only |
+| `/api/admin/staff` | GET,POST | staff: ADMIN | - | manual checks | Low: ADMIN only |
+| `/api/admin/stock-audits/[id]/apply` | POST | staff: ADMIN/MANAGER (session or mobile bearer) | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/stock-audits/[id]/cancel` | POST | staff: ADMIN/MANAGER (session or mobile bearer) | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/stock-audits/[id]/count` | POST | staff: ADMIN/MANAGER (session or mobile bearer) | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/stock-audits/[id]/review` | POST | staff: ADMIN/MANAGER (session or mobile bearer) | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/admin/stock-audits/[id]` | GET | staff: ADMIN/MANAGER (session or mobile bearer) | - | query params only | n/a: single-store staff data, role-gated |
+| `/api/admin/stock-audits` | GET,POST | staff: ADMIN/MANAGER (session or mobile bearer) | - | zod | n/a: single-store staff data, role-gated |
+| `/api/admin/upload` | POST | staff: ADMIN/MANAGER | - | manual checks | n/a: single-store staff data, role-gated |
+| `/api/auth/[...nextauth]` | GET,POST | none (public) | - | manual checks | n/a (credential exchange) |
+| `/api/auth/google-native` | POST | none (public) | google-native | manual checks | n/a (credential exchange) |
+| `/api/auth/otp` | POST | none (public) | send-otp | manual checks | n/a (credential exchange) |
+| `/api/auth/send-otp` | POST | none (public) | send-otp | manual checks | n/a (credential exchange) |
+| `/api/auth/truecaller` | POST | none (public) | truecaller | manual checks | n/a (credential exchange) |
+| `/api/auth/verify-otp` | POST | none (public) | verify-otp | manual checks | n/a (credential exchange) |
+| `/api/auth/verify` | POST | none (public) | verify-otp | manual checks | n/a (credential exchange) |
+| `/api/banners` | GET | none (public) | - | n/a | n/a: public catalog data |
+| `/api/bundles` | GET | none (public) | - | n/a | n/a: public catalog data |
+| `/api/categories` | GET | none (public) | - | n/a | n/a: public catalog data |
+| `/api/config` | GET | none (public) | - | n/a | n/a: public catalog data |
+| `/api/coupons` | GET | none (public) | - | n/a | n/a (lists all active public coupons) |
+| `/api/coupons/validate` | POST | none (public) | coupon-validate | manual checks | n/a: public catalog data |
+| `/api/cron/cleanup-idempotency` | GET,POST | cron secret (Bearer) or ADMIN session on POST | - | manual checks | n/a |
+| `/api/cron/expiry-alert` | GET,POST | cron secret (Bearer) or ADMIN session on POST | - | manual checks | n/a |
+| `/api/cron/owner-digest` | GET,POST | cron secret (Bearer) or ADMIN session on POST | - | manual checks | n/a |
+| `/api/flash-deals` | GET | none (public) | - | n/a | n/a: public catalog data |
+| `/api/health` | GET | none (public) | - | n/a | n/a: public catalog data |
+| `/api/orders/[id]/cancel` | POST | customer (session/mobile bearer) or guest order token | order-cancel | manual checks | Guarded: owner, staff or guest access token (timing-safe); same 404 for missing/foreign |
+| `/api/orders/[id]` | GET | customer (session/mobile bearer) or guest order token | order-read | query params only | Guarded: owner, staff or guest access token (timing-safe); same 404 for missing/foreign |
+| `/api/orders` | GET,POST | customer (session/mobile bearer) or guest order token | order-create | zod | Guarded: customers see only own orders; staff see all |
+| `/api/products/[slug]` | GET | none (public) | - | query params only | n/a: public catalog data |
+| `/api/products/barcode/[code]` | GET | customer or staff (session/mobile bearer) | - | query params only | n/a: public catalog data |
+| `/api/products` | GET | none (public) | - | query params only | n/a: public catalog data |
+| `/api/products/trending` | GET | none (public) | - | n/a | n/a: public catalog data |
+| `/api/rider/orders/[id]/deliver` | POST | RIDER (DB role) | - | zod | Guarded: assignment must belong to the calling rider |
+| `/api/rider/orders` | GET | RIDER (DB role) | - | n/a | Guarded: assignment must belong to the calling rider |
+| `/api/user/addresses` | DELETE,GET,POST,PUT | customer (session/mobile bearer) | - | zod | Guarded: scoped to session/bearer user id |
+| `/api/user/delete` | POST | customer (own account) | user-delete | manual checks | Guarded: scoped to session/bearer user id |
+| `/api/user/profile` | PATCH | customer (session/mobile bearer) | - | manual checks | Guarded: scoped to session/bearer user id |
+| `/api/user/tokens` | GET | customer (session/mobile bearer) or guest order token | - | n/a | Guarded: scoped to session/bearer user id |
+
+### 8.1 Method
+
+`app/api` was enumerated with a script (methods, guard calls, limiter keys, schema usage), then every route without an obvious guard and every route handling money, stock, identity or file input was read by hand. Raw `error.message` responses were found with a repo-wide grep.
+
+### 8.2 Findings fixed in this change
+
+| # | Finding | Fix |
+|---|---|---|
+| F1 | `GET /api/config` is public and returned the **entire** `StoreConfig` row: petty-cash approval limit and categories, drawer denominations, discount cap, short-change write-off cap, return window, negative-stock flag, printer settings, invoice prefixes | `select` allowlist of storefront fields only; unit test asserts the POS fields are not selected |
+| F2 | `POST /api/auth/google-native` and `POST /api/auth/truecaller` had **no rate limit** (outbound calls to Google/Truecaller, account creation, token minting) | 30 requests / 15 min per IP |
+| F3 | OTP routes (`send-otp`, `otp`, `verify-otp`, `verify`) were limited **per email only**, so one client could email-bomb unlimited different addresses or brute-force many accounts in parallel | added per-IP limits (20 sends / 15 min, 60 verifications / 15 min) on top of the per-email limits |
+| F4 | `POST /api/admin/pos/terminals/pair` with `action: "exchange"` is unauthenticated by design (one-time code) and had no rate limit | 10 attempts / min per IP |
+| F5 | `GET /api/orders/[id]` and `POST /api/orders/[id]/cancel` accept a guest access token and had no limiter (token guessing / enumeration load) | 60 requests / min per IP (tokens are 256-bit, so this is defence in depth) |
+| F6 | Raw `error.message` leaked to clients from 500 handlers (Prisma/driver text, schema names) in `admin/categories`, `admin/banners`, `admin/products` (create, update, delete), `admin/products/bulk`, `admin/inventory/import/preview`, `admin/orders`, `admin/upload`, `admin/reports/v2/ca-pack` | Generic messages; details stay in server logs. Regression test greps for the pattern |
+| F7 | `PUT /api/admin/config` accepted `Number(anything)`: NaN, negative or enormous delivery fees / thresholds and arbitrary pincodes | zod bounds (integer 0 to 100,000,000 paise, 6-digit pincodes, name length) |
+| F8 | `POST/PUT /api/user/addresses` stored unvalidated, unbounded strings and unlimited addresses per user | zod schema (lengths, 6-digit pincode) and a 20-address cap |
+| F9 | `GET /api/admin/products` always returned the whole catalog (8.7 MB, 0.8 s at 10k SKUs) | optional `q`, `limit`, `cursor` (legacy no-param call unchanged) |
+
+Also new: `POST /api/admin/parties/import` ships with ADMIN/MANAGER auth, a 20/min limiter, a 5 MB file cap, a 5,000-row cap and per-row validation.
+
+### 8.3 Open issues to schedule (not fixed here)
+
+These are in files owned by the POS UI / storefront rebuild, or need a product decision.
+
+| # | Where | Issue | Suggested fix |
+|---|---|---|---|
+| O1 | `GET /api/products` (storefront) | Unbounded: returns every active product (about 6 MB, 0.5 s at 10k SKUs; 770 KB per category). No pagination, no HTTP caching, so the catalog SLO (p95 < 200 ms) only holds because `?category=` and `?search=` pages are small | Add `limit`/`cursor`, `s-maxage` + `stale-while-revalidate` cache headers, and an `ETag` |
+| O2 | `GET /api/products/barcode/[code]` | 500 handler returns `error.message` | Return the generic message like the admin routes |
+| O3 | `GET /api/coupons` (public) | Lists every active coupon code with limits and usage counters; codes are enumerable and no limiter | Show only coupons flagged "public", drop `usageLimit`/`usedCount`, add a limiter |
+| O4 | `GET /api/products*`, `/api/categories`, `/api/banners`, `/api/bundles`, `/api/flash-deals` | Public, uncached, no rate limit (scrape / DoS surface) | Edge cache + a coarse per-IP limit via middleware |
+| O5 | `admin/inventory/import/*` | Authorise through `auth()` plus a `NODE_ENV === "test"` header shim (`x-user-role`) instead of `assertAuthorizedRoles`. Safe while `NODE_ENV` is `production`, but a misconfigured environment would trust client headers | Move to `assertAuthorizedRoles` and mock it in the tests |
+| O6 | `POST /api/admin/upload` | SVG uploads allowed (stored XSS if the file is ever served from the app origin: the local-disk fallback does that) | Sanitise or reject SVG; require R2 in production |
+| O7 | `/api/user/addresses` | Session-only (`auth()`): the mobile bearer token is not accepted and a deactivated user keeps a valid session until it expires | Use `resolveRequester` |
+| O8 | `/api/cron/*` | `CRON_SECRET` compared with `===` (not constant time). Low risk, long random secret | `timingSafeEqual` |
+| O9 | `lib/rateLimit.ts` | Without Upstash the limiter is per serverless instance | Make Upstash mandatory in production (see GO_LIVE.md section 2) |
+| O10 | Mobile `lib/api.ts` | Reads `config` only; ignores `minAppVersion` (handled by the new `ForceUpdateGate`) | none |
+
+### 8.4 Dependency audit (`npm audit --omit=dev`)
+
+Before: 21 vulnerabilities (3 critical, 17 high, 1 moderate). `npm audit fix` (semver-compatible only) cleared **all 3 critical** (`next`, `vite`, `websocket-driver`) plus `sharp`, `re2js` and `source-map-js` by updating the lockfile (next 15.5.31). Remaining **high** issues have no non-breaking fix and were left deliberately:
+
+| Package | Why left | Mitigation |
+|---|---|---|
+| `xlsx` (SheetJS 0.18.5: prototype pollution, ReDoS) | No fixed version on npm; project needs it for imports/exports | Only ADMIN/MANAGER can upload; 5-10 MB caps; parse in a server function only. Plan: move to the SheetJS CDN build or `exceljs` |
+| `nodemailer`, `@auth/core`, `next-auth`, `@auth/prisma-adapter` | Fix would be a semver-major / downgrade of next-auth v5 beta | Mail recipients are fixed OTP/digest addresses; upgrade with the next auth release |
+| `firebase` (`@grpc/grpc-js` via Firestore) | Requires firebase 13 (major) | Firestore is not used server-side; client SDK only |
+| `prisma` / `@prisma/config` (`effect`, `deepmerge-ts`) | Requires prisma 7 (major) | Dev/CLI-time code, not in the request path |
+| `postcss` (via Next's bundled copy) | Fixed only with a newer Next minor | Build-time only |
+
+Re-run `npm audit --omit=dev` monthly (GO_LIVE.md section 7).

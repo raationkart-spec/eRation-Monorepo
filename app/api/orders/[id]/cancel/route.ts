@@ -1,6 +1,7 @@
 import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
 import { canAccessOrder, readOrderAccessToken, resolveRequester } from "@/lib/orders/access";
 import { releaseDeliverySlotAtomic } from "@/lib/deliverySlots";
@@ -17,6 +18,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    if (!(await rateLimitAsync(`order-cancel:${getClientIp(request)}`, 60, 60_000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
     const { id } = await params;
     const requester = await resolveRequester(request);
     const providedToken = readOrderAccessToken(request);
