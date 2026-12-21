@@ -1,8 +1,7 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Sparkles, Tag, TrendingUp, Leaf, Cookie } from "lucide-react";
-import { useCatalog } from "@/lib/store";
-import { ProductCard } from "./ProductCard";
+import { ProductCard, ProductCardSkeleton } from "./ProductCard";
 import type { Product } from "@/lib/types";
 
 type StoryId = "new" | "deals" | "trending" | "organic" | "snacks";
@@ -21,45 +20,46 @@ const STORIES: {
 ];
 
 export function QuickStories() {
-  const products = useCatalog((s) => s.products);
   const [active, setActive] = useState<StoryId | null>(null);
-  const [trending, setTrending] = useState<Product[]>([]);
-  const [loadingTrending, setLoadingTrending] = useState(false);
+  const [cache, setCache] = useState<Partial<Record<StoryId, Product[]>>>({});
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (active !== "trending" || trending.length > 0) return;
-    setLoadingTrending(true);
-    fetch("/api/products/trending")
+    if (!active || cache[active]) return;
+    let cancelled = false;
+    setLoading(true);
+
+    const url =
+      active === "trending"
+        ? "/api/products/trending"
+        : active === "new"
+        ? "/api/products?sort=newest&limit=12"
+        : active === "deals"
+        ? "/api/products?discounted=true&limit=12"
+        : active === "organic"
+        ? "/api/products?q=organic&limit=12"
+        : "/api/products?category=snacks-beverages&limit=12";
+
+    fetch(url)
       .then((r) => r.json())
       .then((data) => {
-        if (Array.isArray(data.products)) setTrending(data.products);
+        if (cancelled) return;
+        const list = Array.isArray(data.products) ? data.products : [];
+        setCache((prev) => ({ ...prev, [active]: list }));
       })
-      .catch(() => {})
-      .finally(() => setLoadingTrending(false));
-  }, [active, trending.length]);
+      .catch(() => {
+        if (!cancelled) setCache((prev) => ({ ...prev, [active]: [] }));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
-  const results = useMemo<Product[]>(() => {
-    const active_ = products.filter((p) => p.isActive);
-    switch (active) {
-      case "new":
-        return [...active_]
-          .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())
-          .slice(0, 12);
-      case "deals":
-        return active_
-          .filter((p) => p.mrp > p.price)
-          .sort((a, b) => (b.mrp - b.price) / b.mrp - (a.mrp - a.price) / a.mrp)
-          .slice(0, 12);
-      case "trending":
-        return trending;
-      case "organic":
-        return active_.filter((p) => p.tags.includes("organic"));
-      case "snacks":
-        return active_.filter((p) => p.categorySlug === "snacks-beverages");
-      default:
-        return [];
-    }
-  }, [active, products, trending]);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, cache]);
+
+  const results = active ? cache[active] ?? [] : [];
 
   return (
     <section className="-mt-2">
@@ -70,6 +70,7 @@ export function QuickStories() {
           return (
             <button
               key={story.id}
+              type="button"
               onClick={() => setActive((cur) => (cur === story.id ? null : story.id))}
               className="flex min-w-[72px] flex-col items-center gap-2 group"
             >
@@ -100,14 +101,18 @@ export function QuickStories() {
 
       {active && (
         <div className="mt-3">
-          {loadingTrending && active === "trending" ? (
-            <p className="py-6 text-center text-xs font-semibold text-slate-400">Loading trending picks...</p>
+          {loading && !cache[active] ? (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <ProductCardSkeleton key={i} />
+              ))}
+            </div>
           ) : results.length === 0 ? (
             <p className="py-6 text-center text-xs font-semibold text-slate-400">
               Nothing here yet — check back soon.
             </p>
           ) : (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
               {results.map((p) => (
                 <ProductCard key={p.id} product={p} />
               ))}

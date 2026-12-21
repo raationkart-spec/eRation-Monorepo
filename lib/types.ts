@@ -144,9 +144,11 @@ export interface Address {
 export interface CartItem {
   productId: string;
   quantity: number;
+  qtyMilli?: number;
   dealId?: string;
   overridePrice?: number;
   bundleId?: string;
+  productSnapshot?: Product;
 }
 
 export interface OrderItem {

@@ -1,15 +1,23 @@
 "use client";
-import { use, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Info, ShieldCheck, ChevronDown } from "lucide-react";
-import { useCatalog } from "@/lib/store";
+import { ChevronLeft, ChevronRight, Info, ShieldCheck, ChevronDown, RefreshCw } from "lucide-react";
+import { useCart, useCatalog } from "@/lib/store";
 import { ProductImage } from "@/components/ProductImage";
 import { AddToCartButton } from "@/components/AddToCartButton";
 import { ProductCard } from "@/components/ProductCard";
 import { EmptyState } from "@/components/misc";
 import { ProductDetailSkeleton } from "@/components/skeletons";
-import { discountPercent, formatMoney } from "@/lib/format";
+import {
+  discountPercent,
+  formatMoney,
+  formatProductUnit,
+  getLooseWeightChips,
+} from "@/lib/format";
+import { availableStockMilli, MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import { useHydrated } from "@/lib/useHydrated";
+import { useToast } from "@/components/toast";
+import type { Product } from "@/lib/types";
 
 export default function ProductPage({
   params,
@@ -18,16 +26,79 @@ export default function ProductPage({
 }) {
   const { slug } = use(params);
   const hydrated = useHydrated();
-  const products = useCatalog((s) => s.products);
+  const cachedProducts = useCatalog((s) => s.products);
   const categories = useCatalog((s) => s.categories);
+  const mergeProducts = useCatalog((s) => s.mergeProducts);
+  const cartItems = useCart((s) => s.items);
+  const setQty = useCart((s) => s.setQty);
+  const add = useCart((s) => s.add);
+  const show = useToast((s) => s.show);
+
+  const cachedProduct = cachedProducts.find((p) => p.slug === slug && p.isActive) ?? null;
+  const [product, setProduct] = useState<Product | null>(cachedProduct);
+  const [related, setRelated] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(!cachedProduct);
+  const [error, setError] = useState<string | null>(null);
 
   const [nutritionalOpen, setNutritionalOpen] = useState(false);
   const [benefitsOpen, setBenefitsOpen] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [selectedChipMilli, setSelectedChipMilli] = useState<number>(250);
 
-  if (!hydrated) return <ProductDetailSkeleton />;
+  const fetchProduct = useCallback(async () => {
+    setError(null);
+    if (!cachedProduct) setLoading(true);
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(slug)}`);
+      if (res.status === 404) {
+        setProduct(null);
+        setRelated([]);
+        return;
+      }
+      if (!res.ok) throw new Error("Failed to load product");
+      const data = await res.json();
+      if (data.product) {
+        setProduct(data.product);
+        const rel: Product[] = Array.isArray(data.related) ? data.related : [];
+        setRelated(rel);
+        mergeProducts([data.product, ...rel]);
+      }
+    } catch {
+      if (!cachedProduct) {
+        setError("Could not load product details.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [slug, cachedProduct, mergeProducts]);
 
-  const product = products.find((p) => p.slug === slug && p.isActive);
+  useEffect(() => {
+    fetchProduct();
+  }, [fetchProduct]);
+
+  useEffect(() => {
+    if (product?.isLoose) {
+      setSelectedChipMilli(product.qtyStepMilli || 250);
+    }
+  }, [product?.id, product?.isLoose, product?.qtyStepMilli]);
+
+  if (!hydrated || loading) return <ProductDetailSkeleton />;
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-2xl p-6 text-center space-y-3">
+        <p className="text-sm font-bold text-red-700">{error}</p>
+        <button
+          type="button"
+          onClick={fetchProduct}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-red-700 active:scale-95 transition"
+        >
+          <RefreshCw size={14} /> Retry
+        </button>
+      </div>
+    );
+  }
+
   if (!product) {
     return (
       <EmptyState
@@ -48,20 +119,14 @@ export default function ProductPage({
 
   const category = categories.find((c) => c.slug === product.categorySlug);
   const discount = discountPercent(product.mrp, product.price);
-  const related = products
-    .filter(
-      (p) =>
-        p.categorySlug === product.categorySlug &&
-        p.id !== product.id &&
-        p.isActive
-    )
-    .slice(0, 6);
-
   const activeImageUrl = galleryImages[selectedImageIndex] || product.imageUrl;
+  const weightChips = product.isLoose ? getLooseWeightChips(product) : [];
+  const stockMilli = availableStockMilli(product);
+  const cartItem = cartItems.find((i) => i.productId === product.id);
+  const activeChipMilli = cartItem?.qtyMilli ?? selectedChipMilli;
 
   return (
-    <div className="content-in pb-12 max-w-2xl mx-auto">
-      {/* Back button */}
+    <div className="content-in pb-24 max-w-2xl mx-auto">
       <Link
         href={category ? `/category/${category.slug}` : "/"}
         className="mb-3 inline-flex items-center gap-1.5 text-sm font-bold text-slate-600 hover:text-slate-900 transition-colors"
@@ -69,15 +134,14 @@ export default function ProductPage({
         <ChevronLeft size={20} /> Back
       </Link>
 
-      {/* Main Image Header with Multi-Image Gallery */}
       <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
         {discount > 0 && (
-          <span className="absolute left-4 top-4 z-10 rounded-full bg-red-600 px-3 py-1 text-2xs font-extrabold text-white shadow-sm">
+          <span className="absolute left-4 top-4 z-10 rounded-full bg-emerald-600 px-3 py-1 text-2xs font-extrabold text-white shadow-sm tabular-nums">
             {discount}% OFF
           </span>
         )}
         {galleryImages.length > 1 && (
-          <span className="absolute right-4 top-4 z-10 rounded-full bg-slate-900/60 px-2.5 py-0.5 text-3xs font-extrabold text-white backdrop-blur-2xs">
+          <span className="absolute right-4 top-4 z-10 rounded-full bg-slate-900/60 px-2.5 py-0.5 text-3xs font-extrabold text-white backdrop-blur-2xs tabular-nums">
             {selectedImageIndex + 1} / {galleryImages.length}
           </span>
         )}
@@ -120,7 +184,6 @@ export default function ProductPage({
           )}
         </div>
 
-        {/* Thumbnails strip */}
         {galleryImages.length > 1 && (
           <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1 pt-1 scrollbar-none">
             {galleryImages.map((imgUrl, idx) => (
@@ -130,7 +193,7 @@ export default function ProductPage({
                 onClick={() => setSelectedImageIndex(idx)}
                 className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border bg-slate-50 transition ${
                   selectedImageIndex === idx
-                    ? "border-brand ring-2 ring-brand/30 scale-105"
+                    ? "border-orange-500 ring-2 ring-orange-500/30 scale-105"
                     : "border-slate-200 hover:border-slate-300 opacity-70 hover:opacity-100"
                 }`}
               >
@@ -146,7 +209,6 @@ export default function ProductPage({
         )}
       </div>
 
-      {/* Details Section Container matching Stitch rounded-t-3xl -mt-6 */}
       <section className="relative z-10 -mt-6 rounded-t-3xl border-t border-slate-200/80 bg-white p-6 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
         <div className="mb-4">
           <p className="text-2xs font-extrabold uppercase tracking-widest text-orange-600">
@@ -155,23 +217,63 @@ export default function ProductPage({
           <h1 className="mt-1 text-2xl font-extrabold text-slate-900 tracking-tight">
             {product.name}
           </h1>
-          <p className="mt-0.5 text-sm font-medium text-slate-500">{product.unit}</p>
+          <p className="mt-0.5 text-sm font-medium text-slate-500 tabular-nums">
+            {formatProductUnit(product)}
+          </p>
         </div>
 
-        {/* Price & Quantity Selector */}
+        {weightChips.length > 0 && (
+          <div className="mb-4">
+            <p className="mb-1.5 text-2xs font-extrabold uppercase tracking-wider text-slate-400">
+              Select Weight
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {weightChips.map((chip) => {
+                const disabled = chip.qtyMilli > stockMilli;
+                const isSelected = activeChipMilli === chip.qtyMilli;
+                return (
+                  <button
+                    key={chip.qtyMilli}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      setSelectedChipMilli(chip.qtyMilli);
+                      if (cartItem) {
+                        setQty(product.id, chip.qtyMilli / MILLI_PER_UNIT, undefined, chip.qtyMilli);
+                      } else {
+                        add(product.id, undefined, undefined, undefined, product, chip.qtyMilli);
+                        show(`${product.name} (${chip.label}) added to cart`);
+                      }
+                    }}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold tabular-nums transition active:scale-95 ${
+                      disabled
+                        ? "border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed"
+                        : isSelected
+                        ? "border-orange-500 bg-orange-50 text-orange-700"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-orange-300"
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between border-b border-slate-100 pb-5 mb-5">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-2xl font-black text-slate-900">
+              <span className="text-2xl font-black text-slate-900 tabular-nums">
                 {formatMoney(product.price)}
               </span>
               {discount > 0 && (
-                <span className="text-sm font-medium text-slate-400 line-through">
+                <span className="text-sm font-medium text-slate-400 line-through tabular-nums">
                   {formatMoney(product.mrp)}
                 </span>
               )}
               {discount > 0 && (
-                <span className="rounded bg-orange-100 px-2 py-0.5 text-2xs font-extrabold text-orange-700">
+                <span className="rounded bg-emerald-100 px-2 py-0.5 text-2xs font-extrabold text-emerald-700 tabular-nums">
                   {discount}% OFF
                 </span>
               )}
@@ -182,11 +284,10 @@ export default function ProductPage({
           </div>
 
           <div className="w-36">
-            <AddToCartButton product={product} />
+            <AddToCartButton product={product} selectedQtyMilli={product.isLoose ? selectedChipMilli : undefined} />
           </div>
         </div>
 
-        {/* Product Description */}
         {product.description && (
           <div className="mb-6">
             <h3 className="mb-2 text-base font-bold text-slate-900">Product Description</h3>
@@ -196,11 +297,10 @@ export default function ProductPage({
           </div>
         )}
 
-        {/* Expandable Accordions matching Stitch */}
         <div className="space-y-3 mb-8">
-          {/* Accordion 1: Nutritional Info */}
           <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/50">
             <button
+              type="button"
               onClick={() => setNutritionalOpen(!nutritionalOpen)}
               className="flex w-full items-center justify-between p-4 text-left text-sm font-bold text-slate-800 hover:bg-slate-100/50 transition-colors"
             >
@@ -216,7 +316,7 @@ export default function ProductPage({
             </button>
             {nutritionalOpen && (
               <div className="border-t border-slate-200/60 p-4 pt-3 text-xs font-semibold text-slate-600">
-                <ul className="space-y-2">
+                <ul className="space-y-2 tabular-nums">
                   <li className="flex justify-between border-b border-slate-200/40 pb-1">
                     <span>Energy</span> <span>87 kcal</span>
                   </li>
@@ -235,9 +335,9 @@ export default function ProductPage({
             )}
           </div>
 
-          {/* Accordion 2: Product Benefits */}
           <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/50">
             <button
+              type="button"
               onClick={() => setBenefitsOpen(!benefitsOpen)}
               className="flex w-full items-center justify-between p-4 text-left text-sm font-bold text-slate-800 hover:bg-slate-100/50 transition-colors"
             >
@@ -264,7 +364,6 @@ export default function ProductPage({
           </div>
         </div>
 
-        {/* Similar Products */}
         {related.length > 0 && (
           <section className="mt-8">
             <h3 className="mb-4 text-lg font-bold text-slate-900">Similar Products</h3>
@@ -277,22 +376,23 @@ export default function ProductPage({
         )}
       </section>
 
-      {/* Sticky Bottom Action Bar matching Stitch */}
       <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-2xl border-t border-slate-200/90 bg-white/95 p-3.5 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur-md">
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="flex items-baseline gap-1.5">
-              <span className="text-xl font-black text-slate-900">{formatMoney(product.price)}</span>
+              <span className="text-xl font-black text-slate-900 tabular-nums">{formatMoney(product.price)}</span>
               {discount > 0 && (
-                <span className="text-xs font-semibold text-slate-400 line-through">
+                <span className="text-xs font-semibold text-slate-400 line-through tabular-nums">
                   {formatMoney(product.mrp)}
                 </span>
               )}
             </div>
-            <p className="text-[10px] font-bold text-slate-400">Unit: {product.unit}</p>
+            <p className="text-[10px] font-bold text-slate-400 tabular-nums">
+              Unit: {formatProductUnit(product)}
+            </p>
           </div>
           <div className="w-36">
-            <AddToCartButton product={product} />
+            <AddToCartButton product={product} selectedQtyMilli={product.isLoose ? selectedChipMilli : undefined} />
           </div>
         </div>
       </div>

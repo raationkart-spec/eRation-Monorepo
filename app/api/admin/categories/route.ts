@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
+import { revalidateCatalog } from "@/lib/catalogCache";
 
 export async function GET() {
   try {
@@ -54,6 +55,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    revalidateCatalog();
     return NextResponse.json({ category }, { status: 201 });
   } catch (error: any) {
     console.error("POST /api/admin/categories error:", error);
@@ -91,6 +93,7 @@ export async function PUT(request: NextRequest) {
       },
     });
 
+    revalidateCatalog();
     return NextResponse.json({ category });
   } catch (error: any) {
     console.error("PUT /api/admin/categories error:", error);
@@ -132,10 +135,12 @@ export async function DELETE(request: NextRequest) {
         where: { id },
         data: { isActive: false },
       });
+      revalidateCatalog();
       return NextResponse.json({ category: updated, softDeleted: true });
     }
 
     await db.category.delete({ where: { id } });
+    revalidateCatalog();
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error("DELETE /api/admin/categories error:", error);

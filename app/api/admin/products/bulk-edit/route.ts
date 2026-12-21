@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
+import { revalidateCatalog } from "@/lib/catalogCache";
 
 const paise = z.number().int().min(0).max(2_147_483_647);
 const change = z.object({
@@ -47,6 +48,7 @@ export async function PATCH(request: NextRequest) {
       }
       return { updated, missing };
     }, { timeout: 60_000, maxWait: 10_000 });
+    revalidateCatalog();
     return NextResponse.json(result);
   } catch (error) {
     if (error instanceof RangeError) return NextResponse.json({ error: error.message }, { status: 400 });

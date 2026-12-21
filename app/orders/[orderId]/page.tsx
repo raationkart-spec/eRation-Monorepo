@@ -188,9 +188,14 @@ function OrderDetail({ orderId }: { orderId: string }) {
                         }`}
                       >
                         {ORDER_STATUS_LABEL[s]}
+                        {current && (
+                          <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-extrabold text-orange-700">
+                            Current
+                          </span>
+                        )}
                       </p>
                       {at && (
-                        <p className="text-2xs font-semibold text-slate-400">
+                        <p className="text-2xs font-semibold text-slate-400 tabular-nums">
                           {formatDateTime(at)}
                         </p>
                       )}
@@ -266,7 +271,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                     {it.unit} · Qty {it.quantity}
                   </p>
                 </div>
-                <p className="text-xs font-black text-slate-900">{formatMoney(it.subtotal)}</p>
+                <p className="text-xs font-black text-slate-900 tabular-nums">{formatMoney(it.subtotal)}</p>
               </div>
             ))}
           </div>
