@@ -1,3 +1,4 @@
+import { hasCronSecret } from "@/lib/cronAuth";
 import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { db } from "@/lib/db";
@@ -9,13 +10,6 @@ import { istDateStr } from "@/lib/reports/ist";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function hasCronSecret(request: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET;
-  return (
-    Boolean(secret) &&
-    request.headers.get("authorization") === `Bearer ${secret}`
-  );
-}
 
 function escapeHtml(s: string): string {
   return s

@@ -18,14 +18,6 @@ const ADMIN_GUARDS = [
   "authenticateTerminal(",  // lib/pos/terminals: hashed terminal token bound to the terminal id
 ];
 
-/** Admin routes that authorise through a different, reviewed mechanism. */
-const ADMIN_EXCEPTIONS: Record<string, RegExp> = {
-  // Legacy: NextAuth session role (synced from the DB in the session callback) + NODE_ENV=test header shim.
-  "admin/inventory/import/commit/route.ts": /role !== "ADMIN"/,
-  "admin/inventory/import/preview/route.ts": /role !== "ADMIN"/,
-  "admin/inventory/import/[id]/rollback/route.ts": /role !== "ADMIN"/,
-};
-
 /** Non-admin routes and how they are protected. Anything not listed here must use an ADMIN guard. */
 const OTHER_GUARDS = ["resolveRequester(", "requireRider(", "verifyMobileToken(", "auth()", "CRON_SECRET"];
 const PUBLIC_ROUTES = new Set([
@@ -56,7 +48,6 @@ describe("API route authorization coverage", () => {
     const missing = files
       .filter((f) => f.rel.startsWith("admin/"))
       .filter((f) => !ADMIN_GUARDS.some((g) => f.src.includes(g)))
-      .filter((f) => !(ADMIN_EXCEPTIONS[f.rel] && f.src.includes("auth()") && ADMIN_EXCEPTIONS[f.rel].test(f.src)))
       .map((f) => f.rel);
     expect(missing, `Admin routes without assertAuthorizedRoles (or equivalent guard): ${missing.join(", ")}`).toEqual([]);
   });
@@ -70,9 +61,24 @@ describe("API route authorization coverage", () => {
     expect(unknown, `Unguarded non-admin routes (add a guard or list in PUBLIC_ROUTES): ${unknown.join(", ")}`).toEqual([]);
   });
 
-  it("cron routes require CRON_SECRET or an ADMIN session", () => {
-    const bad = files.filter((f) => f.rel.startsWith("cron/")).filter((f) => !f.src.includes("CRON_SECRET")).map((f) => f.rel);
+  it("cron routes authenticate via the shared timing-safe hasCronSecret helper", () => {
+    const bad = files.filter((f) => f.rel.startsWith("cron/")).filter((f) => !f.src.includes("hasCronSecret(")).map((f) => f.rel);
     expect(bad).toEqual([]);
+    // No route may compare the secret itself with ===.
+    const raw = files.filter((f) => /===\s*`Bearer \$\{/.test(f.src) || /process\.env\.CRON_SECRET/.test(f.src)).map((f) => f.rel);
+    expect(raw).toEqual([]);
+  });
+
+  it("no route trusts client-supplied x-user-* test headers", () => {
+    const shim = files.filter((f) => /headers\.get\("x-user-(role|id|email)"\)/.test(f.src)).map((f) => f.rel);
+    expect(shim).toEqual([]);
+  });
+
+  it("public catalog routes are rate limited per IP", () => {
+    const catalog = ["products/route.ts", "products/[slug]/route.ts", "products/trending/route.ts", "categories/route.ts",
+      "banners/route.ts", "bundles/route.ts", "flash-deals/route.ts", "config/route.ts", "coupons/route.ts", "delivery-slots/route.ts"];
+    const unlimited = files.filter((f) => catalog.includes(f.rel)).filter((f) => !f.src.includes("limitPublicCatalog(")).map((f) => f.rel);
+    expect(unlimited).toEqual([]);
   });
 
   it("public-list entries still exist (keeps the allow-list honest)", () => {

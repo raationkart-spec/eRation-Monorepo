@@ -1,6 +1,6 @@
 import { MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 import { randomUUID } from "node:crypto";
 import type { ImportRollbackRow, NormalizedPOSRow } from "@/lib/inventory/types";
@@ -32,28 +32,11 @@ async function addBarcodes(tx: Parameters<Parameters<typeof db.$transaction>[0]>
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth();
-    const allowTestHeaders = process.env.NODE_ENV === "test";
-    const role =
-      session?.user?.role ||
-      (allowTestHeaders ? request.headers.get("x-user-role") : null);
-    const isAuth = Boolean(
-      session?.user ||
-        (allowTestHeaders && (request.headers.get("x-user-id") || request.headers.get("x-user-role")))
-    );
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
+    const actor = authCheck.user!;
 
-    if (!isAuth) {
-      return NextResponse.json({ error: "Unauthorized: Authentication required" }, { status: 401 });
-    }
-
-    if (role !== "ADMIN" && role !== "MANAGER") {
-      return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
-    }
-
-    const adminEmail =
-      session?.user?.email ||
-      (allowTestHeaders ? request.headers.get("x-user-email") : null) ||
-      "admin@semart.in";
+    const adminEmail = actor.email || "admin@semart.in";
 
     const body = await request.json();
     const {
@@ -168,7 +151,7 @@ export async function POST(request: NextRequest) {
         const importId = randomUUID();
         const rollbackRows: ImportRollbackRow[] = [];
         const movements: StockMovementEntry[] = [];
-        const actorId = session?.user?.id;
+        const actorId = actor.id;
 
         for (const row of orderedRows) {
           if (row.action === "ERROR" || row.action === "CONFLICT") {

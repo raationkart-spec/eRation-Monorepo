@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 import { readLegacyRollbackRows, rollbackImportStock } from "@/lib/inventory/importRollback";
 import { MILLI_PER_UNIT } from "@/lib/inventory/quantity";
@@ -12,23 +12,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    const allowTestHeaders = process.env.NODE_ENV === "test";
-    const role =
-      session?.user?.role ||
-      (allowTestHeaders ? request.headers.get("x-user-role") : null);
-    const isAuth = Boolean(
-      session?.user ||
-        (allowTestHeaders && (request.headers.get("x-user-id") || request.headers.get("x-user-role")))
-    );
-
-    if (!isAuth) {
-      return NextResponse.json({ error: "Unauthorized: Authentication required" }, { status: 401 });
-    }
-
-    if (role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
-    }
+    const authCheck = await assertAuthorizedRoles(["ADMIN"]);
+    if (!authCheck.authorized) return authCheck.response!;
+    const actor = authCheck.user!;
 
     const { id } = await params;
     const importRecord = await db.inventoryImport.findUnique({
@@ -71,7 +57,7 @@ export async function POST(
       });
       if (claim.count === 0) return false;
 
-      await rollbackImportStock(tx, rows, id, session?.user?.id);
+      await rollbackImportStock(tx, rows, id, actor.id);
       return true;
     }, { timeout: 270_000, maxWait: 5_000 });
 

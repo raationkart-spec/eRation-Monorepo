@@ -13,6 +13,7 @@ import http from "k6/http";
 import { check, sleep } from "k6";
 import { Counter } from "k6/metrics";
 import { randomBytes } from "k6/crypto";
+import exec from "k6/execution";
 
 const seed = JSON.parse(open("./seed.json"));
 const BASE = __ENV.BASE_URL || "http://localhost:3200";
@@ -94,13 +95,16 @@ export function posSale() {
   check(res, { "sale 201": (r) => r.status === 201 });
 }
 
+// One client IP per virtual user (public catalog routes are limited per IP).
+const vuIp = () => ({ "x-forwarded-for": `10.1.0.${(exec.vu.idInTest % 250) + 1}` });
+
 export function browse() {
   const r = Math.random();
-  if (r < 0.15) http.get(`${BASE}/api/config`, { tags: { name: "catalog" } });
-  else if (r < 0.3) http.get(`${BASE}/api/categories`, { tags: { name: "catalog" } });
-  else if (r < 0.7) http.get(`${BASE}/api/products?category=${pick(seed.categories)}`, { tags: { name: "catalog" } });
-  else if (r < 0.9) http.get(`${BASE}/api/products?search=${pick(seed.searchTerms)}`, { tags: { name: "search" } });
-  else http.get(`${BASE}/api/products/trending`, { tags: { name: "catalog" } });
+  if (r < 0.15) http.get(`${BASE}/api/config`, { tags: { name: "catalog" }, headers: vuIp() });
+  else if (r < 0.3) http.get(`${BASE}/api/categories`, { tags: { name: "catalog" }, headers: vuIp() });
+  else if (r < 0.7) http.get(`${BASE}/api/products?category=${pick(seed.categories)}&limit=40`, { tags: { name: "catalog" }, headers: vuIp() });
+  else if (r < 0.9) http.get(`${BASE}/api/products?search=${pick(seed.searchTerms)}&limit=40`, { tags: { name: "search" }, headers: vuIp() });
+  else http.get(`${BASE}/api/products/trending`, { tags: { name: "catalog" }, headers: vuIp() });
   sleep(1 + Math.random() * 2);
 }
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { resolveRequester } from "@/lib/orders/access";
 import { db } from "@/lib/db";
 import { z } from "zod";
 
@@ -12,15 +12,15 @@ const addressBody = z.object({
   isDefault: z.boolean().optional(),
 });
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
+    const requester = await resolveRequester(request);
+    if (!requester) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const addresses = await db.address.findMany({
-      where: { userId: session.user.id },
+      where: { userId: requester.id },
       orderBy: { createdAt: "desc" },
     });
 
@@ -36,8 +36,8 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
+    const requester = await resolveRequester(request);
+    if (!requester) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -46,21 +46,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Missing or invalid address fields" }, { status: 400 });
     }
     const { label, name, phone, line1, line2, landmark, city, state, pincode, isDefault } = parsed.data;
-    if ((await db.address.count({ where: { userId: session.user.id } })) >= MAX_ADDRESSES) {
+    if ((await db.address.count({ where: { userId: requester.id } })) >= MAX_ADDRESSES) {
       return NextResponse.json({ error: `You can save up to ${MAX_ADDRESSES} addresses` }, { status: 400 });
     }
 
     // If setting as default, clear existing default address
     if (isDefault) {
       await db.address.updateMany({
-        where: { userId: session.user.id, isDefault: true },
+        where: { userId: requester.id, isDefault: true },
         data: { isDefault: false },
       });
     }
 
     const address = await db.address.create({
       data: {
-        userId: session.user.id,
+        userId: requester.id,
         label,
         name,
         phone,
@@ -86,8 +86,8 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
+    const requester = await resolveRequester(request);
+    if (!requester) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -107,7 +107,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const existing = await db.address.findFirst({
-      where: { id, userId: session.user.id },
+      where: { id, userId: requester.id },
     });
 
     if (!existing) {
@@ -119,7 +119,7 @@ export async function PUT(request: NextRequest) {
 
     if (isDefault) {
       await db.address.updateMany({
-        where: { userId: session.user.id, isDefault: true },
+        where: { userId: requester.id, isDefault: true },
         data: { isDefault: false },
       });
     }
@@ -136,7 +136,7 @@ export async function PUT(request: NextRequest) {
         city,
         state,
         pincode,
-        isDefault: Boolean(isDefault),
+        isDefault: isDefault ?? undefined,
       },
     });
 
@@ -152,8 +152,8 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
+    const requester = await resolveRequester(request);
+    if (!requester) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -168,7 +168,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     await db.address.deleteMany({
-      where: { id, userId: session.user.id },
+      where: { id, userId: requester.id },
     });
 
     return NextResponse.json({ success: true });

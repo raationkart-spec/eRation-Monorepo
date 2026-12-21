@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Upload } from "lucide-react";
 import clsx from "clsx";
 import { formatMoney } from "@/lib/format";
 import BalanceChip from "@/components/admin/parties/BalanceChip";
 import PartyForm from "@/components/admin/parties/PartyForm";
+import PartyImportModal from "@/components/admin/parties/PartyImportModal";
 
 interface Party {
   id: string; name: string; phone: string | null; type: "CUSTOMER" | "SUPPLIER" | "BOTH"; balance: number;
@@ -24,6 +25,7 @@ export default function PartiesPage() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const seq = useRef(0);
 
   const load = useCallback(async (more = false, after?: string | null) => {
@@ -58,10 +60,16 @@ export default function PartiesPage() {
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Parties</h1>
           <p className="text-sm font-medium text-slate-500">Customer khata and supplier accounts</p>
         </div>
-        <button onClick={() => setAdding(true)}
-          className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-amber-600 px-4 py-2.5 text-sm font-bold text-white shadow-md">
-          <Plus size={16} /> Add party
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setImporting(true)}
+            className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">
+            <Upload size={16} /> Import Excel
+          </button>
+          <button onClick={() => setAdding(true)}
+            className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-amber-600 px-4 py-2.5 text-sm font-bold text-white shadow-md">
+            <Plus size={16} /> Add party
+          </button>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -124,6 +132,7 @@ export default function PartiesPage() {
         )}
       </div>
 
+      {importing && <PartyImportModal onClose={() => setImporting(false)} onDone={() => load()} />}
       {adding && <PartyForm onClose={() => setAdding(false)} onSaved={() => { setAdding(false); load(); }} />}
     </div>
   );

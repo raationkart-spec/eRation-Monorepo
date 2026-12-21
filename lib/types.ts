@@ -112,6 +112,7 @@ export interface Coupon {
   usageLimit?: number;
   usedCount: number;
   isActive: boolean;
+  isPublic?: boolean;
   createdAt?: string;
 }
 

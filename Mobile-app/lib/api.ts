@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BANNERS, CATEGORIES, DEFAULT_CONFIG, INITIAL_COUPONS, PRODUCTS, SERVICEABLE_PINCODES } from "./data";
-import type { Banner, Bundle, Category, Coupon, DeliverySlot, FlashDeal, Order, Product, SavedList, StoreConfig } from "./types";
+import type { Address, Banner, Bundle, Category, Coupon, DeliverySlot, FlashDeal, Order, Product, SavedList, StoreConfig } from "./types";
 
 const CACHE_PREFIX = "qc_api_swr_v1:";
 
@@ -31,6 +31,22 @@ const getApiBaseUrl = (): string => {
 };
 
 export const API_BASE_URL = getApiBaseUrl();
+
+function fromServerAddress(a: any): Address {
+  return {
+    id: a.id,
+    label: a.label ?? undefined,
+    name: a.name,
+    phone: a.phone,
+    line1: a.line1,
+    line2: a.line2 ?? undefined,
+    landmark: a.landmark ?? undefined,
+    city: a.city,
+    state: a.state,
+    pincode: a.pincode,
+    isDefault: Boolean(a.isDefault),
+  };
+}
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 15000): Promise<Response> {
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -239,8 +255,10 @@ export const api = {
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/coupons`);
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.coupons) && data.coupons.length > 0) {
-          return data.coupons;
+        // Public endpoint returns a bare array of advertised coupons (older servers wrapped it).
+        const list = Array.isArray(data) ? data : data.coupons;
+        if (Array.isArray(list) && list.length > 0) {
+          return list.map((c: Coupon) => ({ ...c, id: c.id ?? c.code, usedCount: c.usedCount ?? 0, isActive: c.isActive ?? true }));
         }
       }
     } catch (e) {
@@ -388,6 +406,51 @@ export const api = {
       return { success: false, status: res.status, error: errData.message || errData.error || "Failed to place order" };
     } catch (e: any) {
       return { success: false, error: e.message || "Network error. Please try again." };
+    }
+  },
+
+  /**
+   * Saved addresses, synced to the account (mobile Bearer JWT).
+   * Each call returns null on network/server failure so the caller can keep its local copy.
+   */
+  async fetchAddresses(authToken: string): Promise<Address[] | null> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/addresses`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return Array.isArray(data.addresses) ? data.addresses.map(fromServerAddress) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async saveAddress(authToken: string, address: Partial<Address> & { id?: string }, create: boolean): Promise<Address | null> {
+    try {
+      const { id, ...fields } = address;
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/addresses`, {
+        method: create ? "POST" : "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify(create ? fields : { id, ...fields }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.address ? fromServerAddress(data.address) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async removeAddress(authToken: string, id: string): Promise<boolean> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/addresses?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      return res.ok;
+    } catch {
+      return false;
     }
   },
 

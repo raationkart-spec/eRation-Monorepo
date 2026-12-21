@@ -2,23 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
+import { sniffImage } from "@/lib/imageSniff";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 
-const ALLOWED_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-  "image/svg+xml",
-]);
-const ALLOWED_EXTENSIONS = new Set([
-  ".jpg",
-  ".jpeg",
-  ".png",
-  ".webp",
-  ".gif",
-  ".svg",
-]);
+// SVG is deliberately NOT allowed: it can carry <script> and the local-disk fallback serves uploads
+// from the app origin (stored XSS). Only raster formats whose magic bytes we verify are accepted.
+const ALLOWED_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif"]);
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
 export async function POST(req: NextRequest) {
@@ -36,8 +25,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
-    if (!ALLOWED_TYPES.has(file.type)) {
-      return NextResponse.json({ error: "Unsupported file type" }, { status: 400 });
+    const rawExt0 = path.extname(file.name).toLowerCase();
+    if (!ALLOWED_EXTENSIONS.has(rawExt0)) {
+      return NextResponse.json({ error: "Unsupported file type (png, jpg, webp, avif only)" }, { status: 400 });
     }
 
     if (file.size > MAX_FILE_SIZE) {
@@ -47,9 +37,15 @@ export async function POST(req: NextRequest) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
+    // Trust the bytes, not the client-supplied name/Content-Type.
+    const kind = sniffImage(buffer);
+    if (!kind) {
+      return NextResponse.json({ error: "File is not a valid png, jpg, webp or avif image" }, { status: 400 });
+    }
+
     // Clean filename and create unique timestamp suffix
     const rawExt = path.extname(file.name).toLowerCase();
-    const ext = ALLOWED_EXTENSIONS.has(rawExt) ? rawExt : ".jpg";
+    const ext = kind.ext;
     const sanitizedBase =
       path
         .basename(file.name, rawExt)
@@ -82,7 +78,7 @@ export async function POST(req: NextRequest) {
             Bucket: bucketName,
             Key: key,
             Body: buffer,
-            ContentType: file.type || "image/jpeg",
+            ContentType: kind.mime,
             CacheControl: "public, max-age=31536000, immutable",
           })
         );

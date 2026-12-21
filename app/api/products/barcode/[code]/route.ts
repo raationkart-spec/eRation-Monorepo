@@ -12,17 +12,10 @@ export async function GET(
   try {
     const session = await auth();
     const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
-    const allowTestHeaders = process.env.NODE_ENV === "test";
 
-    const userId =
-      (session?.user as any)?.id ||
-      mobileAuth?.sub ||
-      (allowTestHeaders ? request.headers.get("x-user-id") : null);
-    const role =
-      (session?.user as any)?.role ||
-      mobileAuth?.role ||
-      (allowTestHeaders ? request.headers.get("x-user-role") : null);
-    const isAuth = Boolean(session?.user || mobileAuth || userId || role);
+    const userId = (session?.user as any)?.id || mobileAuth?.sub;
+    const role = (session?.user as any)?.role || mobileAuth?.role;
+    const isAuth = Boolean(session?.user || mobileAuth);
 
     if (!isAuth) {
       return NextResponse.json({ error: "Unauthorized: Authentication required" }, { status: 401 });
@@ -91,10 +84,10 @@ export async function GET(
     });
 
     return NextResponse.json({ product: safeProduct });
-  } catch (error: any) {
+  } catch (error) {
     console.error("GET /api/products/barcode/[code] error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to lookup product by barcode" },
+      { error: "Failed to lookup product by barcode" },
       { status: 500 }
     );
   }

@@ -1,8 +1,11 @@
+import { limitPublicCatalog } from "@/lib/publicRateLimit";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { CATALOG_CACHE_HEADERS, cachedCatalogQuery } from "@/lib/catalogCache";
 
 export async function GET() {
+  const limited = await limitPublicCatalog();
+  if (limited) return limited;
   try {
     const categories = await cachedCatalogQuery(["api-categories"], () =>
       db.category.findMany({

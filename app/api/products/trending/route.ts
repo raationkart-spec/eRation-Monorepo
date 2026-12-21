@@ -1,9 +1,12 @@
+import { limitPublicCatalog } from "@/lib/publicRateLimit";
 import { publicProductOmit, withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { CATALOG_CACHE_HEADERS, cachedCatalogQuery } from "@/lib/catalogCache";
 
 export async function GET() {
+  const limited = await limitPublicCatalog();
+  if (limited) return limited;
   try {
     const products = await cachedCatalogQuery(["api-products-trending"], async () => {
       const grouped = await db.orderItem.groupBy({

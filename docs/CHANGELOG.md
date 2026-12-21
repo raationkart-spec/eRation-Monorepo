@@ -1,5 +1,10 @@
 # QuickCart — Changelog
 
+## Security follow-ups and admin UX (P6)
+
+- Security fixes F10-F16 (`docs/SECURITY.md` 8.2b): barcode error leak, `Coupon.isPublic` (migration `20261228000000_coupon_is_public`) and a trimmed public `/api/coupons`, per-IP limiter on public catalog routes, SVG/GIF uploads blocked with magic-byte validation, `/api/user/addresses` accepts the mobile bearer (mobile address store now syncs), inventory import routes use `assertAuthorizedRoles`, timing-safe `CRON_SECRET` (`lib/cronAuth.ts`).
+- Admin: ADMIN-only store open/close switch with confirmation in the header; party import UI (preview with errors, then commit) on `/admin/parties`.
+
 ## Load test, go-live and security audit (P6-1, P6-4, P5-6)
 
 - Added `tests/load/k6-all.js`, `scripts/load-seed.ts` (10k products, 2 terminals, open shifts) and `scripts/load-run.ts` (Node runner), plus `docs/LOAD_TEST.md` with measured results.
