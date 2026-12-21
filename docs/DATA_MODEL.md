@@ -249,6 +249,8 @@ POS and online checkout use conditional stock decrements. Sales, cancellations, 
 
 `ProductBarcode.code` is unique. Each row can represent a different pack quantity through `unitMultiplierMilli`. A pack price override is bounded by the scaled product MRP. `Product.barcode` is the deprecated primary mirror for existing clients. Product updates and import rollbacks synchronize the mirror's barcode row transactionally.
 
+`StockAudit` (`ALL | CATEGORY | RACK`, status `DRAFT | COUNTING | REVIEW | APPLIED | CANCELLED`) and `StockAuditLine` (`systemQtyMilliAtCount`, `countedQtyMilli`, unique on `[auditId, productId]`) record physical stock takes. `systemQtyMilliAtCount` snapshots `Product.stockMilli` when an item is first counted; applying the audit posts bulk `MANUAL_ADJUSTMENT` ledger rows for `countedQtyMilli - systemQtyMilliAtCount`, preserving sales made between count and apply.
+
 ## 5. Retail documents and money ledgers
 
 `DocumentSeries` allocates invoice numbers within the transaction that creates the invoice. The financial year starts on 1 April in Asia/Kolkata. Default prefixes are `SM` (POS), `SO` (online), `SR` (returns) and `PU` (purchases). Prefixes are configured on `StoreConfig` and fixed for a series once its financial year starts. The primary store uses the `default` config row. Additional stores use their store ID as the config ID and need distinct prefixes before issuing invoices because invoice numbers are globally unique. Offline reservations consume a committed number block. `Order.orderNumber` remains the tracking number.

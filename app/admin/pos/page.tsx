@@ -87,8 +87,16 @@ export default function POSPage() {
   const [activeIdempotencyKey, setActiveIdempotencyKey] = useState<string>(() => generateKey());
 
   // Printer Hook
-  const { printReceipt, isPrinting, isElectron, printers, selectedPrinter, setSelectedPrinter } =
-    usePrinter();
+  const {
+    printReceipt,
+    isPrinting,
+    isElectron,
+    printers,
+    selectedPrinter,
+    setSelectedPrinter,
+    labelPrinterName,
+    setLabelPrinterName,
+  } = usePrinter();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -609,6 +617,22 @@ export default function POSPage() {
               >
                 Test
               </button>
+              <span className="ml-2 pl-2 border-l border-slate-700 text-slate-400">Label:</span>
+              <select
+                value={labelPrinterName}
+                onChange={(e) => setLabelPrinterName(e.target.value)}
+                className="bg-transparent border-0 text-amber-300 font-bold p-0 text-2xs focus:ring-0 cursor-pointer max-w-[140px] truncate"
+                title="Select label printer (TSPL/ZPL)"
+              >
+                <option value="" className="bg-slate-900 text-white">
+                  Same as receipt
+                </option>
+                {printers.map((p) => (
+                  <option key={p.name} value={p.name} className="bg-slate-900 text-white">
+                    {p.name}
+                  </option>
+                ))}
+              </select>
             </>
           ) : (
             <span className="text-amber-400 font-bold">Browser Fallback (80mm)</span>

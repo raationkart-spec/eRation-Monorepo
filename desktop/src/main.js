@@ -63,6 +63,8 @@ const { createDesktopUpdater } = require("./updater");
 const { buildReceiptModel } = require("./receipt/receiptModel");
 const { renderHtml } = require("./receipt/renderHtml");
 const { encodeReceipt, encodeDrawerKick } = require("./escpos/encoder");
+const { encodeTsplLabels } = require("./labels/tspl");
+const { encodeZplLabels } = require("./labels/zpl");
 const {
   createSecureTempDir,
   removeSecureTempDir,
@@ -765,6 +767,36 @@ ipcMain.handle("pos:open-drawer", async (event, printerName) => {
     );
   } catch (err) {
     return { success: false, error: err?.message || "Failed to open cash drawer" };
+  }
+});
+
+// 3c. Raw barcode label printing (TSPL / ZPL via Windows RAW spooler)
+ipcMain.handle("pos:print-labels", async (event, payload, printerName) => {
+  if (!isSenderAuthorized(event)) {
+    throw new Error("Unauthorized IPC sender origin");
+  }
+  if (process.platform !== "win32") {
+    return { success: false, error: "Raw label printing requires Windows RAW spooler (use PDF fallback on this OS)" };
+  }
+  try {
+    const settings = readStoredSettings();
+    const targetPrinter = printerName || settings.labelPrinterName || settings.printerName;
+    const win = getOrCreatePrintWindow();
+    const deviceName = await resolveDeviceName(win, targetPrinter);
+    const lang = (payload?.lang || settings.labelPrinterLang || "tspl").toLowerCase();
+    const items = Array.isArray(payload?.items) ? payload.items : [];
+    const options = { template: payload?.template === "50x25" ? "50x25" : "38x25" };
+    const rawText = lang === "zpl" ? encodeZplLabels(items, options) : encodeTsplLabels(items, options);
+    if (!rawText) {
+      return { success: false, error: "No labels to print" };
+    }
+    return await sendRawBufferToWindowsPrinter(
+      Buffer.from(rawText, "ascii"),
+      deviceName,
+      "Semart Barcode Labels"
+    );
+  } catch (err) {
+    return { success: false, error: err?.message || "Failed to print barcode labels" };
   }
 });
 

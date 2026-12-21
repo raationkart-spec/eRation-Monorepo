@@ -21,6 +21,9 @@ import {
   Boxes,
   BarChart3,
   FileBarChart,
+  ClipboardCheck,
+  CalendarClock,
+  Barcode,
 } from "lucide-react";
 import clsx from "clsx";
 import { useSession, signOut } from "next-auth/react";
@@ -40,6 +43,9 @@ const getNavForRole = (userRole?: string) => {
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
     { href: "/admin/pos", label: "POS Counter", icon: Monitor },
     { href: "/admin/inventory", label: "Inventory & Ledger", icon: Boxes },
+    { href: "/admin/stock-audit", label: "Stock Audit", icon: ClipboardCheck },
+    { href: "/admin/expiry", label: "Expiry", icon: CalendarClock },
+    { href: "/admin/labels", label: "Labels", icon: Barcode },
     { href: "/admin/products", label: "Products", icon: Package },
     { href: "/admin/categories", label: "Categories", icon: FolderTree },
     { href: "/admin/discounts", label: "Discounts & Coupons", icon: Tag },

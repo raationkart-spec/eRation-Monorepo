@@ -16,17 +16,36 @@ declare global {
       clearFailedPrints?: () => Promise<{ success: boolean; remaining: number }>;
       testPrint: (printerName?: string) => Promise<{ success: boolean; error?: string }>;
       openDrawer?: (printerName?: string) => Promise<{ success: boolean; error?: string }>;
+      printLabels?: (
+        payload: {
+          items: Array<{
+            name: string;
+            mrpPaise: number;
+            pricePaise: number;
+            barcode: string;
+            qty?: number;
+            packDate?: string;
+          }>;
+          template?: "38x25" | "50x25";
+          lang?: "tspl" | "zpl";
+        },
+        printerName?: string
+      ) => Promise<{ success: boolean; error?: string }>;
       getSettings?: () => Promise<{
         printerName?: string;
         paperWidth?: "58mm" | "80mm";
         terminalId?: string;
         printMode?: "escpos" | "gdi" | "html";
+        labelPrinterName?: string;
+        labelPrinterLang?: "tspl" | "zpl";
       }>;
       setSettings?: (settings: {
         printerName?: string;
         paperWidth?: "58mm" | "80mm";
         terminalId?: string;
         printMode?: "escpos" | "gdi" | "html";
+        labelPrinterName?: string;
+        labelPrinterLang?: "tspl" | "zpl";
       }) => Promise<{ success: boolean }>;
       getVersion?: () => Promise<string>;
       getUpdateStatus?: () => Promise<{ status: string; version?: string | null; error?: string | null }>;
@@ -41,6 +60,8 @@ export function usePrinter() {
   const [printers, setPrinters] = useState<Array<{ name: string; isDefault: boolean }>>([]);
   const [selectedPrinter, setSelectedPrinter] = useState<string>("");
   const [paperWidth, setPaperWidth] = useState<"58mm" | "80mm">("80mm");
+  const [labelPrinterName, setLabelPrinterName] = useState<string>("");
+  const [labelPrinterLang, setLabelPrinterLang] = useState<"tspl" | "zpl">("tspl");
   const [isPrinting, setIsPrinting] = useState<boolean>(false);
 
   useEffect(() => {
@@ -59,6 +80,8 @@ export function usePrinter() {
         window.quickcartDesktop.getSettings().then((settings) => {
           if (settings.printerName) setSelectedPrinter(settings.printerName);
           if (settings.paperWidth) setPaperWidth(settings.paperWidth);
+          if (settings.labelPrinterName) setLabelPrinterName(settings.labelPrinterName);
+          if (settings.labelPrinterLang) setLabelPrinterLang(settings.labelPrinterLang);
         }).catch((err) => console.warn("Failed to load printer settings:", err));
       }
     }
@@ -77,6 +100,20 @@ export function usePrinter() {
       window.quickcartDesktop.setSettings({ printerName: selectedPrinter, paperWidth: width });
     }
   }, [selectedPrinter]);
+
+  const handleSelectLabelPrinter = useCallback((printerName: string) => {
+    setLabelPrinterName(printerName);
+    if (typeof window !== "undefined" && window.quickcartDesktop?.setSettings) {
+      window.quickcartDesktop.setSettings({ labelPrinterName: printerName, labelPrinterLang });
+    }
+  }, [labelPrinterLang]);
+
+  const handleSetLabelPrinterLang = useCallback((lang: "tspl" | "zpl") => {
+    setLabelPrinterLang(lang);
+    if (typeof window !== "undefined" && window.quickcartDesktop?.setSettings) {
+      window.quickcartDesktop.setSettings({ labelPrinterName, labelPrinterLang: lang });
+    }
+  }, [labelPrinterName]);
 
   const printReceipt = useCallback(
     async (receipt: ReceiptData): Promise<{ success: boolean; error?: string }> => {
@@ -150,6 +187,10 @@ export function usePrinter() {
     setSelectedPrinter: handleSelectPrinter,
     paperWidth,
     setPaperWidth: handleSetPaperWidth,
+    labelPrinterName,
+    setLabelPrinterName: handleSelectLabelPrinter,
+    labelPrinterLang,
+    setLabelPrinterLang: handleSetLabelPrinterLang,
     isPrinting,
     printReceipt,
   };

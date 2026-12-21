@@ -4,6 +4,7 @@
 
 - Migrated inventory and order quantities to milli-units. Public product responses still expose whole-unit `stockQty`.
 - Added multi-barcode catalog lookup, financial-year POS invoices, party and cashbook ledgers, and a read-only reconciliation script.
+- Added Stock Audit (`StockAudit`, `StockAuditLine`, web & mobile counting, idempotent ledger apply), Batch Expiry Dashboard + daily expiry alert cron, and Barcode Label Printing (38x25, 50x25, A4 65-up PDF, desktop TSPL/ZPL RAW spooler).
 
 All notable changes to the QuickCart monorepo will be documented in this file.
 
