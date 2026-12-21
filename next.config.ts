@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const cspReportOnly = [
   "default-src 'self'",
@@ -68,4 +69,15 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+const sentryEnabled = Boolean(process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN);
+const uploadSourceMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
+
+// Sentry wrapping (and source-map upload) only happens when explicitly configured.
+export default sentryEnabled
+  ? withSentryConfig(nextConfig, {
+      silent: true,
+      telemetry: false,
+      sourcemaps: { disable: !uploadSourceMaps },
+      release: { create: uploadSourceMaps, name: process.env.VERCEL_GIT_COMMIT_SHA },
+    })
+  : nextConfig;

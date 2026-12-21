@@ -1,6 +1,7 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { sendOtpEmail } from "@/lib/mailer";
-import { rateLimit } from "@/lib/rateLimit";
+import { rateLimitAsync } from "@/lib/rateLimit";
 import { issueEmailOtp } from "@/lib/auth/otp";
 
 /**
@@ -21,7 +22,7 @@ export async function POST(request: NextRequest) {
 
     const cleanEmail = email.toLowerCase().trim();
 
-    if (!rateLimit(`send-otp:${cleanEmail}`, 5, 15 * 60 * 1000)) {
+    if (!(await rateLimitAsync(`send-otp:${cleanEmail}`, 5, 15 * 60 * 1000))) {
       return NextResponse.json(
         { error: "Too many OTP requests. Please try again later." },
         { status: 429 }
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest) {
       message: `OTP sent to ${cleanEmail}`,
     });
   } catch (error) {
-    console.error("POST /api/auth/otp (alias) error:", error);
+    logger.error({ err: error }, "POST /api/auth/otp (alias) error");
     return NextResponse.json(
       { error: "Failed to send OTP email" },
       { status: 500 }

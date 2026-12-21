@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
@@ -126,7 +127,7 @@ export async function POST(
         { status: 409 }
       );
     }
-    console.error("POST /api/orders/[id]/cancel error:", error);
+    logger.error({ err: error }, "POST /api/orders/[id]/cancel error");
     return NextResponse.json(
       { error: "Failed to cancel order" },
       { status: 500 }

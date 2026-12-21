@@ -4,6 +4,24 @@ const fs = require("fs");
 const os = require("os");
 const { execFile } = require("child_process");
 
+
+// Optional crash reporting: only active when SENTRY_DSN is set; never blocks startup.
+if (process.env.SENTRY_DSN) {
+  try {
+    require("@sentry/electron/main").init({
+      dsn: process.env.SENTRY_DSN,
+      sendDefaultPii: false,
+      beforeSend(event) {
+        if (event.request) delete event.request.data;
+        delete event.user;
+        return event;
+      },
+    });
+  } catch (_) {
+    /* Sentry unavailable: continue without it */
+  }
+}
+
 let mainWindow = null;
 
 // Enforce single application instance on workstation
