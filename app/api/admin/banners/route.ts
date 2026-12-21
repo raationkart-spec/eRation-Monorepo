@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error("POST /api/admin/banners error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to create banner" },
+      { error: "Failed to create banner" },
       { status: 500 }
     );
   }
@@ -95,7 +95,7 @@ export async function PUT(request: NextRequest) {
   } catch (error: any) {
     console.error("PUT /api/admin/banners error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to update banner" },
+      { error: "Failed to update banner" },
       { status: 500 }
     );
   }
@@ -118,7 +118,7 @@ export async function DELETE(request: NextRequest) {
   } catch (error: any) {
     console.error("DELETE /api/admin/banners error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to delete banner" },
+      { error: "Failed to delete banner" },
       { status: 500 }
     );
   }

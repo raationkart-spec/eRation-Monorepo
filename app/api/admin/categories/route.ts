@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error("POST /api/admin/categories error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to create category" },
+      { error: "Failed to create category" },
       { status: 500 }
     );
   }
@@ -95,7 +95,7 @@ export async function PUT(request: NextRequest) {
   } catch (error: any) {
     console.error("PUT /api/admin/categories error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to update category" },
+      { error: "Failed to update category" },
       { status: 500 }
     );
   }
@@ -140,7 +140,7 @@ export async function DELETE(request: NextRequest) {
   } catch (error: any) {
     console.error("DELETE /api/admin/categories error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to delete category" },
+      { error: "Failed to delete category" },
       { status: 500 }
     );
   }

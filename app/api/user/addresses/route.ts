@@ -1,6 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { z } from "zod";
+
+const MAX_ADDRESSES = 20;
+const short = (max: number) => z.string().trim().min(1).max(max);
+const optional = (max: number) => z.string().trim().max(max).nullish();
+const addressBody = z.object({
+  label: optional(40), name: short(100), phone: short(20), line1: short(200), line2: optional(200),
+  landmark: optional(200), city: short(80), state: short(80), pincode: z.string().trim().regex(/^\d{6}$/, "Pincode must be 6 digits"),
+  isDefault: z.boolean().optional(),
+});
 
 export async function GET() {
   try {
@@ -31,14 +41,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { label, name, phone, line1, line2, landmark, city, state, pincode, isDefault } = body;
-
-    if (!name || !phone || !line1 || !city || !state || !pincode) {
-      return NextResponse.json(
-        { error: "Missing required address fields" },
-        { status: 400 }
-      );
+    const parsed = addressBody.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Missing or invalid address fields" }, { status: 400 });
+    }
+    const { label, name, phone, line1, line2, landmark, city, state, pincode, isDefault } = parsed.data;
+    if ((await db.address.count({ where: { userId: session.user.id } })) >= MAX_ADDRESSES) {
+      return NextResponse.json({ error: `You can save up to ${MAX_ADDRESSES} addresses` }, { status: 400 });
     }
 
     // If setting as default, clear existing default address
@@ -82,8 +91,13 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { id, label, name, phone, line1, line2, landmark, city, state, pincode, isDefault } = body;
+    const body = await request.json().catch(() => null);
+    const id = typeof body?.id === "string" ? body.id : null;
+    const parsed = addressBody.partial().safeParse(body ?? {});
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid address fields" }, { status: 400 });
+    }
+    const { label, name, phone, line1, line2, landmark, city, state, pincode, isDefault } = parsed.data;
 
     if (!id) {
       return NextResponse.json(

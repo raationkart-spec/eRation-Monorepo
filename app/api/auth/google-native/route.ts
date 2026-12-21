@@ -1,10 +1,14 @@
 import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
 import { signMobileToken } from "@/lib/auth/mobileToken";
 
 export async function POST(request: NextRequest) {
   try {
+    if (!(await rateLimitAsync(`google-native:ip:${getClientIp(request)}`, 30, 15 * 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
     const body = await request.json();
     const { idToken } = body;
 

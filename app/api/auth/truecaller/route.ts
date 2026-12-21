@@ -1,6 +1,7 @@
 import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
 import { signMobileToken } from "@/lib/auth/mobileToken";
 
 const DEFAULT_TRUECALLER_CLIENT_ID = "vehpunfwibqmwezricdesqmr9eet09qgwrnyzekapgi";
@@ -15,6 +16,9 @@ const resolveTruecallerClientId = (overrideId?: string): string => {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!(await rateLimitAsync(`truecaller:ip:${getClientIp(request)}`, 30, 15 * 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
     const body = await request.json();
     const { authorizationCode, codeVerifier, clientId } = body;
 
