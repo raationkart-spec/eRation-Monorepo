@@ -64,7 +64,7 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const online = useRegisterStatus();
   const offlineBridge = typeof window !== "undefined" ? window.quickcartDesktop?.offline : undefined;
-  const [offlineSync, setOfflineSync] = useState<{ pending: number; deadLetters: number } | null>(null);
+  const [offlineSync, setOfflineSync] = useState<{ pending: number; deadLetters: number; reauthRequired?: boolean } | null>(null);
   const [offlineSearchResults, setOfflineSearchResults] = useState<PosProduct[] | null>(null);
   const printer = usePrinter();
   const { active: bill, held } = cart;
@@ -88,8 +88,8 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
   useEffect(() => {
     if (!offlineBridge) return;
     let activeFlag = true;
-    const updateStatus = (s: { pending: number; deadLetters: number }) => {
-      if (activeFlag) setOfflineSync({ pending: s.pending, deadLetters: s.deadLetters });
+    const updateStatus = (s: { pending: number; deadLetters: number; reauthRequired?: boolean }) => {
+      if (activeFlag) setOfflineSync({ pending: s.pending, deadLetters: s.deadLetters, reauthRequired: s.reauthRequired });
     };
     void offlineBridge.getSyncStatus().then(updateStatus).catch(() => {});
     const unsub = offlineBridge.onSyncEvent((evt) => {
@@ -396,7 +396,7 @@ function Workstation({ cashier, session }: { cashier: Staff; session: ReturnType
       online={online} outboxCount={(offlineSync?.pending ?? 0) + (offlineSync?.deadLetters ?? 0)}
       print={print} close={close} onClosed={() => session.setShift(null)}/>}
     {panel === "outbox" && offlineBridge && <OutboxPanel close={close} onChanged={() => {
-      void offlineBridge.getSyncStatus().then((s) => setOfflineSync({ pending: s.pending, deadLetters: s.deadLetters })).catch(() => {});
+      void offlineBridge.getSyncStatus().then((s) => setOfflineSync({ pending: s.pending, deadLetters: s.deadLetters, reauthRequired: s.reauthRequired })).catch(() => {});
     }}/>}
     <OnlineOrdersQueueDrawer open={panel === "online"} onClose={close} orders={queue.orders} canAcceptAndPrint={queue.canAcceptAndPrint}
       onRefresh={refreshQueue} paperWidth={printer.paperWidth}/>

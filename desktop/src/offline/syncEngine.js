@@ -17,7 +17,13 @@ function createSyncEngine({
   blockThreshold = BLOCK_TOP_UP_THRESHOLD,
   blockSize = DEFAULT_BLOCK_SIZE,
   nowFn = () => Date.now(),
+  getCookie = null,
 }) {
+  let reauthRequired = false;
+  const RETRYABLE_STATUSES = new Set([401, 403, 408, 423, 429]);
+  const GRANT_REFRESH_INTERVAL_MS = 15 * 60_000;
+  let lastGrantRefreshAt = 0;
+
   let online = true;
   let timer = null;
   let syncing = false;
@@ -44,6 +50,44 @@ function createSyncEngine({
     return headers;
   }
 
+  function flagReauth(statusCode) {
+    if (!reauthRequired) {
+      reauthRequired = true;
+      emit("reauth-required", { statusCode });
+    }
+  }
+
+  async function refreshOfflineGrant({ force = false } = {}) {
+    const config = getConfig();
+    if (!config?.baseUrl || !config?.terminalToken) return null;
+    const session = store.getSetting("offlineSession");
+    if (!session?.offlineGrant) return null;
+    if (!force && nowFn() - lastGrantRefreshAt < GRANT_REFRESH_INTERVAL_MS) return null;
+    lastGrantRefreshAt = nowFn();
+    try {
+      const cookie = config.cookie || (typeof getCookie === "function" ? await getCookie() : null);
+      const url = new URL("/api/admin/pos/offline-grant", config.baseUrl);
+      const res = await fetchImpl(url.toString(), {
+        method: "POST",
+        headers: buildHeaders({ ...config, cookie }, { "Content-Type": "application/json" }),
+        body: JSON.stringify({}),
+      });
+      if (res.status === 401 || res.status === 403) {
+        flagReauth(res.status);
+        return null;
+      }
+      // 404 (endpoint not deployed yet) or any other failure: keep the current grant.
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data?.offlineGrant) return null;
+      store.setSetting("offlineSession", { ...session, offlineGrant: data.offlineGrant, grantExpiresAt: data.expiresAt ?? null });
+      emit("grant-refreshed", { expiresAt: data.expiresAt ?? null });
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
   async function pullCatalog() {
     const config = getConfig();
     if (!config?.baseUrl || !config?.terminalToken) return null;
@@ -65,6 +109,7 @@ function createSyncEngine({
         headers: buildHeaders(config),
       });
       if (!res.ok) {
+        if (res.status === 401 || res.status === 403) flagReauth(res.status);
         throw new Error(`Catalog pull failed with HTTP ${res.status}`);
       }
       const data = await res.json();
@@ -176,6 +221,7 @@ function createSyncEngine({
 
       if (res.ok) {
         online = true;
+        reauthRequired = false;
         let body = null;
         try {
           body = await res.json();
@@ -209,8 +255,18 @@ function createSyncEngine({
         continue;
       }
 
+      // Auth errors: stop the loop, keep everything pending, ask the cashier to log in again.
+      if (res.status === 401 || res.status === 403) {
+        online = true;
+        store.markOutboxRetry(entry.id, entry.attempts + 1, new Date(nowFn() + MAX_BACKOFF_MS).toISOString(), errorMsg);
+        retried += 1;
+        flagReauth(res.status);
+        emit("sync-error", { localId: entry.id, statusCode: res.status, error: errorMsg });
+        break;
+      }
+
       // 5xx or transient error: leave pending with exponential backoff and preserve FIFO
-      if (res.status >= 500 || res.status === 429) {
+      if (res.status >= 500 || RETRYABLE_STATUSES.has(res.status)) {
         online = res.status !== 502 && res.status !== 503 && res.status !== 504;
         const backoff = computeBackoffMs(entry.attempts);
         const nextAttempt = new Date(nowFn() + backoff).toISOString();
@@ -235,6 +291,7 @@ function createSyncEngine({
     syncing = true;
     try {
       await pushOutboxOnce(opts);
+      await refreshOfflineGrant({ force: Boolean(opts.ignoreBackoff) });
       try {
         await ensureInvoiceBlock();
       } catch (err) {
@@ -280,6 +337,7 @@ function createSyncEngine({
       online,
       pending: stats.pending,
       deadLetters: stats.deadLetters,
+      reauthRequired,
       lastPullAt: stats.lastPullAt,
     };
   }
@@ -287,6 +345,7 @@ function createSyncEngine({
   return {
     pullCatalog,
     ensureInvoiceBlock,
+    refreshOfflineGrant,
     pushOutboxOnce,
     syncTick,
     start,

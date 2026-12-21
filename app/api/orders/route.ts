@@ -47,7 +47,12 @@ export async function GET(request: NextRequest) {
   try {
     const requester = await resolveRequester(request);
     if (!requester) {
-      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+      // App v1.0.x listed orders by ?email=/?phone= without a token. That lookup leaked PII and
+      // stays closed; tell old clients to update instead of returning a bare auth error.
+      return NextResponse.json(
+        { error: "Please update the Semart app to see your orders", updateRequired: true },
+        { status: 401 },
+      );
     }
     const { searchParams } = new URL(request.url);
 

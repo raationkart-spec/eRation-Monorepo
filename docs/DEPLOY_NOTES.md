@@ -13,7 +13,7 @@ Rehearse on a Neon branch of production first. Use `prisma migrate diff --from-u
 
 ## Retail core migration
 
-`20261222000000_retail_core` renames the product stock and stock movement quantity columns in place and multiplies historical quantities by 1,000. It also backfills `OrderItem.qtyMilli`, the inventory opening baseline, the primary barcode rows and available historical cash tender and change. Historical invoices and cashbook entries begin at cutover. Earlier collected orders without payment rows can appear in reconciliation.
+`20261222000000_retail_core` renames the product stock and stock movement quantity columns in place and multiplies historical quantities by 1,000. It also backfills `OrderItem.qtyMilli`, the inventory opening baseline, the primary barcode rows and available historical cash tender and change. Historical invoices and cashbook entries begin at cutover. Earlier collected orders without payment rows are backfilled by `20261228020000_backfill_cod_payments` (idempotent). Set `RECONCILE_SINCE` (ISO timestamp) to additionally limit the payment and cash reconcile checks to newer records.
 
 This migration takes write locks and rewrites inventory history, order lines, and product rows. It also builds the product-name trigram index. Deploy during a short maintenance window and drain old web workers, POS traffic, and inventory jobs. The prior app version expects the old database columns. Apply the migration, deploy the matching app and Prisma Client, and then re-enable writers. Installed clients continue to receive whole-unit `stockQty` from the new API.
 
@@ -22,6 +22,15 @@ Before production cutover:
 1. Take a backup or snapshot. Rehearse `prisma migrate deploy` using the intended direct connection on a populated staging database.
 2. Confirm the migration role can create the `pg_trgm` extension and the operator class is available on its search path.
 3. Check the legacy quantity columns for values outside −2,147,483 through 2,147,483 whole units. An out-of-range value aborts the transaction on integer overflow.
+   Pre-flight query (must return 0 rows; run against the production direct URL):
+   ```sql
+   SELECT id, quantity FROM "OrderItem" WHERE quantity > 2147483;
+   ```
+   If the migration fails midway it rolls back, but Prisma then refuses every later `migrate deploy` with **P3009**. After fixing the data, recover with:
+   ```bash
+   npx prisma migrate resolve --rolled-back 20261222000000_retail_core
+   npx prisma migrate deploy
+   ```
 4. Review duplicate trimmed product barcodes. The backfill retains one lookup row per code, preferring a matching item code, then an active product, then the earliest product. Every source mirror is retained.
 5. Run `npx tsx scripts/reconcile.ts` after the migration and investigate any drift before resuming writes. Legacy history gaps can surface here. Restoring the pre-cutover snapshot after accepting new sales would discard those sales, so keep a recovery copy of the new data before attempting a rollback.
 
@@ -40,3 +49,6 @@ Opening stock (`/admin/inventory/opening`) is a one-time action per item: it set
 ## Purchase orders / fulfilment / rider migration
 
 `20261224000000_po_fulfilment_rider` is additive: `Role` gets `RIDER` (`ALTER TYPE ... ADD VALUE`, not used inside the migration), `OrderItem.pickedQtyMilli` (default 0), `Purchase.purchaseOrderId`, and the `PurchaseOrder`, `PurchaseOrderItem` and `DeliveryAssignment` tables. No data rewrite or long locks. Create rider accounts under Admin → Staff with role RIDER; riders see the Rider screen in the mobile app after signing in again. The SSE route uses `maxDuration = 60` (Vercel Pro or Fluid compute); on a 10 s plan EventSource reconnects automatically.
+
+## Coupon visibility and COD backfill migrations
+`20261228010000_coupon_keep_active_public` sets `isPublic = true` on every active coupon, because the previous app listed all active coupons. Mark coupons private afterwards from admin. `20261228020000_backfill_cod_payments` creates a Payment row (amount = order total, paidAt = deliveredAt or updatedAt) for each `COLLECTED` order with no payments; it can be re-run safely.

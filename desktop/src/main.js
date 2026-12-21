@@ -950,6 +950,14 @@ function getOfflineService() {
           terminalToken: settings.terminalToken || process.env.POS_TERMINAL_TOKEN || null,
         };
       },
+      getCookie: async () => {
+        try {
+          const cookies = await session.defaultSession.cookies.get({ url: new URL(getTargetUrl()).origin });
+          return cookies.map((c) => `${c.name}=${c.value}`).join("; ") || null;
+        } catch {
+          return null;
+        }
+      },
       onEvent: (evt) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send("pos:offline:sync-event", evt);

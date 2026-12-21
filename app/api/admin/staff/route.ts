@@ -23,6 +23,7 @@ export async function GET(request: NextRequest) {
         email: true,
         role: true,
         isActive: true,
+        permissions: true,
         createdAt: true,
         updatedAt: true,
       },

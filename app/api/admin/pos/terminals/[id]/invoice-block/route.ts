@@ -4,7 +4,7 @@ import { PosError, posResponse } from "@/lib/pos/operations";
 import { authenticateTerminal, reserveTerminalInvoiceBlock } from "@/lib/pos/terminals";
 
 const blockRequestSchema = z.object({
-  size: z.number().int().min(1).max(1000).default(200),
+  size: z.number().int().min(1).max(500).default(200),
 });
 
 export function POST(

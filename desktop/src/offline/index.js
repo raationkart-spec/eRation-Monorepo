@@ -12,6 +12,7 @@ function createOfflineService({
   blockThreshold,
   blockSize,
   nowFn,
+  getCookie,
 } = {}) {
   const store = createOfflineStore({ dbPath, forceMemory });
   const syncEngine = createSyncEngine({
@@ -23,6 +24,7 @@ function createOfflineService({
     blockThreshold,
     blockSize,
     nowFn,
+    getCookie,
   });
 
   function attachOfflineSession(payload) {

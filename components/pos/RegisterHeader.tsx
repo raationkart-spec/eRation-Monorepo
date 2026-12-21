@@ -20,7 +20,7 @@ export function RegisterHeader({ t, language, setLanguage, terminal, cashier, sh
   offlineSync, canReturn, canPetty, canMove, action, recall, hold, display, drawer, end, focusSearch }: {
   t: Translate; language: Language; setLanguage: () => void; terminal?: Terminal; cashier: string; shift: Shift | null;
   online: boolean | null; held: Bill[]; pending: number; active: Bill; queue: number;
-  offlineSync?: { pending: number; deadLetters: number } | null;
+  offlineSync?: { pending: number; deadLetters: number; reauthRequired?: boolean } | null;
   canReturn: boolean; canPetty: boolean;
   canMove: boolean; action: (action: HeaderAction) => void; recall: (id: string) => void; hold: () => void;
   display: () => void; focusSearch: () => void; drawer?: () => void; end?: ReactNode;
@@ -36,7 +36,9 @@ export function RegisterHeader({ t, language, setLanguage, terminal, cashier, sh
       {pending > 0 && <div className="sync-count" role="status">{pending} pending {pending === 1 ? "checkout" : "checkouts"}</div>}
       {offlineSync && (
         <button type="button" className="sync-count" onClick={() => action("outbox")} title="Inspect offline sync queue">
-          {offlineSync.pending > 0 || offlineSync.deadLetters > 0
+          {offlineSync.reauthRequired
+            ? "Re-login needed to sync"
+            : offlineSync.pending > 0 || offlineSync.deadLetters > 0
             ? `${offlineSync.pending} pending · ${offlineSync.deadLetters} failed`
             : "Offline sync ready"}
         </button>
