@@ -3,10 +3,8 @@ import { availableStockMilli, withLegacyStock, MILLI_PER_UNIT } from "@/lib/inve
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
-  BANNERS,
   CATEGORIES,
   DEFAULT_CONFIG,
-  PRODUCTS,
   SERVICEABLE_PINCODES,
 } from "./data";
 import type {
@@ -23,7 +21,7 @@ import type {
 } from "./types";
 
 // ─────────────────────────────────────────────────────────────
-// AUTH — fake login. Any 6-digit OTP works; Google is one-tap.
+// AUTH — synced from NextAuth session via AuthSync.
 // ─────────────────────────────────────────────────────────────
 interface AuthState {
   user: User | null;
@@ -31,7 +29,6 @@ interface AuthState {
   setTokenBalance: (n: number) => void;
   setUser: (user: User | null) => void;
   loginWithEmail: (email: string) => void;
-  loginWithGoogle: () => void;
   loginAsAdmin: (email: string) => void;
   logout: () => void;
   updateName: (name: string) => void;
@@ -52,17 +49,6 @@ export const useAuth = create<AuthState>()(
             name: email.split("@")[0],
             email,
             role: "CUSTOMER",
-          },
-        }),
-      loginWithGoogle: () =>
-        set({
-          user: {
-            id: "u_google_demo",
-            name: "Demo Shopper",
-            email: "demo.shopper@gmail.com",
-            phone: "+91 90000 00000",
-            role: "CUSTOMER",
-            image: "",
           },
         }),
       loginAsAdmin: (email) =>
@@ -108,6 +94,7 @@ interface CatalogState {
   deleteCoupon: (id: string) => void;
   setConfig: (c: Partial<typeof DEFAULT_CONFIG>) => void;
   setProducts: (p: Product[]) => void;
+  mergeProducts: (p: Product[]) => void;
   setCategories: (c: Category[]) => void;
   setBanners: (b: Banner[]) => void;
   setPincodesFull: (codes: string[]) => void;
@@ -143,17 +130,15 @@ export const INITIAL_COUPONS: Coupon[] = [
   },
 ];
 
-export const useCatalog = create<CatalogState>()(
-  persist(
-    (set) => ({
-      products: [],
-      categories: CATEGORIES,
-      banners: [],
-      config: DEFAULT_CONFIG,
-      pincodes: SERVICEABLE_PINCODES,
-      coupons: INITIAL_COUPONS,
-      flashDeals: [],
-      setFlashDeals: (flashDeals) => set({ flashDeals }),
+export const useCatalog = create<CatalogState>()((set) => ({
+  products: [],
+  categories: CATEGORIES,
+  banners: [],
+  config: DEFAULT_CONFIG,
+  pincodes: SERVICEABLE_PINCODES,
+  coupons: INITIAL_COUPONS,
+  flashDeals: [],
+  setFlashDeals: (flashDeals) => set({ flashDeals }),
       upsertProduct: (p) =>
         set((s) => {
           const imageUrls = Array.isArray(p.imageUrls) && p.imageUrls.length > 0
@@ -249,6 +234,15 @@ export const useCatalog = create<CatalogState>()(
         set((s) => ({ coupons: (s.coupons || []).filter((x) => x.id !== id) })),
       setConfig: (c) => set((s) => ({ config: { ...s.config, ...c } })),
       setProducts: (products) => set({ products }),
+      mergeProducts: (incoming) =>
+        set((s) => {
+          if (incoming.length === 0) return s;
+          const byId = new Map(s.products.map((p) => [p.id, p]));
+          for (const p of incoming) {
+            byId.set(p.id, p);
+          }
+          return { products: Array.from(byId.values()) };
+        }),
       setCategories: (categories) => set({ categories }),
       setBanners: (banners) => set({ banners }),
       setPincodesFull: (pincodes) => set({ pincodes }),
@@ -269,18 +263,23 @@ export const useCatalog = create<CatalogState>()(
           coupons: INITIAL_COUPONS,
           flashDeals: [],
         }),
-    }),
-    { name: "qc-catalog", version: 6 }
-  )
-);
+}));
 
 // ─────────────────────────────────────────────────────────────
 // CART
 // ─────────────────────────────────────────────────────────────
 interface CartState {
   items: CartItem[];
-  setQty: (productId: string, quantity: number, overridePrice?: number) => void;
-  add: (productId: string, dealId?: string, overridePrice?: number, bundleId?: string) => void;
+  setQty: (productId: string, quantity: number, overridePrice?: number, qtyMilli?: number) => void;
+  add: (
+    productId: string,
+    dealId?: string,
+    overridePrice?: number,
+    bundleId?: string,
+    productSnapshot?: Product,
+    qtyMilli?: number
+  ) => void;
+  refreshSnapshots: (products: Product[]) => void;
   clear: () => void;
 }
 
@@ -288,25 +287,51 @@ export const useCart = create<CartState>()(
   persist(
     (set) => ({
       items: [],
-      setQty: (productId, quantity, overridePrice) =>
+      setQty: (productId, quantity, overridePrice, qtyMilli) =>
         set((s) => {
-          if (quantity <= 0)
+          if (quantity <= 0 || (qtyMilli !== undefined && qtyMilli <= 0)) {
             return { items: s.items.filter((i) => i.productId !== productId) };
+          }
           const exists = s.items.some((i) => i.productId === productId);
           return {
             items: exists
               ? s.items.map((i) =>
                   i.productId === productId
-                    ? { ...i, quantity, overridePrice: overridePrice ?? i.overridePrice }
+                    ? {
+                        ...i,
+                        quantity,
+                        ...(qtyMilli !== undefined ? { qtyMilli } : {}),
+                        overridePrice: overridePrice ?? i.overridePrice,
+                      }
                     : i
                 )
-              : [...s.items, { productId, quantity, overridePrice }],
+              : [...s.items, { productId, quantity, qtyMilli, overridePrice }],
           };
         }),
-      add: (productId, dealId, overridePrice, bundleId) =>
+      add: (productId, dealId, overridePrice, bundleId, productSnapshot, qtyMilli) =>
         set((s) => {
           const item = s.items.find((i) => i.productId === productId);
-          if (item)
+          if (item) {
+            const isLoose = Boolean(productSnapshot?.isLoose ?? item.productSnapshot?.isLoose);
+            if (isLoose) {
+              const step = productSnapshot?.qtyStepMilli || item.productSnapshot?.qtyStepMilli || 250;
+              const nextMilli = Math.min(20_000, (item.qtyMilli ?? item.quantity * 1000) + (qtyMilli ?? step));
+              return {
+                items: s.items.map((i) =>
+                  i.productId === productId
+                    ? {
+                        ...i,
+                        qtyMilli: nextMilli,
+                        quantity: nextMilli / 1000,
+                        dealId: dealId ?? i.dealId,
+                        overridePrice: overridePrice ?? i.overridePrice,
+                        bundleId: bundleId ?? i.bundleId,
+                        productSnapshot: productSnapshot ?? i.productSnapshot,
+                      }
+                    : i
+                ),
+              };
+            }
             return {
               items: s.items.map((i) =>
                 i.productId === productId
@@ -316,11 +341,39 @@ export const useCart = create<CartState>()(
                       dealId: dealId ?? i.dealId,
                       overridePrice: overridePrice ?? i.overridePrice,
                       bundleId: bundleId ?? i.bundleId,
+                      productSnapshot: productSnapshot ?? i.productSnapshot,
                     }
                   : i
               ),
             };
-          return { items: [...s.items, { productId, quantity: 1, dealId, overridePrice, bundleId }] };
+          }
+          const initialMilli = qtyMilli ?? (productSnapshot?.isLoose ? (productSnapshot.qtyStepMilli || 250) : undefined);
+          const initialQty = initialMilli !== undefined ? initialMilli / 1000 : 1;
+          return {
+            items: [
+              ...s.items,
+              {
+                productId,
+                quantity: initialQty,
+                ...(initialMilli !== undefined ? { qtyMilli: initialMilli } : {}),
+                dealId,
+                overridePrice,
+                bundleId,
+                productSnapshot,
+              },
+            ],
+          };
+        }),
+      refreshSnapshots: (products) =>
+        set((s) => {
+          if (products.length === 0) return s;
+          const byId = new Map(products.map((p) => [p.id, p]));
+          return {
+            items: s.items.map((i) => {
+              const fresh = byId.get(i.productId);
+              return fresh ? { ...i, productSnapshot: fresh } : i;
+            }),
+          };
         }),
       clear: () => set({ items: [] }),
     }),

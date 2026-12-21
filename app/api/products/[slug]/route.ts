@@ -1,6 +1,7 @@
 import { publicProductOmit, withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { CATALOG_CACHE_HEADERS, cachedCatalogQuery } from "@/lib/catalogCache";
 
 export async function GET(
   request: NextRequest,
@@ -8,31 +9,41 @@ export async function GET(
 ) {
   try {
     const { slug } = await params;
-    const product = await db.product.findUnique({
-      where: { slug },
-      include: { category: true },
-      omit: publicProductOmit,
+    const data = await cachedCatalogQuery(["api-product-slug", slug], async () => {
+      const product = await db.product.findUnique({
+        where: { slug },
+        include: { category: true },
+        omit: publicProductOmit,
+      });
+
+      if (!product || !product.isActive) {
+        return null;
+      }
+
+      const related = await db.product.findMany({
+        where: {
+          categorySlug: product.categorySlug,
+          id: { not: product.id },
+          isActive: true,
+        },
+        take: 6,
+        omit: publicProductOmit,
+      });
+
+      return {
+        product: withLegacyStockThreshold(product),
+        related: related.map(withLegacyStockThreshold),
+      };
     });
 
-    if (!product || !product.isActive) {
+    if (!data) {
       return NextResponse.json(
         { error: "Product not found" },
         { status: 404 }
       );
     }
 
-    // Fetch related products in same category
-    const related = await db.product.findMany({
-      where: {
-        categorySlug: product.categorySlug,
-        id: { not: product.id },
-        isActive: true,
-      },
-      take: 6,
-      omit: publicProductOmit,
-    });
-
-    return NextResponse.json({ product: withLegacyStockThreshold(product), related: related.map(withLegacyStockThreshold) });
+    return NextResponse.json(data, { headers: CATALOG_CACHE_HEADERS });
   } catch (error) {
     console.error("GET /api/products/[slug] error:", error);
     return NextResponse.json(

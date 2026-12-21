@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { SessionProvider, useSession } from "next-auth/react";
 import { useAuth, useCatalog, useShop } from "@/lib/store";
 
 function CatalogSync() {
   const { data: session } = useSession();
+  const pathname = usePathname();
   const setProducts = useCatalog((s) => s.setProducts);
   const setCategories = useCatalog((s) => s.setCategories);
   const setBanners = useCatalog((s) => s.setBanners);
@@ -13,29 +15,34 @@ function CatalogSync() {
   const setPincodesFull = useCatalog((s) => s.setPincodesFull);
   const setFlashDeals = useCatalog((s) => s.setFlashDeals);
   const isAdmin = (session?.user as any)?.role === "ADMIN";
+  const isAdminRoute = isAdmin && pathname?.startsWith("/admin");
 
   useEffect(() => {
-    Promise.all([
-      isAdmin
+    const requests: Promise<any>[] = [
+      isAdminRoute
         ? fetch("/api/admin/categories").then((r) => r.json())
         : fetch("/api/categories").then((r) => r.json()),
-      isAdmin
+      isAdminRoute
         ? fetch("/api/admin/banners").then((r) => r.json())
         : fetch("/api/banners").then((r) => r.json()),
       fetch("/api/config").then((r) => r.json()),
-      isAdmin
+      isAdminRoute
         ? fetch("/api/admin/flash-deals").then((r) => r.json())
         : fetch("/api/flash-deals").then((r) => r.json()),
-      isAdmin
-        ? fetch("/api/admin/products").then((r) => r.json())
-        : fetch("/api/products").then((r) => r.json()),
-    ])
+    ];
+
+    // Never fetch the full catalog on storefront routes; pages fetch per-page.
+    if (isAdminRoute) {
+      requests.push(fetch("/api/admin/products").then((r) => r.json()));
+    }
+
+    Promise.all(requests)
       .then(([categoriesRes, bannersRes, configRes, flashDealsRes, productsRes]) => {
-        if (Array.isArray(categoriesRes.categories)) setCategories(categoriesRes.categories);
-        if (Array.isArray(bannersRes.banners)) setBanners(bannersRes.banners);
-        if (Array.isArray(productsRes.products)) setProducts(productsRes.products);
-        if (Array.isArray(flashDealsRes.deals)) setFlashDeals(flashDealsRes.deals);
-        if (configRes.config) {
+        if (Array.isArray(categoriesRes?.categories)) setCategories(categoriesRes.categories);
+        if (Array.isArray(bannersRes?.banners)) setBanners(bannersRes.banners);
+        if (Array.isArray(productsRes?.products)) setProducts(productsRes.products);
+        if (Array.isArray(flashDealsRes?.deals)) setFlashDeals(flashDealsRes.deals);
+        if (configRes?.config) {
           setConfig({
             store_name: configRes.config.storeName,
             delivery_fee: configRes.config.deliveryFee,
@@ -44,13 +51,13 @@ function CatalogSync() {
             isStoreOpen: configRes.config.isStoreOpen,
           } as any);
         }
-        if (Array.isArray(configRes.pincodes) && configRes.pincodes.length > 0) {
+        if (Array.isArray(configRes?.pincodes) && configRes.pincodes.length > 0) {
           setPincodesFull(configRes.pincodes);
         }
       })
-      .catch((err) => console.warn("Catalog sync failed, using local seed data:", err));
+      .catch((err) => console.warn("Catalog sync failed:", err));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin]);
+  }, [isAdminRoute]);
 
   return null;
 }

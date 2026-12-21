@@ -6,6 +6,7 @@ import {
   SafeAreaView,
   TouchableOpacity,
   FlatList,
+  ActivityIndicator,
   Platform,
   StatusBar,
 } from "react-native";
@@ -30,6 +31,7 @@ import { PincodeModal } from "../../components/PincodeModal";
 import { Toast } from "../../components/Toast";
 import { useLocationStore } from "../../store/useLocationStore";
 import { useCatalogStore } from "../../store/useCatalogStore";
+import { api } from "../../lib/api";
 import { SEMART_COLORS, SPACING, TABULAR_NUMS } from "../../lib/theme";
 import type { Product } from "../../lib/types";
 
@@ -61,22 +63,8 @@ export default function SingleCategoryScreen() {
   const allCategories = useCatalogStore((s) => s.categories);
   const allProducts = useCatalogStore((s) => s.products);
   const refreshCatalog = useCatalogStore((s) => s.refreshCatalog);
-  const [loading, setLoading] = useState(
-    () => useCatalogStore.getState().products.length === 0
-  );
 
-  useEffect(() => {
-    let active = true;
-    refreshCatalog(false).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [refreshCatalog, slug]);
-
-  const category = allCategories.find((c) => c.slug === slug) || null;
-  const products = useMemo(
+  const cachedCategoryProducts = useMemo(
     () =>
       allProducts.filter(
         (p) =>
@@ -86,6 +74,60 @@ export default function SingleCategoryScreen() {
       ),
     [allProducts, slug]
   );
+
+  const [pagedProducts, setPagedProducts] = useState<Product[]>(cachedCategoryProducts);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(cachedCategoryProducts.length === 0);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void refreshCatalog(false);
+    if (slug) {
+      api
+        .getProductsPage({ category: slug, limit: 30 })
+        .then((page) => {
+          if (!active) return;
+          if (page.products.length > 0 || cachedCategoryProducts.length === 0) {
+            setPagedProducts(page.products);
+            setNextCursor(page.nextCursor);
+            setHasMore(page.hasMore);
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    } else {
+      setLoading(false);
+    }
+    return () => {
+      active = false;
+    };
+  }, [refreshCatalog, slug]);
+
+  const loadMore = useCallback(async () => {
+    if (!slug || !hasMore || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await api.getProductsPage({
+        category: slug,
+        limit: 30,
+        cursor: nextCursor,
+      });
+      setPagedProducts((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...page.products.filter((p) => !seen.has(p.id))];
+      });
+      setNextCursor(page.nextCursor);
+      setHasMore(page.hasMore);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [slug, hasMore, nextCursor, loadingMore]);
+
+  const category = allCategories.find((c) => c.slug === slug) || null;
+  const products = pagedProducts.length > 0 ? pagedProducts : cachedCategoryProducts;
 
   const IconComp = (slug && CATEGORY_ICON_MAP[slug]) || LayoutGrid;
 
@@ -153,6 +195,15 @@ export default function SingleCategoryScreen() {
           windowSize={5}
           removeClippedSubviews
           showsVerticalScrollIndicator={false}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={{ paddingVertical: 16, alignItems: "center" }}>
+                <ActivityIndicator size="small" color={SEMART_COLORS.orange} />
+              </View>
+            ) : null
+          }
           contentContainerStyle={styles.scrollContent}
           ListHeaderComponent={
             <View style={styles.metaRow}>

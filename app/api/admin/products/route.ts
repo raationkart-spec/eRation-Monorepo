@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { applyProductStockChange } from "@/lib/inventory/ledger";
 import { resolveSymbology } from "@/lib/inventory/barcode";
+import { revalidateCatalog } from "@/lib/catalogCache";
 
 function isSafeImageUrl(url: string): boolean {
   if (!url || typeof url !== "string") return false;
@@ -250,6 +251,7 @@ export async function POST(request: NextRequest) {
       return { ...created, stockMilli: quantity };
     });
 
+    revalidateCatalog();
     return NextResponse.json({ product: withLegacyStockThreshold(product) }, { status: 201 });
   } catch (error: any) {
     console.error("POST /api/admin/products error:", error);
@@ -369,6 +371,7 @@ export async function PUT(request: NextRequest) {
       return { ...updated, stockMilli: quantity };
     });
 
+    revalidateCatalog();
     return NextResponse.json({ product: withLegacyStockThreshold(product) });
   } catch (error: any) {
     console.error("PUT /api/admin/products error:", error);
@@ -414,6 +417,7 @@ export async function DELETE(request: NextRequest) {
       data: { isActive: false },
     });
 
+    revalidateCatalog();
     return NextResponse.json({ product: withLegacyStockThreshold(product) });
   } catch (error: any) {
     console.error("DELETE /api/admin/products error:", error);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
+import { revalidateCatalog } from "@/lib/catalogCache";
 
 export async function PUT(request: NextRequest) {
   try {
@@ -55,6 +56,7 @@ export async function PUT(request: NextRequest) {
 
     const allPincodes = await db.serviceablePincode.findMany();
 
+    revalidateCatalog();
     return NextResponse.json({
       config,
       pincodes: allPincodes.map((p) => p.pincode),

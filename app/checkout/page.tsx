@@ -222,6 +222,7 @@ export default function CheckoutPage() {
           price: l.unitPrice,
           mrp: l.product.mrp,
           quantity: l.quantity,
+          ...(l.product.isLoose ? { qtyMilli: l.qtyMilli } : {}),
           subtotal: l.lineTotal,
           categorySlug: l.product.categorySlug,
           dealId: l.dealId,
@@ -389,14 +390,20 @@ export default function CheckoutPage() {
           )}
         </section>
 
-        {/* Payment Method Section matching Stitch */}
+        {/* Payment Method Section */}
         <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm space-y-3">
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Wallet size={18} className="text-slate-500" /> Pay Using
+            <Wallet size={18} className="text-slate-500" /> Payment at Delivery
           </h2>
 
           <div
+            role="radio"
+            aria-checked={paymentMethod === "COD"}
+            tabIndex={0}
             onClick={() => setPaymentMethod("COD")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") setPaymentMethod("COD");
+            }}
             className={`flex cursor-pointer items-center justify-between rounded-xl border p-3.5 transition-all ${
               paymentMethod === "COD"
                 ? "border-orange-500 bg-orange-50/40"
@@ -404,10 +411,17 @@ export default function CheckoutPage() {
             }`}
           >
             <div className="flex items-center gap-3">
-              <Wallet size={20} className="text-slate-500" />
-              <span className="text-xs font-bold text-slate-900">Pay on Delivery (Cash/UPI)</span>
+              <Wallet size={20} className="text-orange-600 shrink-0" />
+              <div>
+                <span className="block text-xs font-extrabold text-slate-900">
+                  Pay on Delivery (Cash or UPI at door)
+                </span>
+                <span className="block text-[11px] font-medium text-slate-500">
+                  No online payment gateway — pay cash or scan our store UPI QR when your order arrives.
+                </span>
+              </div>
             </div>
-            <div className={`h-5 w-5 rounded-full border-2 flex items-center justify-center ${paymentMethod === "COD" ? "border-orange-600 bg-orange-600 text-white" : "border-slate-300"}`}>
+            <div className={`h-5 w-5 shrink-0 rounded-full border-2 flex items-center justify-center ${paymentMethod === "COD" ? "border-orange-600 bg-orange-600 text-white" : "border-slate-300"}`}>
               {paymentMethod === "COD" && <Check size={12} />}
             </div>
           </div>
@@ -514,7 +528,7 @@ export default function CheckoutPage() {
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Receipt size={18} className="text-slate-500" /> Bill Summary
           </h2>
-          <div className="space-y-2 text-xs font-semibold text-slate-600">
+          <div className="space-y-2 text-xs font-semibold text-slate-600 tabular-nums">
             <div className="flex justify-between">
               <span>Item Subtotal ({lines.length} items)</span>
               <span className="text-slate-900">{formatMoney(subtotal)}</span>
@@ -542,7 +556,7 @@ export default function CheckoutPage() {
               </div>
             )}
             <div className="border-t border-dashed border-slate-200 pt-2.5 flex justify-between text-sm font-black text-slate-900">
-              <span>Grand Total</span>
+              <span>Grand Total (Pay at Door)</span>
               <span className="text-orange-600">{formatMoney(grandTotal)}</span>
             </div>
           </div>

@@ -160,7 +160,7 @@ export default function SearchScreen() {
     const timer = setTimeout(async () => {
       try {
         const res = await api.getProducts({
-          search: trimmed,
+          q: trimmed,
           inStock: inStockOnly,
         });
         setProducts(res);

@@ -4,6 +4,7 @@ import { applyProductStockChange, recordStockMovements, type StockMovementEntry 
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
+import { revalidateCatalog } from "@/lib/catalogCache";
 
 export const maxDuration = 30;
 
@@ -119,6 +120,7 @@ export async function POST(request: NextRequest) {
       return upserted;
     });
 
+    revalidateCatalog();
     return NextResponse.json(
       { imported: results.length, products: results },
       { status: 201 }

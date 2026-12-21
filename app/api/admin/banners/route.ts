@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
+import { revalidateCatalog } from "@/lib/catalogCache";
 
 export async function GET() {
   try {
@@ -55,6 +56,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    revalidateCatalog();
     return NextResponse.json({ banner }, { status: 201 });
   } catch (error: any) {
     console.error("POST /api/admin/banners error:", error);
@@ -91,6 +93,7 @@ export async function PUT(request: NextRequest) {
       },
     });
 
+    revalidateCatalog();
     return NextResponse.json({ banner });
   } catch (error: any) {
     console.error("PUT /api/admin/banners error:", error);
@@ -114,6 +117,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     await db.banner.delete({ where: { id } });
+    revalidateCatalog();
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error("DELETE /api/admin/banners error:", error);

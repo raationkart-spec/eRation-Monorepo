@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
+import { revalidateCatalog } from "@/lib/catalogCache";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       return NextResponse.json({ error: `Barcode already used by "${owner.product.name}"` }, { status: 409 });
     }
     const barcode = await db.productBarcode.create({ data: { productId: id, ...data } });
+    revalidateCatalog();
     return NextResponse.json({ barcode }, { status: 201 });
   } catch (error) {
     if (error instanceof z.ZodError) return NextResponse.json({ error: error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
@@ -49,6 +51,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     const { code, ...data } = body.parse(await request.json());
     const result = await db.productBarcode.updateMany({ where: { productId: id, code }, data });
     if (!result.count) return NextResponse.json({ error: "Barcode not found" }, { status: 404 });
+    revalidateCatalog();
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (error instanceof z.ZodError) return NextResponse.json({ error: error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
@@ -63,5 +66,6 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
   const code = request.nextUrl.searchParams.get("code");
   if (!code) return NextResponse.json({ error: "code is required" }, { status: 400 });
   const result = await db.productBarcode.deleteMany({ where: { productId: id, code } });
+  revalidateCatalog();
   return NextResponse.json({ deleted: result.count });
 }

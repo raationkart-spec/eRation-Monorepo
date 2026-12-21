@@ -1,5 +1,26 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BANNERS, CATEGORIES, DEFAULT_CONFIG, INITIAL_COUPONS, PRODUCTS, SERVICEABLE_PINCODES } from "./data";
 import type { Banner, Bundle, Category, Coupon, FlashDeal, Order, Product, StoreConfig } from "./types";
+
+const CACHE_PREFIX = "qc_api_swr_v1:";
+
+async function readSwrCache<T>(key: string): Promise<T | null> {
+  try {
+    const raw = await AsyncStorage.getItem(CACHE_PREFIX + key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSwrCache<T>(key: string, value: T): Promise<void> {
+  try {
+    await AsyncStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 const getApiBaseUrl = (): string => {
   const envUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -101,31 +122,69 @@ export const api = {
   },
 
   /**
-   * Fetch products
+   * Fetch paginated products (cursor-based) with AsyncStorage SWR cache for cold start
    */
-  async getProducts(params?: { category?: string; search?: string; inStock?: boolean }): Promise<Product[]> {
-    try {
-      const query = new URLSearchParams();
-      if (params?.category) {
-        let catSlug = params.category;
-        if (catSlug === "fruits-veg") catSlug = "fruits-vegetables";
-        query.append("category", catSlug);
-      }
-      if (params?.search) query.append("search", params.search);
-      if (params?.inStock) query.append("inStock", "true");
+  async getProductsPage(params?: {
+    category?: string;
+    q?: string;
+    search?: string;
+    inStock?: boolean;
+    limit?: number;
+    cursor?: string | null;
+  }): Promise<{ products: Product[]; nextCursor: string | null; hasMore: boolean }> {
+    const query = new URLSearchParams();
+    if (params?.category) {
+      let catSlug = params.category;
+      if (catSlug === "fruits-veg") catSlug = "fruits-vegetables";
+      query.append("category", catSlug);
+    }
+    const q = (params?.q ?? params?.search ?? "").trim();
+    if (q) query.append("q", q);
+    if (params?.inStock) query.append("inStock", "true");
+    if (params?.limit) query.append("limit", String(params.limit));
+    if (params?.cursor) query.append("cursor", params.cursor);
 
-      const url = `${API_BASE_URL}/api/products?${query.toString()}`;
+    const qs = query.toString();
+    const cacheKey = `products:${qs}`;
+
+    try {
+      const url = `${API_BASE_URL}/api/products${qs ? `?${qs}` : ""}`;
       const res = await fetchWithTimeout(url);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.products)) {
-          return data.products;
+          const result = {
+            products: data.products as Product[],
+            nextCursor: (data.nextCursor ?? null) as string | null,
+            hasMore: Boolean(data.hasMore),
+          };
+          if (!params?.cursor && !q) {
+            void writeSwrCache(cacheKey, result);
+          }
+          return result;
         }
       }
     } catch (e) {
-      console.log("API products fetch fallback:", e);
+      console.log("API products page fetch fallback:", e);
     }
-    return [];
+
+    if (!params?.cursor && !q) {
+      const cached = await readSwrCache<{
+        products: Product[];
+        nextCursor: string | null;
+        hasMore: boolean;
+      }>(cacheKey);
+      if (cached) return cached;
+    }
+    return { products: [], nextCursor: null, hasMore: false };
+  },
+
+  /**
+   * Fetch products (legacy / unpaginated convenience wrapper)
+   */
+  async getProducts(params?: { category?: string; search?: string; q?: string; inStock?: boolean }): Promise<Product[]> {
+    const page = await this.getProductsPage(params);
+    return page.products;
   },
 
   /**
