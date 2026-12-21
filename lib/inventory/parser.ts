@@ -37,15 +37,22 @@ const POS_ALIASES: Record<string, string[]> = {
     "product",
     "name",
     "title",
+    "item",
+    "particulars",
+    "product description",
   ],
   itemCode: [
     "item code",
     "item_code",
     "itemcode",
-    "barcode",
+    "product code",
+    "item no",
+    "item no.",
+    "pcode",
     "pos sku",
     "sku",
     "code",
+    "barcode", // legacy: only used when no dedicated item-code column exists
   ],
   mrp: [
     "default m",
@@ -67,6 +74,12 @@ const POS_ALIASES: Record<string, string[]> = {
     "price",
     "price (₹)",
     "price(₹)",
+    "sale rate",
+    "sales price",
+    "s.rate",
+    "s rate",
+    "retail price",
+    "sale price (₹)",
   ],
   stockQty: [
     "current stock quantity",
@@ -76,18 +89,104 @@ const POS_ALIASES: Record<string, string[]> = {
     "stock",
     "quantity",
     "qty",
+    "opening stock",
+    "opening stock quantity",
+    "opening qty",
+    "op. stock",
+    "op stock",
+    "closing stock",
+    "closing qty",
+    "stock in hand",
+    "balance",
   ],
+  cost: [
+    "purchase price",
+    "purchase price (₹)",
+    "purchase rate",
+    "pur rate",
+    "pur. rate",
+    "pur price",
+    "cost price",
+    "cost",
+    "buy price",
+    "p.rate",
+    "landing cost",
+  ],
+  uom: ["unit", "uom", "base unit", "primary unit", "units", "unit of measure"],
+  loose: ["loose", "is loose", "sold loose", "loose item", "weighed", "sold by weight"],
+  barcodes: ["barcode", "barcodes", "ean", "alternate barcode", "alt barcode", "alternate barcodes", "additional barcodes"],
+  reorder: [
+    "reorder level",
+    "reorder",
+    "minimum stock quantity",
+    "minimum stock",
+    "min stock",
+    "min qty",
+    "low stock alert",
+    "low stock",
+  ],
+  rack: ["rack", "rack/location", "location", "item location", "shelf", "bin"],
+  category: ["category", "category name", "item category", "item group", "group", "product group"],
 };
 
-function resolveHeaderKey(headers: string[], field: string): string | null {
+function resolveHeaderKey(headers: string[], field: string, exclude: (string | null)[] = []): string | null {
   const aliases = POS_ALIASES[field] || [field];
-  for (const h of headers) {
-    const norm = h.trim().toLowerCase();
-    if (aliases.includes(norm)) {
-      return h;
-    }
+  // Alias order is priority order (so "Item code" beats the legacy "Barcode" alias).
+  for (const alias of aliases) {
+    const found = headers.find((h) => h.trim().toLowerCase() === alias && !exclude.includes(h));
+    if (found !== undefined) return found;
   }
   return null;
+}
+
+const UOM_MAP: Record<string, string> = {
+  pcs: "PCS", pc: "PCS", piece: "PCS", pieces: "PCS", nos: "PCS", no: "PCS", each: "PCS", unit: "PCS", units: "PCS",
+  kg: "KG", kgs: "KG", kilogram: "KG", kilo: "KG",
+  g: "G", gm: "G", gms: "G", gram: "G", grams: "G",
+  l: "L", ltr: "L", ltrs: "L", litre: "L", liter: "L", lt: "L",
+  ml: "ML", millilitre: "ML",
+  pack: "PACK", packet: "PACK", pkt: "PACK", packs: "PACK",
+  box: "BOX", boxes: "BOX", bx: "BOX",
+  dozen: "DOZEN", doz: "DOZEN", dzn: "DOZEN",
+};
+
+export function parseUom(value: string): string | undefined {
+  return UOM_MAP[value.trim().toLowerCase().replace(/\./g, "")];
+}
+
+export interface ParsedExtras {
+  costPaise?: number;
+  uom?: string;
+  isLoose?: boolean;
+  barcodes?: string[];
+  reorderLevelMilli?: number;
+  rack?: string;
+  categoryName?: string;
+  stockMilli?: number;
+}
+
+/** Splits comma/semicolon/pipe separated barcodes, preserving leading zeros. */
+export function parseBarcodeList(value: string): string[] {
+  return [...new Set(value.split(/[,;|\n]/).map((c) => c.trim()).filter(Boolean))];
+}
+
+function toMilli(value: string): number | undefined {
+  const n = parseFloat(value.replace(/,/g, ""));
+  return Number.isFinite(n) ? Math.round(n * 1000) : undefined;
+}
+
+function parseExtras(raw: Record<"cost" | "uom" | "loose" | "barcodes" | "reorder" | "rack" | "category" | "stock", string>): ParsedExtras {
+  const out: ParsedExtras = {};
+  if (raw.cost) { const c = rupeeToPaise(raw.cost); if (c > 0) out.costPaise = c; }
+  if (raw.uom) { const u = parseUom(raw.uom); if (u) out.uom = u; }
+  if (raw.loose) out.isLoose = /^(y|yes|true|1|loose)$/i.test(raw.loose);
+  if (raw.barcodes) { const list = parseBarcodeList(raw.barcodes); if (list.length) out.barcodes = list; }
+  if (raw.reorder) { const m = toMilli(raw.reorder); if (m !== undefined && m >= 0) out.reorderLevelMilli = m; }
+  if (raw.rack) out.rack = raw.rack.slice(0, 60);
+  if (raw.category) out.categoryName = raw.category.slice(0, 80);
+  const stock = toMilli(raw.stock);
+  if (stock !== undefined && stock % 1000 !== 0) out.stockMilli = stock; // fractional stock for loose items
+  return out;
 }
 
 export function computeFileHash(buffer: Buffer | ArrayBuffer): string {
@@ -171,6 +270,16 @@ export function parsePOSWorkbook(
     price: resolveHeaderKey(rawHeaders, "price"),
     stockQty: resolveHeaderKey(rawHeaders, "stockQty"),
   };
+  const extraKeys = {
+    cost: resolveHeaderKey(rawHeaders, "cost"),
+    uom: resolveHeaderKey(rawHeaders, "uom"),
+    loose: resolveHeaderKey(rawHeaders, "loose"),
+    // A "Barcode" column is the extra-barcodes column only when another column already supplies the item code.
+    barcodes: resolveHeaderKey(rawHeaders, "barcodes", [headerKeys.itemCode]),
+    reorder: resolveHeaderKey(rawHeaders, "reorder"),
+    rack: resolveHeaderKey(rawHeaders, "rack"),
+    category: resolveHeaderKey(rawHeaders, "category"),
+  };
 
   const detectedFormat =
     targetSheetName.toLowerCase() === "export items" ||
@@ -220,6 +329,14 @@ export function parsePOSWorkbook(
     const rawMrp = headerKeys.mrp ? rawMap[headerKeys.mrp] || "" : "";
     const rawPrice = headerKeys.price ? rawMap[headerKeys.price] || "" : "";
     const rawStock = headerKeys.stockQty ? rawMap[headerKeys.stockQty] || "" : "";
+
+    const cell = (key: string | null) => (key ? rawMap[key] || "" : "").trim();
+    const extras = parseExtras({
+      cost: cell(extraKeys.cost), uom: cell(extraKeys.uom), loose: cell(extraKeys.loose),
+      barcodes: cell(extraKeys.barcodes), reorder: cell(extraKeys.reorder), rack: cell(extraKeys.rack),
+      category: cell(extraKeys.category), stock: rawStock,
+    });
+    const hasExtras = Object.keys(extras).some((k) => k !== "stockMilli" && (extras as Record<string, unknown>)[k] !== undefined);
 
     const name = rawName.trim();
     const slug = slugify(name);
@@ -325,7 +442,7 @@ export function parsePOSWorkbook(
           existingByCode.stockQty === stockQty &&
           existingByCode.name === name;
 
-        if (isIdentical) {
+        if (isIdentical && !hasExtras) {
           action = "SKIP";
           skippedCount++;
         } else {
@@ -393,7 +510,7 @@ export function parsePOSWorkbook(
             existingBySlug.stockQty === stockQty &&
             existingBySlug.name === name;
 
-          if (isIdentical) {
+          if (isIdentical && !hasExtras) {
             action = "SKIP";
             skippedCount++;
           } else {
@@ -452,6 +569,7 @@ export function parsePOSWorkbook(
       mrp: mrpPaise,
       price: pricePaise,
       stockQty,
+      ...extras,
       unit,
       barcodeSymbology,
       action,

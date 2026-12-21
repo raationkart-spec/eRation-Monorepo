@@ -157,6 +157,9 @@ model Product {
   wholesalePrice       Int?
   wholesaleMinQtyMilli Int?
   alternateUnits       Json?
+  rackLocation         String?
+  preferredSupplierId  String?
+  preferredSupplier    Party?           @relation("PreferredSupplier", fields: [preferredSupplierId], references: [id], onDelete: SetNull)
   storeId              String           @default("main")
   barcodes             ProductBarcode[]
   batches              Batch[]
@@ -182,6 +185,7 @@ model Product {
   @@index([barcode])
   @@index([isActive, sortOrder, name])
   @@index([categorySlug, isActive])
+  @@index([preferredSupplierId])
 }
 
 model FlashDeal {
@@ -496,6 +500,8 @@ enum StockMovementType {
   IMPORT_ROLLBACK
   MANUAL_ADJUSTMENT
   DAMAGE_SHRINKAGE
+  OPENING
+  PURCHASE_RETURN
 }
 
 model StockMovement {
@@ -642,6 +648,7 @@ model Party {
   ledgerEntries  PartyLedgerEntry[]
   orders         Order[]
   purchases      Purchase[]
+  preferredFor   Product[]          @relation("PreferredSupplier")
 }
 
 model PartyLedgerEntry {
@@ -675,6 +682,13 @@ model Purchase {
   otherCharges Int              @default(0)
   total        Int
   paid         Int              @default(0)
+  roundOff     Int              @default(0)
+  payNow       Int              @default(0)
+  payAccount   CashbookAccount?
+  billPhotoUrl String?
+  note         String?
+  postedAt     DateTime?
+  cancelledAt  DateTime?
   status       PurchaseStatus   @default(DRAFT)
   items        PurchaseItem[]
   returns      PurchaseReturn[]
@@ -698,6 +712,8 @@ model PurchaseItem {
   batchNo      String?
   mfgDate      DateTime?            @db.Date
   expiryDate   DateTime?            @db.Date
+  discountBp   Int                  @default(0)
+  lineTotal    Int                  @default(0)
   returnItems  PurchaseReturnItem[]
 
   @@index([purchaseId])
@@ -711,8 +727,11 @@ model PurchaseReturn {
   purchase   Purchase             @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
   docNumber  String?              @unique
   total      Int
+  refund     Int                  @default(0)
+  refundAccount CashbookAccount?
   status     PurchaseStatus       @default(DRAFT)
   note       String?
+  postedAt   DateTime?
   items      PurchaseReturnItem[]
   createdAt  DateTime             @default(now())
 

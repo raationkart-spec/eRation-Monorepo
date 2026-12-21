@@ -1,6 +1,7 @@
 import { toStockMilli, withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { applyProductStockChange } from "@/lib/inventory/ledger";
 import { resolveSymbology } from "@/lib/inventory/barcode";
@@ -84,6 +85,43 @@ function normalizeItemCode(val: any): {
   };
 }
 
+const MASTER_INT_FIELDS = [
+  "costPrice", "wholesalePrice", "wholesaleMinQtyMilli", "reorderLevelMilli", "reorderQtyMilli", "qtyStepMilli",
+] as const;
+const UOMS = ["PCS", "KG", "G", "L", "ML", "PACK", "BOX", "DOZEN"];
+
+/** Validates the P3-5 item-master fields. Throws RangeError on bad input. Undefined = leave unchanged. */
+function pickMasterFields(body: Record<string, any>) {
+  const out: Record<string, any> = {};
+  for (const f of MASTER_INT_FIELDS) {
+    if (body[f] === undefined) continue;
+    if (body[f] === null || body[f] === "") {
+      if (f === "qtyStepMilli") throw new RangeError("qtyStepMilli is required");
+      out[f] = null;
+      continue;
+    }
+    const n = Number(body[f]);
+    if (!Number.isInteger(n) || n < 0 || n > 2_147_483_647 || (f === "qtyStepMilli" && n < 1)) {
+      throw new RangeError(`${f} must be a non-negative integer`);
+    }
+    out[f] = n;
+  }
+  if (body.uom !== undefined) {
+    if (!UOMS.includes(body.uom)) throw new RangeError("Invalid unit of measure");
+    out.uom = body.uom;
+  }
+  for (const f of ["isLoose", "trackBatch"] as const) {
+    if (body[f] !== undefined) out[f] = Boolean(body[f]);
+  }
+  if (body.rackLocation !== undefined) out.rackLocation = body.rackLocation ? String(body.rackLocation).trim().slice(0, 60) : null;
+  if (body.preferredSupplierId !== undefined) out.preferredSupplierId = body.preferredSupplierId || null;
+  if (body.alternateUnits !== undefined) {
+    if (body.alternateUnits !== null && !Array.isArray(body.alternateUnits)) throw new RangeError("alternateUnits must be a list");
+    out.alternateUnits = body.alternateUnits ?? Prisma.DbNull;
+  }
+  return out;
+}
+
 export async function GET() {
   try {
     const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
@@ -91,6 +129,7 @@ export async function GET() {
 
     const products = await db.product.findMany({
       orderBy: { sortOrder: "asc" },
+      include: { barcodes: { select: { code: true } } },
     });
 
     return NextResponse.json({ products: products.map(withLegacyStockThreshold) });
@@ -121,9 +160,6 @@ export async function POST(request: NextRequest) {
       stockQty,
       stockMilli,
       lowStockMilli,
-      uom,
-      isLoose,
-      qtyStepMilli,
       lowStockThreshold = 5,
       emoji = "📦",
       imageUrl,
@@ -134,6 +170,7 @@ export async function POST(request: NextRequest) {
       isFeatured = false,
       sortOrder = 0,
     } = body;
+    const master = pickMasterFields(body);
 
     if (!name || !categorySlug || !unit || mrp === undefined || price === undefined) {
       return NextResponse.json(
@@ -191,9 +228,6 @@ export async function POST(request: NextRequest) {
           mrp: Number(mrp),
           price: Number(price),
           lowStockMilli: toStockMilli(lowStockMilli, lowStockThreshold),
-          uom,
-          isLoose,
-          qtyStepMilli,
           emoji,
           imageUrl: mediaData.imageUrl,
           imageUrls: mediaData.imageUrls,
@@ -204,6 +238,7 @@ export async function POST(request: NextRequest) {
           isActive: Boolean(isActive),
           isFeatured: Boolean(isFeatured),
           sortOrder: Number(sortOrder),
+          ...master,
         },
       });
       const quantity = await applyProductStockChange(tx, created.id, {
@@ -259,10 +294,13 @@ export async function PUT(request: NextRequest) {
       "emoji", "tags", "isActive", "isFeatured", "sortOrder", "itemCode", "barcode",
       "barcodeSymbology", "uom", "isLoose", "qtyStepMilli", "reorderLevelMilli",
       "reorderQtyMilli", "trackBatch", "wholesalePrice", "wholesaleMinQtyMilli", "alternateUnits",
+      "costPrice", "rackLocation", "preferredSupplierId",
     ];
     const updateData = Object.fromEntries(
       editableFields.filter((field) => Object.hasOwn(data, field)).map((field) => [field, data[field]])
     );
+
+    Object.assign(updateData, pickMasterFields(data));
 
     // Numerical and type conversions
     if (data.mrp !== undefined) updateData.mrp = Number(data.mrp);

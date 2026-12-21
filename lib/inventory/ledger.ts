@@ -10,7 +10,9 @@ export type StockMovementType =
   | "EXCEL_IMPORT"
   | "IMPORT_ROLLBACK"
   | "MANUAL_ADJUSTMENT"
-  | "DAMAGE_SHRINKAGE";
+  | "DAMAGE_SHRINKAGE"
+  | "OPENING"
+  | "PURCHASE_RETURN";
 
 export interface StockMovementEntry {
   productId: string;

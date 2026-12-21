@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCatalog } from "@/lib/store";
 import { useToast } from "@/components/toast";
@@ -7,6 +7,7 @@ import type { Product } from "@/lib/types";
 import { MultiImageUploader } from "./MultiImageUploader";
 import { Percent, Sparkles } from "lucide-react";
 import { BarcodeRenderer } from "./inventory/BarcodeRenderer";
+import { ProductMasterSection, emptyMaster, masterFromRecord, masterPayload, type MasterState } from "./ProductMasterSection";
 
 const EMOJI_CHOICES = [
   "🍎","🍌","🥦","🥕","🍅","🥬","🥭","🍇","🥛","🥚","🧀","🧈","🍞","🥐","🧁",
@@ -48,6 +49,15 @@ export function ProductForm({ existing }: { existing?: Product }) {
     isActive: existing?.isActive ?? true,
     isFeatured: existing?.isFeatured ?? false,
   });
+  const [master, setMaster] = useState<MasterState>(emptyMaster);
+  const [masterLoaded, setMasterLoaded] = useState(!existing);
+  useEffect(() => {
+    if (!existing) return;
+    fetch(`/api/admin/products/${existing.id}`)
+      .then((r) => r.json())
+      .then((d) => { if (d.product) { setMaster(masterFromRecord(d.product)); setMasterLoaded(true); } })
+      .catch(() => {});
+  }, [existing]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -117,6 +127,8 @@ export function ProductForm({ existing }: { existing?: Product }) {
       isActive: f.isActive,
       isFeatured: f.isFeatured,
       sortOrder: existing?.sortOrder ?? 0,
+      // On edit, only send item-master fields once the full record has loaded (avoids wiping them).
+      ...(masterLoaded ? masterPayload(master) : {}),
     };
 
     setSaving(true);
@@ -407,6 +419,8 @@ export function ProductForm({ existing }: { existing?: Product }) {
           </label>
         </div>
       </div>
+
+      <ProductMasterSection value={master} onChange={setMaster} productId={existing?.id} price={numericPrice} />
 
       {/* Form Action Buttons */}
       <div className="flex items-center gap-3 pt-2">

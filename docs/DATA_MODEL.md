@@ -270,3 +270,12 @@ Run `npx tsx scripts/reconcile.ts` against the intended database connection. It 
 > [!IMPORTANT]
 > **Documentation Maintenance Rule**:
 > Any database migration, field addition, unit change, or inventory transaction logic adjustment must update this document and be recorded in `docs/CHANGELOG.md` in the same pull request.
+
+### Purchases and item master (P3-1, P3-5, P3-6)
+
+- `Purchase` is a draft until posted. Posting claims the row with `UPDATE ... WHERE status='DRAFT'` (idempotent), allocates the `PU` document number, writes `RESTOCK_PURCHASE` movements (paid + free qty), creates/increments `Batch` rows for `trackBatch` items, updates `avgCost` and `costPrice`, credits the supplier (`PURCHASE`) and, if paid now, debits the supplier (`PAYMENT_OUT`) and posts `PURCHASE_PAYMENT` OUT to the cash book.
+- `avgCost = round_half_up((oldQty*oldAvg + paidValue) / (oldQty + qty + freeQty))` in milli-units and paise; free quantity enters at zero cost. If `oldQty <= 0` the old term is dropped, so the new average is the net paid rate (spread over free qty when present). `costPrice` = latest net paid rate.
+- Cancelling a posted purchase and purchase returns remove stock with `PURCHASE_RETURN` movements and fail with 409 if the stock is no longer on hand. Cancel books reversing ledger/cash entries; a return books a supplier debit and an optional refund (`PAYMENT_IN` + `SUPPLIER_PAYMENT` IN). `avgCost` is not recomputed on reversals.
+- Party balance sign: `balance = Σdebit − Σcredit`; positive = the party owes the store (to receive), negative = the store owes the party (to pay).
+- Customer bills settled by payments-in are derived FIFO from the ledger (no per-bill allocation table).
+- `Product.rackLocation`, `Product.preferredSupplierId` (Party), `OPENING` stock movements (one per product).
