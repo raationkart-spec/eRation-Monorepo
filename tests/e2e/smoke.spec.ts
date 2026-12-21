@@ -1,7 +1,15 @@
 import { test, expect } from "@playwright/test";
 
 test("home page loads", async ({ page }) => {
-  const res = await page.goto("/");
+  test.skip(!process.env.E2E_DATABASE_URL, "Set E2E_DATABASE_URL to seed a signed-in session");
+  const { csrfToken } = await (await page.request.get("/api/auth/csrf")).json();
+  const login = await page.request.post("/api/auth/callback/admin", {
+    form: { csrfToken, email: process.env.POS_E2E_EMAIL!, password: process.env.POS_E2E_PASSWORD!, callbackUrl: "/" },
+    maxRedirects: 0,
+  });
+  expect(login.status()).toBe(302);
+  expect(login.headers().location).not.toMatch(/error=/);
+  const res = await page.goto("/", { waitUntil: "domcontentloaded" });
   expect(res?.status()).toBeLessThan(400);
   await expect(page.getByText("Semart").first()).toBeVisible();
 });

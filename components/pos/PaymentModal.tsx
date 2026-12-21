@@ -1,317 +1,139 @@
 "use client";
-import React, { useState, useEffect, useCallback } from "react";
-import { X, Banknote, QrCode, CreditCard, HelpCircle, Check, Loader2 } from "lucide-react";
-import { parseCashTendered } from "@/lib/pos/payload";
-import type { PaymentMethod } from "@/lib/types";
 
-interface PaymentModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  subtotal: number; // paise
-  onConfirm: (paymentData: {
-    method: PaymentMethod;
-    amount: number;
-    tendered?: number;
-    reference?: string;
-    customerName?: string;
-    customerPhone?: string;
-    notes?: string;
-  }) => Promise<void>;
-  isProcessing: boolean;
+import { useEffect, useReducer, useState, type FormEvent } from "react";
+import QRCode from "qrcode";
+import Image from "next/image";
+import { Banknote, CreditCard, Smartphone, UserRound, Split } from "lucide-react";
+import { buildUpiPayload } from "@/lib/pos/customerDisplay";
+import { suggestChangeNotes } from "@/lib/billing/cash";
+import { PinFields, PosDialog, RegisterError, useSubmit } from "./PosDialog";
+import { money, parseAmount, type Approval, type Settings, type Staff } from "./register";
+import { initialTender, methods, tenderReducer, tenderTotals, type Method, type Tender } from "./tender";
+import type { Customer } from "./usePosCart";
+
+export type Payment = { method: Method; amount: number; tenderedAmount?: number; reference?: string };
+export type Checkout = { payments: Payment[]; shortChangeWriteOff?: number };
+const names = { CASH: "Cash", UPI: "UPI", CARD: "Card", CREDIT: "Credit / Khata" };
+const icons = { CASH: Banknote, UPI: Smartphone, CARD: CreditCard, CREDIT: UserRound };
+const notes = [2000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+
+function storedTender(billId: string, total: number): Tender {
+  try {
+    const saved: { total: number; state: Tender } | null = JSON.parse(localStorage.getItem("quickcart.pos.tender." + billId) ?? "null");
+    return saved?.total === total ? saved.state : initialTender(total);
+  }
+  catch { return initialTender(total); }
 }
 
-export function PaymentModal({
-  isOpen,
-  onClose,
-  subtotal,
-  onConfirm,
-  isProcessing,
-}: PaymentModalProps) {
-  const [method, setMethod] = useState<PaymentMethod>("CASH");
-  const [tenderedInput, setTenderedInput] = useState<string>("");
-  const [reference, setReference] = useState<string>("");
-  const [customerName, setCustomerName] = useState<string>("");
-  const [customerPhone, setCustomerPhone] = useState<string>("");
-  const [notes, setNotes] = useState<string>("");
-
-  const subtotalRupees = subtotal / 100;
-  const tenderedPaise = parseCashTendered(tenderedInput);
-  const isShortage = method === "CASH" && tenderedPaise !== undefined && tenderedPaise < subtotal;
-  const requiresTendered = method === "CASH" && tenderedPaise === undefined;
-  const paymentInvalid = requiresTendered || isShortage;
-  const changeDue = Math.max(0, (tenderedPaise ?? 0) - subtotal);
+export function PaymentModal({ billId, total, settings, customer, canDiscount, canCredit, approvalNeeded, staff,
+  locked, onUpi, close, confirm, hindi }: {
+  billId: string; total: number; settings: Settings; customer?: Customer;
+  canDiscount: boolean; canCredit: boolean; approvalNeeded: boolean; staff: Staff[]; locked: Checkout | null;
+  onUpi: (amount: number) => void; close: () => void; confirm: (pay: Checkout, approval?: Approval) => Promise<void>; hindi: boolean;
+}) {
+  const [state, dispatch] = useReducer(tenderReducer, undefined, () => storedTender(billId, total));
+  const [manual, setManual] = useState<string | null>(null);
+  const [give, setGive] = useState<string | null>(null);
+  const [reference, setReference] = useState("");
+  const [qr, setQr] = useState("");
+  const [approval, setApproval] = useState<Approval>({ approverId: "", pin: "" });
+  const submit = useSubmit();
+  const metrics = tenderTotals(state, total, settings.shortChangeMaxWriteOff);
+  const cash = state.amounts.CASH;
+  const upi = locked?.payments.find(payment => payment.method === "UPI")?.amount ?? state.amounts.UPI;
+  const credit = state.amounts.CREDIT;
+  const change = metrics.change;
+  const suggested = change === null ? null : suggestChangeNotes(change - metrics.writeOff, settings.cashDenominations);
+  const vpa = settings.upiVpa || process.env.NEXT_PUBLIC_UPI_VPA;
+  const payload = upi && vpa ? buildUpiPayload({ vpa, amountPaise: upi, storeName: "Semart", billNo: billId.slice(0, 8) }) : "";
 
   useEffect(() => {
-    if (!isOpen) {
-      setMethod("CASH");
-      setTenderedInput("");
-      setCustomerName("");
-      setCustomerPhone("");
-      setReference("");
-      setNotes("");
-    }
-  }, [isOpen]);
-
-  const handleConfirm = useCallback(async () => {
-    if (paymentInvalid || isProcessing) return;
-
-    await onConfirm({
-      method,
-      amount: subtotal,
-      tendered: method === "CASH" ? tenderedPaise : subtotal,
-      reference: reference.trim() || undefined,
-      customerName: customerName.trim() || undefined,
-      customerPhone: customerPhone.trim() || undefined,
-      notes: notes.trim() || undefined,
-    });
-  }, [
-    paymentInvalid,
-    isProcessing,
-    onConfirm,
-    method,
-    subtotal,
-    tenderedPaise,
-    reference,
-    customerName,
-    customerPhone,
-    notes,
-  ]);
-
-  // Keyboard navigation
+    try { localStorage.setItem("quickcart.pos.tender." + billId, JSON.stringify({ total, state })); } catch {}
+  }, [billId, total, state]);
+  useEffect(() => { onUpi(payload ? upi : 0); return () => onUpi(0); }, [upi, payload, onUpi]);
   useEffect(() => {
-    if (!isOpen) return;
+    let stale = false;
+    if (payload) QRCode.toDataURL(payload, { width: 172, margin: 2 }).then(image => { if (!stale) setQr(image); }).catch(() => { if (!stale) setQr(""); });
+    else setQr("");
+    return () => { stale = true; };
+  }, [payload]);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isProcessing) {
-        onClose();
-      } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !isProcessing && !paymentInvalid) {
-        handleConfirm();
-      }
-    };
+  const creditAllowed = !credit || (canCredit && customer);
+  const ready = Boolean(locked || metrics.valid && creditAllowed && (give === null || parseAmount(give) !== null));
+  const validApproval = !approvalNeeded || Boolean(approval.approverId && /^\d{4,6}$/.test(approval.pin));
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (!ready || !validApproval || submit.busy) return;
+    const payments: Payment[] = methods.filter(method => state.amounts[method] > 0).map(method => ({
+      method, amount: state.amounts[method],
+      ...(method === "CASH" ? { tenderedAmount: state.received! } :
+        method === "UPI" && reference.trim() ? { reference: reference.trim() } : {}),
+    }));
+    void submit.run(() => confirm(locked ?? { payments, shortChangeWriteOff: metrics.writeOff || undefined }, approvalNeeded ? approval : undefined));
+  };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isProcessing, paymentInvalid, onClose, handleConfirm]);
-
-  if (!isOpen) return null;
-
-  const quickCashAmounts = [100, 200, 500, 1000].filter((amount) => amount > subtotalRupees);
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fade-in">
-      <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50">
-          <div>
-            <h2 className="text-base font-extrabold text-slate-800">Collect Payment</h2>
-            <p className="text-xs text-slate-500">Select manual payment method and record transaction</p>
+  return <PosDialog title={hindi ? "भुगतान" : "Take payment"} close={() => { if (!submit.busy) close(); }}>
+    <form className="register-stack" onSubmit={save}>
+      <div className="tender-total"><span>{hindi ? "देय राशि" : "Amount due"}</span><strong>{money(total)}</strong></div>
+      {locked ? <p role="status">Checkout confirmation was interrupted. Retry the saved payment to retrieve the same bill.</p> :
+        <>
+          <div className="register-choices">
+            {methods.map(method => {
+              const Icon = icons[method];
+              return <button type="button" key={method} className={!state.split && state.amounts[method] > 0 ? "chosen" : ""}
+                onClick={() => { dispatch({ type: "select", method, total }); setManual(null); setGive(null); }}
+                disabled={method === "CREDIT" && (!customer || !canCredit)}><Icon size={20}/>{names[method]}</button>;
+            })}
+            <button type="button" className={state.split ? "chosen" : ""} onClick={() => dispatch({ type: "split" })}><Split size={20}/>Split</button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isProcessing}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200 transition"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="p-6 space-y-5 flex-1 overflow-y-auto">
-          {/* Total Amount Display */}
-          <div className="bg-slate-900 text-white rounded-xl p-4 flex items-center justify-between">
-            <div>
-              <span className="text-2xs uppercase tracking-wider text-slate-400 font-bold block">
-                Total Payable
-              </span>
-              <span className="text-2xl font-black text-orange-400">
-                ₹{subtotalRupees.toFixed(2)}
-              </span>
-            </div>
-            <div className="text-right">
-              <span className="text-2xs text-slate-400 block font-semibold">Channel</span>
-              <span className="text-xs font-bold bg-slate-800 px-2 py-0.5 rounded text-emerald-400">
-                Counter POS
-              </span>
-            </div>
-          </div>
-
-          {/* Payment Method Tabs */}
-          <div>
-            <label className="text-xs font-extrabold text-slate-700 block mb-2">
-              Payment Method
-            </label>
-            <div className="grid grid-cols-4 gap-2">
-              {[
-                { id: "CASH", label: "Cash (1)", icon: Banknote },
-                { id: "UPI", label: "UPI (2)", icon: QrCode },
-                { id: "CARD", label: "Card (3)", icon: CreditCard },
-                { id: "OTHER", label: "Other (4)", icon: HelpCircle },
-              ].map((tab) => {
-                const Icon = tab.icon;
-                const active = method === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setMethod(tab.id as PaymentMethod)}
-                    className={`flex flex-col items-center justify-center p-3 rounded-xl border text-xs font-bold transition ${
-                      active
-                        ? "bg-orange-500 text-white border-orange-500 shadow-sm"
-                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
-                    }`}
-                  >
-                    <Icon size={20} className="mb-1" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Cash Details */}
-          {method === "CASH" && (
-            <div className="bg-amber-50/60 p-4 rounded-xl border border-amber-200/80 space-y-3">
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">
-                  Cash Tendered (₹)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  autoFocus
-                  value={tenderedInput}
-                  onChange={(e) => setTenderedInput(e.target.value)}
-                  className="w-full text-xl font-black text-slate-900 bg-white border border-amber-300 rounded-lg p-2.5 focus:ring-2 focus:ring-orange-500 outline-none"
-                  placeholder="Enter amount"
-                />
-              </div>
-
-              {/* Quick Cash Buttons */}
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setTenderedInput(subtotalRupees.toFixed(2))}
-                  className="min-h-10 px-2.5 text-xs font-bold bg-white text-slate-700 border border-slate-300 rounded-md hover:bg-amber-100"
-                >
-                  Exact
-                </button>
-                {quickCashAmounts.map((amount) => (
-                  <button
-                    key={amount}
-                    type="button"
-                    onClick={() => setTenderedInput(amount.toString())}
-                    className="px-2.5 py-1 text-xs font-bold bg-white text-slate-700 border border-slate-300 rounded-md hover:bg-amber-100 transition"
-                  >
-                    ₹{amount}
-                  </button>
-                ))}
-              </div>
-
-              {/* Change Output */}
-              <div className="flex items-center justify-between pt-2 border-t border-amber-200">
-                <span className="text-xs font-bold text-slate-600">Change Due:</span>
-                <span
-                  className={`text-lg font-black tabular-nums ${
-                    isShortage ? "text-red-600" : "text-emerald-700"
-                  }`}
-                >
-                  {tenderedPaise === undefined
-                    ? "—"
-                    : isShortage
-                      ? `Short by ₹${((subtotal - tenderedPaise) / 100).toFixed(2)}`
-                      : `₹${(changeDue / 100).toFixed(2)}`}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* UPI or Card Reference */}
-          {(method === "UPI" || method === "CARD" || method === "OTHER") && (
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-700 block">
-                {method === "UPI"
-                  ? "UPI Transaction Ref / UTR (Optional)"
-                  : method === "CARD"
-                  ? "Card Last 4 Digits / Approval Code (Optional)"
-                  : "Payment Reference / Notes"}
+          {state.split && <div className="tender-split">
+            {methods.map(method => <label key={method}>{names[method]} (₹)
+              <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="0.00"
+                defaultValue={state.amounts[method] ? (state.amounts[method] / 100).toFixed(2) : ""}
+                disabled={method === "CREDIT" && (!customer || !canCredit)}
+                onChange={event => { setGive(null); dispatch({ type: "amount", method, amount: parseAmount(event.target.value) ?? 0 }); }}/>
+            </label>)}
+            <p className={metrics.remaining < 0 ? "negative" : ""}>Remaining <strong>{money(metrics.remaining)}</strong></p>
+          </div>}
+          {credit > 0 && customer && <p>{customer.name} · Credit limit {customer.creditLimit == null ? "unlimited" : money(customer.creditLimit)} · Outstanding {money(customer.balance)}</p>}
+          {cash > 0 && <section className="register-stack">
+            <div className="cash-entry">
+              <label>{hindi ? "नकद मिला (₹)" : "Cash tendered (₹)"}
+                <input autoFocus data-pos-focus aria-label="Cash tendered (₹)" inputMode="decimal" placeholder="0.00"
+                  value={manual ?? (state.received === null ? "" : (state.received / 100).toFixed(2))}
+                  onChange={event => { setManual(event.target.value); setGive(null); dispatch({ type: "received", amount: parseAmount(event.target.value) }); }}/>
               </label>
-              <input
-                type="text"
-                autoFocus
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-                placeholder={
-                  method === "UPI"
-                    ? "e.g. 3291827491"
-                    : method === "CARD"
-                    ? "e.g. 4111 or AUTH1234"
-                    : "e.g. Store credit voucher"
-                }
-                className="w-full text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-300 rounded-lg p-2.5 focus:ring-2 focus:ring-orange-500 outline-none"
-              />
+              <button type="button" onClick={() => { dispatch({ type: "received", amount: cash }); setManual(null); setGive(null); }}>Exact</button>
             </div>
-          )}
-
-          {/* Customer Metadata (Optional) */}
-          <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-100">
-            <div>
-              <label className="text-2xs font-bold text-slate-500 block mb-1">
-                Customer Name (Optional)
+            <div className="note-grid">
+              {notes.map(note => <button type="button" key={note} onClick={() => {
+                dispatch({ type: "note", amount: note * 100 }); setManual(null); setGive(null);
+              }}>₹{note}</button>)}
+            </div>
+            <div className="change-panel">
+              <span>{hindi ? "वापस दें" : "Return change"}</span>
+              <strong data-testid="return-change">{change === null ? "—" : money(change - metrics.writeOff)}</strong>
+              {suggested && <div>{suggested.notes.map(note => `₹${note.denom} × ${note.count}`).join(" · ")}
+                {suggested.remainder > 0 && ` · ${money(suggested.remainder)} in small change`}</div>}
+            </div>
+            {change !== null && change > 0 && canDiscount && settings.shortChangeMaxWriteOff > 0 && <div className="cash-entry">
+              <label>Short change · give (₹)
+                <input inputMode="decimal" value={give ?? ""} placeholder={(change / 100).toFixed(2)}
+                  onChange={event => { setGive(event.target.value || null); dispatch({ type: "give", amount: parseAmount(event.target.value) }); }}/>
               </label>
-              <input
-                type="text"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Walk-in Customer"
-                className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg p-2 focus:ring-1 focus:ring-orange-500 outline-none"
-              />
-            </div>
-            <div>
-              <label className="text-2xs font-bold text-slate-500 block mb-1">
-                Customer Mobile (Optional)
-              </label>
-              <input
-                type="tel"
-                value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
-                placeholder="10-digit mobile"
-                className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg p-2 focus:ring-1 focus:ring-orange-500 outline-none"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Footer Actions */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isProcessing}
-            className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition"
-          >
-            Cancel (Esc)
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={isProcessing || paymentInvalid}
-            className="px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:from-slate-300 disabled:to-slate-300 text-white font-extrabold text-sm rounded-xl shadow-md flex items-center gap-2 transition"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 size={16} className="animate-spin" />
-                <span>Recording Sale...</span>
-              </>
-            ) : (
-              <>
-                <Check size={16} />
-                <span>Complete Sale (Enter)</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+              {give !== null && <span>Write-off {money(metrics.writeOff)} · Max {money(settings.shortChangeMaxWriteOff)}</span>}
+            </div>}
+          </section>}
+          {upi > 0 && <section className="upi-panel">
+            {payload && qr ? <Image unoptimized alt="UPI payment QR" width={172} height={172} src={qr}/> : <p>Set the store UPI address to show a QR.</p>}
+            <label>UPI reference<input value={reference} maxLength={80} onChange={event => setReference(event.target.value)} placeholder="Optional reference"/></label>
+          </section>}
+        </>}
+      {approvalNeeded && <PinFields staff={staff} managers value={approval} onChange={setApproval}/>}
+      <RegisterError message={submit.error}/>
+      <button className="primary" type="submit" disabled={!ready || !validApproval || submit.busy}>
+        {submit.busy ? "Saving bill…" : locked ? "Retry payment" : hindi ? "भुगतान पक्का करें" : "Confirm payment"}<kbd>↵</kbd>
+      </button>
+    </form>
+  </PosDialog>;
 }

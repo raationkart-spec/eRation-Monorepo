@@ -105,6 +105,17 @@ function buildReceiptModel(input) {
   /** @type {Array<object>} */
   const blocks = [];
 
+  if (raw.report && Array.isArray(raw.report.rows)) {
+    blocks.push({ type: "text", text: String(raw.report.title), align: "center", bold: true, size: "double" });
+    blocks.push({ type: "text", text: storeName, align: "center" }, { type: "divider" });
+    for (const row of raw.report.rows.slice(0, 100)) {
+      if (!Array.isArray(row) || row.length !== 2) continue;
+      blocks.push({ type: "row", cols: row.map(String), widths: [0.58, 0.42], align: ["left", "right"] });
+    }
+    blocks.push({ type: "feed", lines: 3 }, { type: "cut", mode: "partial" });
+    return { orderNumber, columns, paperWidth, meta: { hasCashPayment: false }, blocks };
+  }
+
   // 1. Store Header
   blocks.push({
     type: "text",

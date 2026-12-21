@@ -117,6 +117,7 @@ export interface ReceiptModelInput {
   upiQrPayload?: string | null;
   barcode?: string | null;
   footerLines?: string[];
+  report?: { title: string; rows: [string, string][] };
 }
 
 export const PAPER_COLS: Record<PaperWidth, number> = receiptModelCjs.PAPER_COLS;
@@ -135,4 +136,4 @@ export const buildReceiptModel: (input: ReceiptModelInput) => ReceiptModel =
 
 export const escapeHtml: (str: string | null | undefined) => string = renderHtmlCjs.escapeHtml;
 
-export const renderHtml: (model: ReceiptModel) => string = renderHtmlCjs.renderHtml;
+export const renderHtml: (model: ReceiptModel, symbols?: Record<string, string>) => string = renderHtmlCjs.renderHtml;
