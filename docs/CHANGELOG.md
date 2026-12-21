@@ -1,5 +1,10 @@
 # QuickCart — Changelog
 
+## POS server
+
+- Added transactional sales, split tender, returns, voids, cash movements, terminal pairing, shift closeout and staff PIN approval. The legacy checkout uses the same sale service.
+- Added POS store limits, refund line snapshots, signed payment reversals, shift report storage and PIN lockouts. CARD posts to BANK. Reconciliation now checks return quantities and the POS payment, cashbook and khata postings.
+
 ## Retail core
 
 - Migrated inventory and order quantities to milli-units. Public product responses still expose whole-unit `stockQty`.

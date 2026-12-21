@@ -48,3 +48,8 @@ export function computePosRequestHash(
     .update(JSON.stringify(canonicalPayload))
     .digest("hex");
 }
+
+/** Sale inputs are normalized by the schema. Line order affects discount allocation. */
+export function computeSaleRequestHash(payload: unknown): string {
+  return crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+}

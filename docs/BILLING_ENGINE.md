@@ -10,9 +10,9 @@ Pure TypeScript billing math shared by the Next.js server, web POS, and offline 
 
 ## `lib/billing/totals.ts`
 
-### `computeLine({ unitPrice, qtyMilli, lineDiscount? })`
+### `computeLine({ unitPrice, qtyMilli, lineDiscount?, pricePerQtyMilli? })`
 Computes `{ gross, lineDiscount, net }` in integer paise for a single line.
-- `gross = roundHalfUp(unitPrice * qtyMilli / 1000)`
+- `gross = roundHalfUp(unitPrice * qtyMilli / pricePerQtyMilli)`. The denominator defaults to 1000. Barcode pack rates can use the pack quantity as the denominator.
 - `lineDiscount` is `{ type: "PCT", bps } | { type: "FLAT", amount }` (`bps` in `[0, 10000]`).
 - Throws `BillingError` on non-integers, `qtyMilli <= 0`, negative prices, or discounts exceeding `gross`.
 

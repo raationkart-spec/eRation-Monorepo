@@ -17,6 +17,7 @@ interface CashEntry {
   actorId?: string | null;
   approvedById?: string;
   attachmentUrl?: string;
+  reversalOfId?: string;
   createdAt?: Date;
 }
 
