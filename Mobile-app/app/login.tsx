@@ -210,7 +210,7 @@ export default function LoginScreen() {
         loginWithBackend(res.user, res.token);
         if (res.user.email || res.user.phone) {
           api
-            .getTokenBalance(res.user.email, res.user.phone)
+            .getTokenBalance(res.token)
             .then((tb) => {
               if (typeof tb === "number") useAuthStore.getState().setTokenBalance(tb);
             })
@@ -283,7 +283,7 @@ export default function LoginScreen() {
         loginWithBackend(res.user, res.token);
         if (res.user.email || res.user.phone) {
           api
-            .getTokenBalance(res.user.email, res.user.phone)
+            .getTokenBalance(res.token)
             .then((tb) => {
               if (typeof tb === "number") useAuthStore.getState().setTokenBalance(tb);
             })

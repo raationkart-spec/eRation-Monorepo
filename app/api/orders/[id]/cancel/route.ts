@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
-import { verifyMobileToken } from "@/lib/auth/mobileToken";
+import { canAccessOrder, readOrderAccessToken, resolveRequester } from "@/lib/orders/access";
 
 export const maxDuration = 30;
+
+const CANCELLABLE_STATUSES = ["PLACED"] as const;
+
+class CancelConflictError extends Error {}
 
 export async function POST(
   request: NextRequest,
@@ -12,51 +15,23 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
-    const session = await auth();
+    const requester = await resolveRequester(request);
+    const providedToken = readOrderAccessToken(request);
+
+    if (!requester && !providedToken) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
 
     const order = await db.order.findUnique({
       where: { id },
-      include: { items: true, user: true },
+      include: { items: true },
     });
 
-    if (!order) {
+    if (!order || !canAccessOrder(order, requester, providedToken)) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    const { searchParams } = new URL(request.url);
-    const body = await request.json().catch(() => ({}));
-    const emailParam = (body?.email || searchParams.get("email"))?.toLowerCase()?.trim();
-    const phoneParam = (body?.phone || searchParams.get("phone"))?.trim();
-
-    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
-    const sessionRole = (session?.user as any)?.role || mobileAuth?.role;
-    const authenticatedUserId = session?.user?.id || mobileAuth?.sub || null;
-
-    let isOwner = false;
-    if (sessionRole === "ADMIN" || sessionRole === "MANAGER") {
-      isOwner = true;
-    } else if (authenticatedUserId && order.userId && order.userId === authenticatedUserId) {
-      isOwner = true;
-    } else {
-      // Guest or tokenless verification: strictly require matching phone or user email
-      const cleanPhone = phoneParam ? phoneParam.replace(/\D/g, "").slice(-10) : "";
-      const orderPhone = order.customerPhone ? order.customerPhone.replace(/\D/g, "").slice(-10) : "";
-      const matchesPhone = Boolean(cleanPhone && orderPhone && cleanPhone === orderPhone);
-      const matchesEmail = Boolean(
-        emailParam &&
-        order.user?.email &&
-        order.user.email.toLowerCase() === emailParam
-      );
-      if (matchesPhone || matchesEmail) {
-        isOwner = true;
-      }
-    }
-
-    if (!isOwner) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
-
-    if (order.status !== "PLACED") {
+    if (!CANCELLABLE_STATUSES.includes(order.status as any)) {
       return NextResponse.json(
         { error: `Order cannot be cancelled as it is already ${order.status}` },
         { status: 400 }
@@ -65,6 +40,15 @@ export async function POST(
 
     // Atomic cancellation transaction: revert stock, tokens, and coupon
     const updatedOrder = await db.$transaction(async (tx) => {
+      // 0. Claim the cancellation atomically: only one concurrent request can win.
+      const claimed = await tx.order.updateMany({
+        where: { id, status: { in: [...CANCELLABLE_STATUSES] } },
+        data: { status: "CANCELLED" },
+      });
+      if (claimed.count !== 1) {
+        throw new CancelConflictError();
+      }
+
       // 1. Revert product stock using shared atomic restoration (aggregates duplicate lines, sorts IDs)
       const validItems = order.items
         .filter((item) => Boolean(item.productId))
@@ -119,7 +103,6 @@ export async function POST(
       return await tx.order.update({
         where: { id },
         data: {
-          status: "CANCELLED",
           paymentStatus: order.paymentStatus === "COLLECTED" ? "REFUNDED" : order.paymentStatus,
           statusHistory: {
             create: {
@@ -137,6 +120,12 @@ export async function POST(
 
     return NextResponse.json({ order: updatedOrder });
   } catch (error) {
+    if (error instanceof CancelConflictError) {
+      return NextResponse.json(
+        { error: "Order was already cancelled or is no longer cancellable" },
+        { status: 409 }
+      );
+    }
     console.error("POST /api/orders/[id]/cancel error:", error);
     return NextResponse.json(
       { error: "Failed to cancel order" },

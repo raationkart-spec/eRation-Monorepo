@@ -39,3 +39,17 @@ export function computeCouponDiscount(
 
   return { discount };
 }
+
+/**
+ * Atomically claims one use of a coupon. Returns false when the usage limit
+ * was reached concurrently (0 rows updated). Must run inside the order transaction.
+ */
+export async function redeemCouponAtomic(
+  tx: { coupon: { updateMany: (args: any) => Promise<{ count: number }> } },
+  coupon: { id: string; usageLimit: number | null }
+): Promise<boolean> {
+  const where: Record<string, unknown> = { id: coupon.id, isActive: true };
+  if (coupon.usageLimit != null) where.usedCount = { lt: coupon.usageLimit };
+  const res = await tx.coupon.updateMany({ where, data: { usedCount: { increment: 1 } } });
+  return res.count === 1;
+}

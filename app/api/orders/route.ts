@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { generateOrderNumber } from "@/lib/orderNumber";
-import { computeCouponDiscount } from "@/lib/coupon";
+import { computeCouponDiscount, redeemCouponAtomic } from "@/lib/coupon";
+import { formatMoney } from "@/lib/format";
+import { createOrderSchema, normalizePaymentMethod } from "@/lib/schemas/order";
+import { generateOrderAccessToken, resolveRequester } from "@/lib/orders/access";
 import {
   deductInventoryAtomic,
   InsufficientStockError,
@@ -13,38 +15,24 @@ import {
   computeOnlineOrderRequestHash,
   validateIdempotencyKey,
 } from "@/lib/orders/idempotency";
-import { verifyMobileToken } from "@/lib/auth/mobileToken";
 
 export const maxDuration = 30;
 
+class OrderGuardError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
-    const session = await auth();
-    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
-    const sessionRole = (session?.user as any)?.role || mobileAuth?.role;
-    const isDbAdmin = sessionRole === "ADMIN" || sessionRole === "MANAGER";
-    const authenticatedUserId = session?.user?.id || mobileAuth?.sub || null;
-    const { searchParams } = new URL(request.url);
-    const emailParam = searchParams.get("email");
-    const phoneParam = searchParams.get("phone");
-
-    let whereClause: any = {};
-    if (isDbAdmin) {
-      whereClause = {};
-    } else if (authenticatedUserId) {
-      whereClause = { userId: authenticatedUserId };
-    } else if (emailParam || phoneParam) {
-      const orConditions: any[] = [];
-      if (emailParam) {
-        orConditions.push({ user: { email: { equals: emailParam.trim().toLowerCase(), mode: "insensitive" } } });
-      }
-      if (phoneParam) {
-        orConditions.push({ customerPhone: { contains: phoneParam.trim().slice(-10) } });
-      }
-      whereClause = { OR: orConditions };
-    } else {
-      whereClause = { id: "none" };
+    const requester = await resolveRequester(request);
+    if (!requester) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    const { searchParams } = new URL(request.url);
+
+    const whereClause = requester.isStaff ? {} : { userId: requester.id };
 
     const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit")) || 50));
     const cursor = searchParams.get("cursor")?.trim() || undefined;
@@ -61,7 +49,9 @@ export async function GET(request: NextRequest) {
     });
 
     const hasMore = orders.length > limit;
-    const pageOrders = hasMore ? orders.slice(0, limit) : orders;
+    const pageOrders = (hasMore ? orders.slice(0, limit) : orders).map(
+      ({ accessToken: _t, ...rest }: any) => rest
+    );
     const nextCursor = hasMore ? pageOrders[pageOrders.length - 1]?.id : null;
 
     return NextResponse.json({ orders: pageOrders, nextCursor, hasMore });
@@ -76,21 +66,29 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth();
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
 
+    const parsed = createOrderSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid order payload" },
+        { status: 400 }
+      );
+    }
     const {
       items,
       address,
-      paymentMethod = "COD",
       customerName,
       customerPhone,
-      customerEmail,
       notes,
       couponCode,
-    } = body;
-    const tokensToRedeem: number = Math.max(0, Number(body.tokensToRedeem) || 0);
-    const normalizedPaymentMethod = String(paymentMethod || "COD").trim().toUpperCase();
+    } = parsed.data;
+    const tokensToRedeem: number = Math.max(0, Math.floor(parsed.data.tokensToRedeem || 0));
+    const normalizedPaymentMethod = normalizePaymentMethod(parsed.data.paymentMethod);
+    const paymentMethod = normalizedPaymentMethod ?? "COD";
 
     if (normalizedPaymentMethod !== "COD") {
       return NextResponse.json(
@@ -103,7 +101,7 @@ export async function POST(request: NextRequest) {
     const rawIdempotencyKey =
       request.headers.get("Idempotency-Key") ||
       request.headers.get("idempotency-key") ||
-      (typeof body.idempotencyKey === "string" ? body.idempotencyKey : null);
+      (parsed.data.idempotencyKey ?? null);
 
     let validatedIdempotencyKey: string | null = null;
     if (rawIdempotencyKey !== null && rawIdempotencyKey !== "") {
@@ -117,34 +115,13 @@ export async function POST(request: NextRequest) {
       validatedIdempotencyKey = keyCheck.cleanKey!;
     }
 
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      return NextResponse.json(
-        { error: "Order must contain at least one item" },
-        { status: 400 }
-      );
-    }
-
-    if (items.length > 100) {
-      return NextResponse.json(
-        { error: "Order cannot exceed 100 cart lines" },
-        { status: 400 }
-      );
-    }
-
-    if (!address || !customerName || !customerPhone) {
-      return NextResponse.json(
-        { error: "Address and customer details are required" },
-        { status: 400 }
-      );
-    }
-
-    const userPincode = address.pincode ? String(address.pincode).trim() : "";
-    const customerChannel = body.channel === "ONLINE_MOBILE" ? "ONLINE_MOBILE" : "ONLINE_WEB";
+    const userPincode = address.pincode;
+    const customerChannel = parsed.data.channel === "ONLINE_MOBILE" ? "ONLINE_MOBILE" : "ONLINE_WEB";
 
     let requestHash: string | null = null;
     if (validatedIdempotencyKey) {
       requestHash = computeOnlineOrderRequestHash({
-        items: items.map((i: any) => ({
+        items: items.map((i) => ({
           productId: i.productId,
           quantity: i.quantity,
         })),
@@ -157,23 +134,13 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // ── Parallelize all pre-transaction reads into 1 DB roundtrip ────────────
-    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
-    const directUserId = session?.user?.id ?? mobileAuth?.sub ?? null;
+    // Authenticated owner only. Guest orders are never attached to an existing
+    // user by matching email/phone (that allowed account takeover of order history).
+    const requester = await resolveRequester(request);
+    const resolvedUserId: string | null = requester?.id ?? null;
+    const guestAccessToken = resolvedUserId ? null : generateOrderAccessToken();
 
-    const cleanCustEmail = !directUserId && customerEmail ? String(customerEmail).toLowerCase().trim() : null;
-    const digitsOnly = !directUserId && customerPhone ? String(customerPhone).replace(/\D/g, "") : "";
-    const phoneVariants = digitsOnly
-      ? [`+91${digitsOnly.slice(-10)}`, digitsOnly.slice(-10), `+${digitsOnly}`]
-      : [];
-
-    const [emailUser, phoneUser, dbPincodes, config, existingKey] = await Promise.all([
-      cleanCustEmail
-        ? db.user.findUnique({ where: { email: cleanCustEmail }, select: { id: true } })
-        : Promise.resolve(null),
-      phoneVariants.length > 0
-        ? db.user.findFirst({ where: { phone: { in: phoneVariants } }, select: { id: true } })
-        : Promise.resolve(null),
+    const [dbPincodes, config, existingKey] = await Promise.all([
       db.serviceablePincode.findMany({ select: { pincode: true } }),
       db.storeConfig.findUnique({ where: { id: "default" } }),
       validatedIdempotencyKey
@@ -181,7 +148,12 @@ export async function POST(request: NextRequest) {
         : Promise.resolve(null),
     ]);
 
-    const resolvedUserId: string | null = directUserId ?? emailUser?.id ?? phoneUser?.id ?? null;
+    if (config && config.isStoreOpen === false) {
+      return NextResponse.json(
+        { error: "The store is currently closed and not accepting orders." },
+        { status: 503 }
+      );
+    }
 
     const allowedPincodes = new Set(
       dbPincodes.length > 0
@@ -237,7 +209,7 @@ export async function POST(request: NextRequest) {
           // Deduct inventory atomically using shared inventory engine (batches fetch, normalizes items, sorts IDs)
           const inventoryResult = await deductInventoryAtomic(
             tx,
-            items.map((i: any) => ({
+            items.map((i) => ({
               productId: i.productId,
               quantity: i.quantity,
             }))
@@ -250,7 +222,7 @@ export async function POST(request: NextRequest) {
             const product = inventoryResult.products.get(item.productId)!;
 
             // Check if raw request item had an active flash deal
-            const rawItem = items.find((i: any) => i.productId === item.productId);
+            const rawItem = items.find((i) => i.productId === item.productId);
             let itemPrice = product.price;
             if (rawItem?.dealId) {
               const deal = await tx.flashDeal.findUnique({ where: { id: rawItem.dealId } });
@@ -272,14 +244,22 @@ export async function POST(request: NextRequest) {
 
             orderItemsData.push({
               productId: product.id,
-              name: rawItem?.name || product.name,
-              unit: rawItem?.unit || product.unit,
-              emoji: rawItem?.emoji || product.emoji,
+              name: product.name,
+              unit: product.unit,
+              emoji: product.emoji ?? "🛒",
               price: itemPrice,
               mrp: itemMrp,
               quantity: item.quantity,
               subtotal: itemSubtotal,
             });
+          }
+
+          const minOrderValue = config?.minOrderValue ?? 0;
+          if (subtotal < minOrderValue) {
+            throw new OrderGuardError(
+              `Minimum order value is ${formatMoney(minOrderValue)}`,
+              400
+            );
           }
 
           const deliveryFee = subtotal >= freeThreshold ? 0 : deliveryFeeRate;
@@ -299,10 +279,9 @@ export async function POST(request: NextRequest) {
             }
             discount = result.discount;
             appliedCouponCode = coupon.code;
-            await tx.coupon.update({
-              where: { id: coupon.id },
-              data: { usedCount: { increment: 1 } },
-            });
+            if (!(await redeemCouponAtomic(tx, coupon))) {
+              throw new OrderGuardError("This coupon has reached its usage limit", 400);
+            }
           }
 
           // ── Token redemption ──────────────────────────────────────────────────
@@ -352,6 +331,7 @@ export async function POST(request: NextRequest) {
               tokensRedeemed: actualTokensRedeemed,
               total,
               notes,
+              accessToken: guestAccessToken,
               items: {
                 create: orderItemsData,
               },
@@ -370,6 +350,7 @@ export async function POST(request: NextRequest) {
             },
           });
 
+          // accessToken is returned once at creation so guests can view/cancel later.
           const responsePayload = { order: newOrder, tokensEarned: newOrder.tokensEarned };
           const netTokenDelta = tokensEarned - actualTokensRedeemed;
 
@@ -459,6 +440,10 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     console.error("POST /api/orders error:", error);
+
+    if (error instanceof OrderGuardError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
 
     if (error instanceof InsufficientStockError) {
       return NextResponse.json(

@@ -52,7 +52,7 @@ export default function OrderDetailsScreen() {
         setLoading(false);
       }
       try {
-        const fetched = await api.getOrder(id, user?.email, user?.phone);
+        const fetched = await api.getOrder(id, authToken);
         if (fetched) setOrder(fetched);
       } catch (e) {
         console.log("Error fetching order detail:", e);
@@ -132,7 +132,7 @@ export default function OrderDetailsScreen() {
         useAuthStore.getState().setTokenBalance(optimisticCoins);
         if (user?.email || user?.phone) {
           api
-            .getTokenBalance(user?.email, user?.phone)
+            .getTokenBalance(authToken)
             .then((tb) => {
               if (typeof tb === "number") useAuthStore.getState().setTokenBalance(tb);
             })
