@@ -1,30 +1,45 @@
-import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Image } from "react-native";
+import React, { useState } from "react";
+import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import type { Product } from "../lib/types";
-import { discountPercent, formatMoney } from "../lib/format";
-import { SEMART_COLORS } from "../lib/theme";
+import {
+  discountPercent,
+  formatMoney,
+  formatProductUnit,
+  getProductAvailableStock,
+  isProductLowStock,
+  isProductOutOfStock,
+} from "../lib/format";
+import { SEMART_COLORS, RADII, SHADOWS, TABULAR_NUMS } from "../lib/theme";
 import { AddToCartButton } from "./AddToCartButton";
+
+export const PRODUCT_CARD_HEIGHT = 236;
 
 interface ProductCardProps {
   product: Product;
 }
 
-export function ProductCard({ product }: ProductCardProps) {
+function ProductCardInner({ product }: ProductCardProps) {
   const router = useRouter();
+  const [imgFailed, setImgFailed] = useState(false);
+
   const discount = discountPercent(product.mrp, product.price);
-  const lowStock =
-    typeof product.stockQty === "number" &&
-    typeof product.lowStockThreshold === "number" &&
-    product.stockQty > 0 &&
-    product.stockQty <= product.lowStockThreshold;
+  const outOfStock = isProductOutOfStock(product);
+  const lowStock = isProductLowStock(product);
+  const available = getProductAvailableStock(product);
+  const imageUri = product.imageUrl || product.imageUrls?.[0] || null;
+
+  const openDetail = () => router.push(`/product/${product.slug}`);
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, outOfStock && styles.cardOutOfStock]}>
       <TouchableOpacity
         style={styles.imageContainer}
-        onPress={() => router.push(`/product/${product.slug}`)}
+        onPress={openDetail}
         activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={`View ${product.name}`}
       >
         {discount > 0 ? (
           <View style={styles.discountBadge}>
@@ -32,29 +47,45 @@ export function ProductCard({ product }: ProductCardProps) {
           </View>
         ) : null}
 
-        {product.imageUrl ? (
+        {imageUri && !imgFailed ? (
           <Image
-            source={{ uri: product.imageUrl }}
-            style={styles.productImage}
-            resizeMode="contain"
+            source={{ uri: imageUri }}
+            style={[styles.productImage, outOfStock && styles.imageDimmed]}
+            contentFit="contain"
+            transition={150}
+            cachePolicy="memory-disk"
+            onError={() => setImgFailed(true)}
           />
         ) : (
           <Text style={styles.emojiFallback}>{product.emoji || "📦"}</Text>
         )}
+
+        {outOfStock ? (
+          <View style={styles.outOfStockPill}>
+            <Text style={styles.outOfStockPillText}>Out of stock</Text>
+          </View>
+        ) : null}
       </TouchableOpacity>
 
       <TouchableOpacity
-        onPress={() => router.push(`/product/${product.slug}`)}
+        onPress={openDetail}
         activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={product.name}
       >
         <Text style={styles.productTitle} numberOfLines={2}>
           {product.name}
         </Text>
       </TouchableOpacity>
 
-      <Text style={styles.unitText} numberOfLines={1}>
-        {product.unit}
-        {lowStock ? ` · Only ${product.stockQty} left` : ""}
+      <Text
+        style={[styles.unitText, lowStock && styles.lowStockText]}
+        numberOfLines={1}
+      >
+        {formatProductUnit(product)}
+        {lowStock
+          ? ` · Only ${product.isLoose ? `${available} left` : `${Math.floor(available)} left`}`
+          : ""}
       </Text>
 
       <View style={styles.footerRow}>
@@ -73,20 +104,26 @@ export function ProductCard({ product }: ProductCardProps) {
   );
 }
 
+export const ProductCard = React.memo(ProductCardInner);
+
 const styles = StyleSheet.create({
   card: {
     backgroundColor: SEMART_COLORS.white,
     borderWidth: 1,
     borderColor: SEMART_COLORS.line,
-    borderRadius: 17,
+    borderRadius: RADII.lg + 1,
     padding: 10,
     margin: 4,
     flex: 1,
+    ...SHADOWS.card,
+  },
+  cardOutOfStock: {
+    opacity: 0.78,
   },
   imageContainer: {
     height: 104,
     backgroundColor: SEMART_COLORS.imageWell,
-    borderRadius: 12,
+    borderRadius: RADII.md,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -98,9 +135,11 @@ const styles = StyleSheet.create({
     top: 6,
     left: 6,
     backgroundColor: SEMART_COLORS.greenBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.greenBorder,
     paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 5,
+    paddingVertical: 2,
+    borderRadius: RADII.xs,
     zIndex: 2,
   },
   discountText: {
@@ -112,8 +151,24 @@ const styles = StyleSheet.create({
     width: "85%",
     height: "85%",
   },
+  imageDimmed: {
+    opacity: 0.5,
+  },
   emojiFallback: {
     fontSize: 42,
+  },
+  outOfStockPill: {
+    position: "absolute",
+    bottom: 6,
+    backgroundColor: "rgba(16, 27, 45, 0.78)",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+  },
+  outOfStockPillText: {
+    color: SEMART_COLORS.white,
+    fontSize: 9.5,
+    fontWeight: "800",
   },
   productTitle: {
     fontSize: 12.5,
@@ -128,6 +183,10 @@ const styles = StyleSheet.create({
     color: SEMART_COLORS.muted,
     marginTop: 2,
   },
+  lowStockText: {
+    color: SEMART_COLORS.amber,
+    fontWeight: "800",
+  },
   footerRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -139,17 +198,19 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   priceText: {
+    ...TABULAR_NUMS,
     fontSize: 15,
     fontWeight: "900",
     color: SEMART_COLORS.navy,
   },
   mrpText: {
+    ...TABULAR_NUMS,
     fontSize: 10,
     fontWeight: "600",
-    color: "#89919b",
+    color: SEMART_COLORS.muted,
     textDecorationLine: "line-through",
   },
   buttonWrapper: {
-    minWidth: 64,
+    minWidth: 72,
   },
 });

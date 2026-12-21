@@ -2,7 +2,8 @@ import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { CheckCircle2, Clock, Truck, Package, XCircle } from "lucide-react-native";
 import type { OrderStatus, OrderStatusEvent } from "../lib/types";
-import { ORDER_STATUS_CONFIG, formatDate } from "../lib/format";
+import { formatDate } from "../lib/format";
+import { SEMART_COLORS, RADII, SPACING, SHADOWS } from "../lib/theme";
 
 interface OrderStatusTimelineProps {
   status: OrderStatus;
@@ -12,29 +13,31 @@ interface OrderStatusTimelineProps {
 const STEPS: { key: OrderStatus; title: string; desc: string; icon: any }[] = [
   { key: "PLACED", title: "Order Placed", desc: "Received by Semart store", icon: Clock },
   { key: "CONFIRMED", title: "Order Confirmed", desc: "Accepted by store manager", icon: CheckCircle2 },
-  { key: "PACKED", title: "Packed", desc: "Items packed in eco bag", icon: Package },
-  { key: "OUT_FOR_DELIVERY", title: "Out for Delivery", desc: "Delivery partner assigned", icon: Truck },
-  { key: "DELIVERED", title: "Delivered", desc: "Handed to customer", icon: CheckCircle2 },
+  { key: "PACKED", title: "Packed", desc: "Items packed & ready for pickup", icon: Package },
+  { key: "OUT_FOR_DELIVERY", title: "Out for Delivery", desc: "Rider is on the way", icon: Truck },
+  { key: "DELIVERED", title: "Delivered", desc: "Handed over to you", icon: CheckCircle2 },
 ];
 
 export function OrderStatusTimeline({ status, statusHistory = [] }: OrderStatusTimelineProps) {
   if (status === "CANCELLED") {
     return (
       <View style={[styles.container, styles.cancelledContainer]}>
-        <XCircle size={24} color="#dc2626" />
+        <XCircle size={24} color={SEMART_COLORS.red} />
         <View style={styles.textWrapper}>
           <Text style={styles.cancelledTitle}>Order Cancelled</Text>
-          <Text style={styles.cancelledDesc}>This order was cancelled.</Text>
+          <Text style={styles.cancelledDesc}>
+            This order was cancelled. Any redeemed QuickCoins have been restored.
+          </Text>
         </View>
       </View>
     );
   }
 
-  const currentIndex = STEPS.findIndex((s) => s.key === status);
+  const currentIndex = Math.max(0, STEPS.findIndex((s) => s.key === status));
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Order Status</Text>
+      <Text style={styles.title}>Order Progress</Text>
 
       <View style={styles.timeline}>
         {STEPS.map((step, idx) => {
@@ -55,7 +58,7 @@ export function OrderStatusTimeline({ status, statusHistory = [] }: OrderStatusT
                 >
                   <Icon
                     size={14}
-                    color={isDone ? "#ffffff" : "#94a3b8"}
+                    color={isDone ? SEMART_COLORS.white : SEMART_COLORS.subtle}
                   />
                 </View>
                 {idx < STEPS.length - 1 ? (
@@ -69,9 +72,16 @@ export function OrderStatusTimeline({ status, statusHistory = [] }: OrderStatusT
               </View>
 
               <View style={styles.rightCol}>
-                <Text style={[styles.stepTitle, isDone && styles.stepTitleDone]}>
-                  {step.title}
-                </Text>
+                <View style={styles.stepTitleRow}>
+                  <Text style={[styles.stepTitle, isDone && styles.stepTitleDone]}>
+                    {step.title}
+                  </Text>
+                  {isCurrent ? (
+                    <View style={styles.currentBadge}>
+                      <Text style={styles.currentBadgeText}>CURRENT</Text>
+                    </View>
+                  ) : null}
+                </View>
                 <Text style={styles.stepDesc}>{step.desc}</Text>
                 {historyItem ? (
                   <Text style={styles.timeText}>{formatDate(historyItem.at)}</Text>
@@ -87,16 +97,17 @@ export function OrderStatusTimeline({ status, statusHistory = [] }: OrderStatusT
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
+    backgroundColor: SEMART_COLORS.white,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 16,
-    marginVertical: 8,
+    borderColor: SEMART_COLORS.line,
+    padding: SPACING.lg,
+    marginVertical: SPACING.sm,
+    ...SHADOWS.card,
   },
   cancelledContainer: {
-    backgroundColor: "#fef2f2",
-    borderColor: "#fecaca",
+    backgroundColor: SEMART_COLORS.redBg,
+    borderColor: SEMART_COLORS.redBorder,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
@@ -111,74 +122,93 @@ const styles = StyleSheet.create({
   },
   cancelledDesc: {
     fontSize: 12,
-    color: "#dc2626",
+    color: SEMART_COLORS.red,
     marginTop: 2,
+    lineHeight: 17,
   },
   title: {
     fontSize: 15,
     fontWeight: "900",
-    color: "#0f172a",
-    marginBottom: 16,
+    color: SEMART_COLORS.navy,
+    marginBottom: SPACING.lg,
   },
   timeline: {
     paddingLeft: 4,
   },
   stepRow: {
     flexDirection: "row",
-    minHeight: 52,
+    minHeight: 54,
   },
   leftCol: {
     alignItems: "center",
     marginRight: 12,
   },
   iconCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: "#f1f5f9",
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: SEMART_COLORS.borderLight,
     alignItems: "center",
     justifyContent: "center",
     zIndex: 2,
   },
   iconCircleDone: {
-    backgroundColor: "#ea580c",
+    backgroundColor: SEMART_COLORS.orange,
   },
   iconCircleCurrent: {
-    backgroundColor: "#c2410c",
+    backgroundColor: SEMART_COLORS.orangeDark,
     borderWidth: 3,
-    borderColor: "#ffedd5",
+    borderColor: SEMART_COLORS.orangeSoftBorder,
   },
   connectorLine: {
     flex: 1,
     width: 2,
-    backgroundColor: "#e2e8f0",
+    backgroundColor: SEMART_COLORS.line,
     marginVertical: 2,
   },
   connectorLineDone: {
-    backgroundColor: "#ea580c",
+    backgroundColor: SEMART_COLORS.orange,
   },
   rightCol: {
     flex: 1,
-    paddingBottom: 16,
+    paddingBottom: SPACING.lg,
+  },
+  stepTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   stepTitle: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: "700",
-    color: "#64748b",
+    color: SEMART_COLORS.muted,
   },
   stepTitleDone: {
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
     fontWeight: "900",
   },
+  currentBadge: {
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.orangeSoftBorder,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: RADII.xs,
+  },
+  currentBadgeText: {
+    fontSize: 9,
+    fontWeight: "900",
+    color: SEMART_COLORS.orange,
+  },
   stepDesc: {
-    fontSize: 11,
-    color: "#94a3b8",
-    marginTop: 1,
+    fontSize: 11.5,
+    color: SEMART_COLORS.muted,
+    marginTop: 2,
   },
   timeText: {
-    fontSize: 10,
-    fontWeight: "600",
-    color: "#ea580c",
-    marginTop: 2,
+    fontSize: 10.5,
+    fontWeight: "700",
+    color: SEMART_COLORS.orange,
+    marginTop: 3,
   },
 });

@@ -12,6 +12,7 @@ import {
   LayoutGrid,
 } from "lucide-react-native";
 import type { Category } from "../lib/types";
+import { SEMART_COLORS, RADII } from "../lib/theme";
 
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; color: string }>> = {
   "fruits-vegetables": Apple,
@@ -71,6 +72,8 @@ export function CategoryChips({ categories, selectedSlug, onSelect }: CategoryCh
                 }
               }}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={`Browse ${cat.name}`}
             >
               <View
                 style={[

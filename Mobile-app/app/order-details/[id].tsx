@@ -10,10 +10,11 @@ import {
   ActivityIndicator,
   Platform,
   StatusBar,
+  Linking,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, MapPin, CreditCard, Ban, RotateCcw } from "lucide-react-native";
+import { ArrowLeft, MapPin, CreditCard, Ban, RotateCcw, Phone } from "lucide-react-native";
 
 import { useShopStore } from "../../store/useShopStore";
 import { useAuthStore } from "../../store/useAuthStore";
@@ -21,6 +22,7 @@ import { useCatalogStore } from "../../store/useCatalogStore";
 import { OrderStatusTimeline } from "../../components/OrderStatusTimeline";
 import { Toast } from "../../components/Toast";
 import { ORDER_STATUS_CONFIG, formatMoney, formatDate } from "../../lib/format";
+import { SEMART_COLORS, SPACING, RADII, SHADOWS, TABULAR_NUMS } from "../../lib/theme";
 import { api } from "../../lib/api";
 import { reorderToCart } from "../../lib/reorder";
 import type { Order, OrderStatus } from "../../lib/types";
@@ -35,7 +37,7 @@ export default function OrderDetailsScreen() {
   const user = useAuthStore((s) => s.user);
   const authToken = useAuthStore((s) => s.authToken);
   const orders = useShopStore((s) => s.orders);
-  const cancelOrderInStore = useShopStore((s) => s.cancelOrder);
+  const supportPhone = useCatalogStore((s) => s.config.supportPhone);
 
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,6 +110,21 @@ export default function OrderDetailsScreen() {
     }
   };
 
+  const handleCallStore = async () => {
+    const cleanPhone = (supportPhone || "+91 90000 00000").replace(/\s+/g, "");
+    const url = `tel:${cleanPhone}`;
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+      } else {
+        setToastMessage(`Call Semart store: ${supportPhone || "+91 90000 00000"}`);
+      }
+    } catch {
+      setToastMessage(`Call Semart store: ${supportPhone || "+91 90000 00000"}`);
+    }
+  };
+
   const handleCancelOrder = async () => {
     if (!order || cancelling) return;
     setCancelling(true);
@@ -154,8 +171,13 @@ export default function OrderDetailsScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
-        <TouchableOpacity style={styles.backBtnPadding} onPress={() => router.push("/(tabs)/orders")}>
-          <ArrowLeft size={20} color="#0f172a" />
+        <TouchableOpacity
+          style={styles.backBtnPadding}
+          onPress={() => router.push("/(tabs)/orders")}
+          accessibilityRole="button"
+          accessibilityLabel="Back to orders"
+        >
+          <ArrowLeft size={20} color={SEMART_COLORS.navy} />
         </TouchableOpacity>
         <View>
           <Text style={styles.headerTitle}>Order #{order.orderNumber}</Text>
@@ -229,7 +251,9 @@ export default function OrderDetailsScreen() {
 
           <View style={styles.billRow}>
             <Text style={styles.billLabel}>Payment Method</Text>
-            <Text style={styles.billValue}>{order.paymentMethod}</Text>
+            <Text style={styles.billValue}>
+              {order.paymentMethod === "COD" ? "Cash / UPI at Door" : order.paymentMethod}
+            </Text>
           </View>
 
           <View style={styles.billRow}>
@@ -285,22 +309,37 @@ export default function OrderDetailsScreen() {
           </View>
         </View>
 
-        {/* Reorder Action */}
-        <TouchableOpacity
-          style={[styles.reorderBtn, reordering && { opacity: 0.7 }]}
-          onPress={handleReorder}
-          disabled={reordering}
-          activeOpacity={0.85}
-        >
-          {reordering ? (
-            <ActivityIndicator size="small" color="#ffffff" />
-          ) : (
-            <>
-              <RotateCcw size={16} color="#ffffff" />
-              <Text style={styles.reorderBtnText}>REORDER ITEMS</Text>
-            </>
-          )}
-        </TouchableOpacity>
+        {/* Reorder & Call Store Actions */}
+        <View style={styles.actionRow}>
+          <TouchableOpacity
+            style={[styles.reorderBtn, reordering && { opacity: 0.7 }]}
+            onPress={handleReorder}
+            disabled={reordering}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Reorder items from this order"
+          >
+            {reordering ? (
+              <ActivityIndicator size="small" color={SEMART_COLORS.white} />
+            ) : (
+              <>
+                <RotateCcw size={16} color={SEMART_COLORS.white} />
+                <Text style={styles.reorderBtnText}>REORDER</Text>
+              </>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.callStoreBtn}
+            onPress={handleCallStore}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`Call Semart store at ${supportPhone || "+91 90000 00000"}`}
+          >
+            <Phone size={16} color={SEMART_COLORS.orange} />
+            <Text style={styles.callStoreBtnText}>CALL STORE</Text>
+          </TouchableOpacity>
+        </View>
 
         {/* Self-Cancel Action */}
         {canCancel ? (
@@ -309,6 +348,8 @@ export default function OrderDetailsScreen() {
             onPress={handleCancelOrder}
             disabled={cancelling}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel order"
           >
             {cancelling ? (
               <ActivityIndicator size="small" color="#dc2626" />
@@ -371,7 +412,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backBtnPadding: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   headerTitle: {
     fontSize: 16,
@@ -473,9 +517,10 @@ const styles = StyleSheet.create({
     color: "#94a3b8",
   },
   itemSubtotal: {
+    ...TABULAR_NUMS,
     fontSize: 13,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   billRow: {
     flexDirection: "row",
@@ -485,12 +530,13 @@ const styles = StyleSheet.create({
   },
   billLabel: {
     fontSize: 12,
-    color: "#64748b",
+    color: SEMART_COLORS.muted,
     fontWeight: "600",
   },
   billValue: {
+    ...TABULAR_NUMS,
     fontSize: 12,
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
     fontWeight: "800",
   },
   discountLabel: {
@@ -535,22 +581,46 @@ const styles = StyleSheet.create({
     color: "#0f172a",
   },
   grandTotalValue: {
-    fontSize: 16,
+    ...TABULAR_NUMS,
+    fontSize: 17,
     fontWeight: "900",
-    color: "#ea580c",
+    color: SEMART_COLORS.orange,
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 10,
   },
   reorderBtn: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f65a0a",
-    borderRadius: 14,
-    paddingVertical: 14,
+    backgroundColor: SEMART_COLORS.orange,
+    borderRadius: RADII.md + 2,
+    minHeight: 48,
     gap: 8,
-    marginBottom: 10,
   },
   reorderBtnText: {
-    color: "#ffffff",
+    color: SEMART_COLORS.white,
+    fontSize: 13,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+  },
+  callStoreBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.orangeSoftBorder,
+    borderRadius: RADII.md + 2,
+    minHeight: 48,
+    gap: 8,
+  },
+  callStoreBtnText: {
+    color: SEMART_COLORS.orange,
     fontSize: 13,
     fontWeight: "900",
     letterSpacing: 0.5,
@@ -559,11 +629,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#fef2f2",
+    backgroundColor: SEMART_COLORS.redBg,
     borderWidth: 1,
-    borderColor: "#fecaca",
-    borderRadius: 14,
-    paddingVertical: 14,
+    borderColor: SEMART_COLORS.redBorder,
+    borderRadius: RADII.md + 2,
+    minHeight: 48,
     gap: 8,
   },
   cancelBtnText: {

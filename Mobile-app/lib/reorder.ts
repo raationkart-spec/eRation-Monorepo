@@ -1,5 +1,6 @@
 import { useCatalogStore } from "../store/useCatalogStore";
 import { useCartStore } from "../store/useCartStore";
+import { getProductAvailableStock } from "./format";
 import type { Order } from "./types";
 
 export interface ReorderResult {
@@ -31,7 +32,7 @@ export async function reorderToCart(order: Order): Promise<ReorderResult> {
       skippedCount += 1;
       continue;
     }
-    const availableStock = typeof product.stockQty === "number" ? product.stockQty : 20;
+    const availableStock = getProductAvailableStock(product);
     if (availableStock <= 0) {
       skippedCount += 1;
       continue;

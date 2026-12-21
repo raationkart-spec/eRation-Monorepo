@@ -12,6 +12,7 @@ export type OrderStatus =
 export type PaymentStatus = "PENDING" | "COLLECTED" | "FAILED" | "REFUNDED";
 export type PaymentMethod = "COD" | "RAZORPAY" | "UPI";
 export type Role = "CUSTOMER" | "ADMIN";
+export type ProductUom = "PCS" | "KG" | "G" | "L" | "ML" | "PACK" | "BOX" | "DOZEN";
 
 export interface Category {
   id: string;
@@ -35,6 +36,11 @@ export interface Product {
   price: number; // paise
   stockQty?: number;
   lowStockThreshold?: number;
+  uom?: ProductUom;
+  isLoose?: boolean;
+  qtyStepMilli?: number;
+  stockMilli?: number;
+  lowStockMilli?: number;
   emoji?: string;
   imageUrl?: string | null;
   imageUrls?: string[];
