@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { PrismaClient } from "@prisma/client";
 import { deductInventoryAtomic, InsufficientStockError } from "@/lib/inventory/concurrency";
+import { applyProductStockChange } from "@/lib/inventory/ledger";
+import { rollbackImportStock } from "@/lib/inventory/importRollback";
 
 /**
  * Opt-In Real PostgreSQL Concurrency Suite
@@ -59,7 +61,8 @@ runRealPgTests("Real PostgreSQL Concurrency & Row-Locking Test Suite", () => {
         unit: "1 pc",
         mrp: 5000,
         price: 5000,
-        stockQty: 1, // Only 1 in stock!
+        stockMilli: 1000,
+        openingStockMilli: 1000, // Only 1 in stock!
         isActive: true,
         emoji: "🧪",
       },
@@ -107,9 +110,62 @@ runRealPgTests("Real PostgreSQL Concurrency & Row-Locking Test Suite", () => {
     // Verify database stock level in real PostgreSQL is exactly 0
     const finalProduct = await prisma.product.findUnique({
       where: { id: testProductId },
-      select: { stockQty: true },
+      select: { stockMilli: true },
     });
-    expect(finalProduct?.stockQty).toBe(0);
+    expect(finalProduct?.stockMilli).toBe(0);
+  });
+
+  it("preserves a sale when an inventory import is rolled back", async () => {
+    const product = await prisma.product.create({
+      data: {
+        name: "Before import",
+        slug: `${testProductId}-import`,
+        categorySlug: "test-category",
+        unit: "1 pc",
+        mrp: 5000,
+        price: 4000,
+        stockMilli: 10000,
+        openingStockMilli: 10000,
+        emoji: "📦",
+      },
+    });
+    const referenceId = `${product.id}-import`;
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.product.update({ where: { id: product.id }, data: { name: "Imported" } });
+        await applyProductStockChange(tx, product.id, {
+          target: 20000,
+          type: "EXCEL_IMPORT",
+          reason: "Test import",
+          referenceId,
+        });
+      });
+      await prisma.$transaction((tx) =>
+        deductInventoryAtomic(tx, [{ productId: product.id, quantity: 3 }])
+      );
+      await prisma.$transaction((tx) =>
+        rollbackImportStock(tx, [{
+          productId: product.id,
+          deltaMilli: 10000,
+          previous: {
+            name: product.name, mrp: product.mrp, price: product.price, itemCode: null,
+            barcode: null, isActive: product.isActive,
+          },
+        }], referenceId)
+      );
+
+      expect(await prisma.product.findUnique({ where: { id: product.id } }))
+        .toMatchObject({ name: "Before import", stockMilli: 7000 });
+      expect(await prisma.stockMovement.findMany({ where: { referenceId } })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: "EXCEL_IMPORT", deltaMilli: 10000, beforeMilli: 10000, afterMilli: 20000 }),
+          expect.objectContaining({ type: "IMPORT_ROLLBACK", deltaMilli: -10000, beforeMilli: 17000, afterMilli: 7000 }),
+        ])
+      );
+    } finally {
+      await prisma.product.delete({ where: { id: product.id } });
+    }
   });
 
   /**

@@ -1,7 +1,9 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { signMobileToken } from "@/lib/auth/mobileToken";
-import { rateLimit } from "@/lib/rateLimit";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
+import { verifyEmailOtp } from "@/lib/auth/otp";
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,43 +21,50 @@ export async function POST(request: NextRequest) {
 
     const cleanEmail = email.toLowerCase().trim();
 
-    if (!rateLimit(`verify-otp:${cleanEmail}`, 10, 15 * 60 * 1000)) {
+    if (!(await rateLimitAsync(`verify-otp:ip:${getClientIp(request)}`, 60, 15 * 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
+
+    if (!(await rateLimitAsync(`verify-otp:${cleanEmail}`, 10, 15 * 60 * 1000))) {
       return NextResponse.json(
         { error: "Too many attempts. Please try again later." },
         { status: 429 }
       );
     }
 
-    // Check valid OTP in DB (or accept demo OTP 123456 if testing)
-    const validRecord = await db.emailOtp.findFirst({
-      where: {
-        email: cleanEmail,
-        otp,
-        expiresAt: { gt: new Date() },
-      },
-    });
-
-    const isDemoOtp = process.env.NODE_ENV !== "production" && otp === "123456";
-    const isTestAccount = cleanEmail === "test@google.com" && otp === "123456";
-
-    if (!validRecord && !isDemoOtp && !isTestAccount) {
+    const isValid = await verifyEmailOtp(cleanEmail, otp);
+    if (!isValid) {
       return NextResponse.json(
         { error: "Invalid or expired OTP. Please try again." },
         { status: 400 }
       );
     }
 
-    // Preserve OTP for test account so it can be reused infinitely
-    if (validRecord && !isTestAccount) {
-      await db.emailOtp.delete({ where: { id: validRecord.id } });
-    }
+    const safeUserSelect = {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      image: true,
+      role: true,
+    } as const;
 
     // Upsert user in database
-    let user = await db.user.findUnique({
+    const existing = await db.user.findUnique({
       where: { email: cleanEmail },
+      select: { ...safeUserSelect, emailVerified: true },
     });
 
-    if (!user) {
+    let user: {
+      id: string;
+      name: string | null;
+      email: string | null;
+      phone: string | null;
+      image: string | null;
+      role: string;
+    };
+
+    if (!existing) {
       user = await db.user.create({
         data: {
           email: cleanEmail,
@@ -63,12 +72,16 @@ export async function POST(request: NextRequest) {
           role: "CUSTOMER",
           emailVerified: new Date(),
         },
+        select: safeUserSelect,
       });
-    } else if (!user.emailVerified) {
+    } else if (!existing.emailVerified) {
       user = await db.user.update({
-        where: { id: user.id },
+        where: { id: existing.id },
         data: { emailVerified: new Date() },
+        select: safeUserSelect,
       });
+    } else {
+      user = existing;
     }
 
     const token = signMobileToken({
@@ -81,10 +94,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       token,
-      user,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        image: user.image,
+        role: user.role,
+      },
     });
   } catch (error) {
-    console.error("POST /api/auth/verify-otp error:", error);
+    logger.error({ err: error }, "POST /api/auth/verify-otp error");
     return NextResponse.json(
       { error: "Failed to verify OTP" },
       { status: 500 }

@@ -1,5 +1,7 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
 import { signMobileToken } from "@/lib/auth/mobileToken";
 
 const DEFAULT_TRUECALLER_CLIENT_ID = "vehpunfwibqmwezricdesqmr9eet09qgwrnyzekapgi";
@@ -14,6 +16,9 @@ const resolveTruecallerClientId = (overrideId?: string): string => {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!(await rateLimitAsync(`truecaller:ip:${getClientIp(request)}`, 30, 15 * 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
     const body = await request.json();
     const { authorizationCode, codeVerifier, clientId } = body;
 
@@ -46,7 +51,7 @@ export async function POST(request: NextRequest) {
 
     if (!tokenRes.ok) {
       const err = await tokenRes.json().catch(() => ({}));
-      console.error("Truecaller token exchange failed:", err);
+      logger.error({ err: err }, "Truecaller token exchange failed");
       return NextResponse.json(
         { error: err.error_description || "Failed to verify Truecaller code" },
         { status: 401 }
@@ -76,7 +81,7 @@ export async function POST(request: NextRequest) {
 
     if (!userinfoRes.ok) {
       const err = await userinfoRes.json().catch(() => ({}));
-      console.error("Truecaller userinfo failed:", err);
+      logger.error({ err: err }, "Truecaller userinfo failed");
       return NextResponse.json(
         { error: err.error_description || "Failed to fetch Truecaller profile" },
         { status: 401 }
@@ -115,91 +120,70 @@ export async function POST(request: NextRequest) {
       `${givenName} ${familyName}`.trim() ||
       `User ${cleanPhone.slice(-4)}`;
 
-    const rawEmail = profile.email || null;
-    const cleanEmail = rawEmail ? rawEmail.toLowerCase().trim() : null;
-
-    // 3. Smart User Linking & Collision Resolution
-    let user = null;
-
+    // 3. Look up by verified phone only — never match or merge by unverified Truecaller email
     const userByPhone = await db.user.findUnique({
       where: { phone: cleanPhone },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        image: true,
+        role: true,
+        isActive: true,
+        tokenBalance: true,
+      },
     });
 
-    const userByEmail = cleanEmail
-      ? await db.user.findUnique({
-          where: { email: cleanEmail },
-        })
-      : null;
-
-    if (userByPhone && userByEmail && userByPhone.id !== userByEmail.id) {
-      // Account collision: user previously logged in via Google/Email on email,
-      // and via Truecaller on phone. Merge phone account into primary email account.
-      console.log(
-        `Merging Truecaller user ${userByPhone.id} into primary email user ${userByEmail.id}`
+    if (userByPhone && userByPhone.role !== "CUSTOMER") {
+      return NextResponse.json(
+        { error: "Staff accounts cannot sign in with Truecaller" },
+        { status: 403 }
       );
-
-      // Reassign orders and addresses to primary user
-      await db.order.updateMany({
-        where: { userId: userByPhone.id },
-        data: { userId: userByEmail.id },
-      });
-      await db.address.updateMany({
-        where: { userId: userByPhone.id },
-        data: { userId: userByEmail.id },
-      });
-
-      // Sum token balances
-      const combinedTokens =
-        (userByEmail.tokenBalance || 0) + (userByPhone.tokenBalance || 0);
-
-      // Delete phone user to free unique constraint
-      await db.account.deleteMany({ where: { userId: userByPhone.id } });
-      await db.user.delete({ where: { id: userByPhone.id } });
-
-      // Update primary user with phone and merged token balance
-      user = await db.user.update({
-        where: { id: userByEmail.id },
-        data: {
-          phone: cleanPhone,
-          tokenBalance: combinedTokens,
-          name: userByEmail.name || fullName,
-          emailVerified: userByEmail.emailVerified || new Date(),
-        },
-      });
-    } else if (userByPhone) {
-      // User found by phone: link email if provided and not yet set
-      user = await db.user.update({
-        where: { id: userByPhone.id },
-        data: {
-          ...(cleanEmail && !userByPhone.email
-            ? { email: cleanEmail, emailVerified: new Date() }
-            : {}),
-          name: userByPhone.name || fullName,
-        },
-      });
-    } else if (userByEmail) {
-      // User found by email: link verified phone
-      user = await db.user.update({
-        where: { id: userByEmail.id },
-        data: {
-          phone: cleanPhone,
-          name: userByEmail.name || fullName,
-          emailVerified: userByEmail.emailVerified || new Date(),
-        },
-      });
-    } else {
-      // Completely new user registration
-      user = await db.user.create({
-        data: {
-          phone: cleanPhone,
-          email: cleanEmail,
-          name: fullName,
-          emailVerified: cleanEmail ? new Date() : null,
-          role: "CUSTOMER",
-          tokenBalance: 0,
-        },
-      });
     }
+
+    if (userByPhone && !userByPhone.isActive) {
+      return NextResponse.json(
+        { error: "Account is inactive" },
+        { status: 403 }
+      );
+    }
+
+    const user = userByPhone
+      ? !userByPhone.name && fullName
+        ? await db.user.update({
+            where: { id: userByPhone.id },
+            data: { name: fullName },
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              image: true,
+              role: true,
+              isActive: true,
+              tokenBalance: true,
+            },
+          })
+        : userByPhone
+      : await db.user.create({
+          data: {
+            phone: cleanPhone,
+            name: fullName,
+            role: "CUSTOMER",
+            tokenBalance: 0,
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            image: true,
+            role: true,
+            isActive: true,
+            tokenBalance: true,
+          },
+        });
 
     // Link Account record for Truecaller
     await db.account.upsert({
@@ -239,7 +223,7 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error: any) {
-    console.error("POST /api/auth/truecaller error:", error);
+    logger.error({ err: error }, "POST /api/auth/truecaller error");
     return NextResponse.json(
       { error: "Failed to authenticate with Truecaller" },
       { status: 500 }

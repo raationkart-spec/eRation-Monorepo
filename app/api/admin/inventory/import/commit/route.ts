@@ -1,35 +1,42 @@
+import { MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
-import type { NormalizedPOSRow, ProductSnapshot } from "@/lib/inventory/types";
+import { randomUUID } from "node:crypto";
+import type { ImportRollbackRow, NormalizedPOSRow } from "@/lib/inventory/types";
+import { applyProductStockChange, recordStockMovements, type StockMovementEntry } from "@/lib/inventory/ledger";
+import { IMPORT_BATCH_SIZE } from "@/lib/inventory/importRollback";
 import { generatePreviewToken } from "@/lib/inventory/parser";
 
-export const maxDuration = 30;
+export const maxDuration = 300;
+
+class ImportConflict extends Error {}
+
+/** Optional v2 columns (cost, uom, loose, reorder, rack) as Prisma product fields. */
+function extraProductData(row: NormalizedPOSRow) {
+  return {
+    ...(row.costPaise !== undefined && { costPrice: row.costPaise }),
+    ...(row.uom && { uom: row.uom as never }),
+    ...(row.isLoose !== undefined && { isLoose: row.isLoose }),
+    ...(row.reorderLevelMilli !== undefined && { reorderLevelMilli: row.reorderLevelMilli }),
+    ...(row.rack && { rackLocation: row.rack }),
+  };
+}
+
+async function addBarcodes(tx: Parameters<Parameters<typeof db.$transaction>[0]>[0], productId: string, row: NormalizedPOSRow) {
+  const codes = (row.barcodes ?? []).filter((c) => c && c !== row.itemCode);
+  if (!codes.length) return;
+  // Codes owned by another product are skipped, not stolen.
+  await tx.productBarcode.createMany({ data: codes.map((code) => ({ productId, code })), skipDuplicates: true });
+}
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth();
-    const allowTestHeaders = process.env.NODE_ENV === "test";
-    const role =
-      (session?.user as any)?.role ||
-      (allowTestHeaders ? request.headers.get("x-user-role") : null);
-    const isAuth = Boolean(
-      session?.user ||
-        (allowTestHeaders && (request.headers.get("x-user-id") || request.headers.get("x-user-role")))
-    );
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
+    const actor = authCheck.user!;
 
-    if (!isAuth) {
-      return NextResponse.json({ error: "Unauthorized: Authentication required" }, { status: 401 });
-    }
-
-    if (role !== "ADMIN" && role !== "MANAGER") {
-      return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
-    }
-
-    const adminEmail =
-      session?.user?.email ||
-      request.headers.get("x-user-email") ||
-      "admin@semart.in";
+    const adminEmail = actor.email || "admin@semart.in";
 
     const body = await request.json();
     const {
@@ -96,8 +103,10 @@ export async function POST(request: NextRequest) {
       if (firstCategory) {
         targetCategory = firstCategory;
       } else {
-        targetCategory = await db.category.create({
-          data: {
+        targetCategory = await db.category.upsert({
+          where: { slug: "general" },
+          update: {},
+          create: {
             id: "cat_general",
             name: "General Grocery",
             slug: "general",
@@ -109,16 +118,27 @@ export async function POST(request: NextRequest) {
     }
 
     const categorySlug = targetCategory.slug;
+    const categories = await db.category.findMany({ select: { slug: true, name: true } });
+    const categoryFor = (row: NormalizedPOSRow) => {
+      const wanted = row.categoryName?.trim().toLowerCase();
+      if (!wanted) return categorySlug;
+      return categories.find((c) => c.slug === wanted || c.name.toLowerCase() === wanted)?.slug ?? categorySlug;
+    };
 
-    // Execute batch import inside an atomic interactive transaction
+    const orderedRows = (rows as NormalizedPOSRow[]).slice().sort((a, b) =>
+      (a.existingProductId ?? "").localeCompare(b.existingProductId ?? "")
+    );
+
+    // Commit the catalog, movements and audit together.
     const commitResult = await db.$transaction(
       async (tx) => {
-        // Concurrency double-check inside transaction lock
+        // Serialize same-workbook commits, including when no audit row exists yet.
+        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${fileHash}, 0))`;
         const recheck = await tx.inventoryImport.findFirst({
           where: { fileHash, status: "COMMITTED" },
         });
         if (recheck && !forceRecommit) {
-          throw new Error(`CONCURRENCY_CONFLICT: Workbook already committed by concurrent request.`);
+          throw new ImportConflict("Workbook already committed by concurrent request");
         }
 
         let created = 0;
@@ -128,9 +148,12 @@ export async function POST(request: NextRequest) {
         let shortages = 0;
         let missingCodes = 0;
 
-        const snapshots: ProductSnapshot[] = [];
+        const importId = randomUUID();
+        const rollbackRows: ImportRollbackRow[] = [];
+        const movements: StockMovementEntry[] = [];
+        const actorId = actor.id;
 
-        for (const row of rows as NormalizedPOSRow[]) {
+        for (const row of orderedRows) {
           if (row.action === "ERROR" || row.action === "CONFLICT") {
             errors++;
             if (!skipErrors) {
@@ -157,46 +180,41 @@ export async function POST(request: NextRequest) {
             });
 
             if (existing) {
-              // Compact snapshot for rollback
-              snapshots.push({
-                productId: existing.id,
-                slug: existing.slug,
-                name: existing.name,
-                previousName: existing.name,
-                previousMrp: existing.mrp,
-                previousPrice: existing.price,
-                previousStockQty: existing.stockQty,
-                previousItemCode: existing.itemCode,
-                previousBarcode: existing.barcode,
-                previousIsActive: existing.isActive,
-                newName: row.name,
-                newMrp: row.mrpPaise,
-                newPrice: row.pricePaise,
-                newStockQty: row.stockQty,
-                newItemCode: row.itemCode || existing.itemCode,
-                action: "UPDATED",
-                mrp: existing.mrp,
-                price: existing.price,
-                stockQty: existing.stockQty,
-                itemCode: existing.itemCode,
-                barcode: existing.barcode,
-                isActive: existing.isActive,
-              });
-
-              // Preserve non-imported fields: update ONLY name, mrp, price, stockQty, itemCode, barcode
               await tx.product.update({
                 where: { id: existing.id },
                 data: {
                   name: row.name,
                   mrp: row.mrpPaise,
                   price: row.pricePaise,
-                  stockQty: row.stockQty, // Preserves signed integer (-1, -3, etc.)
                   unit: existing.unit || row.unit || "1 unit",
+                  ...extraProductData(row),
                   ...(row.itemCode && {
                     itemCode: row.itemCode,
                     barcode: row.itemCode,
                     barcodeSymbology: row.barcodeSymbology || "CODE128",
                   }),
+                },
+              });
+              await addBarcodes(tx, existing.id, row);
+              await applyProductStockChange(tx, existing.id, {
+                target: row.stockMilli ?? row.stockQty * MILLI_PER_UNIT,
+                type: "EXCEL_IMPORT",
+                referenceId: importId,
+                reason: "Inventory workbook imported",
+                actorId,
+              }, movements);
+              rollbackRows.push({
+                productId: existing.id,
+                deltaMilli: movements[movements.length - 1].deltaMilli,
+                previous: {
+                  name: existing.name,
+                  mrp: existing.mrp,
+                  price: existing.price,
+                  unit: existing.unit,
+                  itemCode: existing.itemCode,
+                  barcode: existing.barcode,
+                  barcodeSymbology: existing.barcodeSymbology,
+                  isActive: existing.isActive,
                 },
               });
               updated++;
@@ -223,12 +241,13 @@ export async function POST(request: NextRequest) {
               data: {
                 name: row.name,
                 slug: finalSlug,
-                categorySlug,
+                categorySlug: categoryFor(row),
                 unit: row.unit || "1 unit",
+                ...extraProductData(row),
+                ...(row.costPaise !== undefined && { avgCost: row.costPaise }),
                 mrp: row.mrpPaise,
                 price: row.pricePaise,
-                stockQty: row.stockQty, // Preserves signed integer (-1, -3, etc.)
-                lowStockThreshold: 5,
+                lowStockMilli: 5000,
                 emoji: "📦",
                 itemCode: row.itemCode || null,
                 barcode: row.itemCode || null,
@@ -240,42 +259,34 @@ export async function POST(request: NextRequest) {
               },
             });
 
-            snapshots.push({
+            await addBarcodes(tx, createdProduct.id, row);
+            await applyProductStockChange(tx, createdProduct.id, {
+              target: row.stockMilli ?? row.stockQty * MILLI_PER_UNIT,
+              type: "EXCEL_IMPORT",
+              referenceId: importId,
+              reason: "Inventory workbook imported",
+              actorId,
+            }, movements);
+            rollbackRows.push({
               productId: createdProduct.id,
-              slug: createdProduct.slug,
-              name: createdProduct.name,
-              previousName: "",
-              previousMrp: 0,
-              previousPrice: 0,
-              previousStockQty: 0,
-              previousItemCode: null,
-              previousBarcode: null,
-              previousIsActive: false,
-              newName: createdProduct.name,
-              newMrp: row.mrpPaise,
-              newPrice: row.pricePaise,
-              newStockQty: row.stockQty,
-              newItemCode: row.itemCode || null,
-              action: "CREATED",
-              mrp: 0,
-              price: 0,
-              stockQty: 0,
-              itemCode: null,
-              barcode: null,
-              isActive: false,
+              deltaMilli: movements[movements.length - 1].deltaMilli,
+              previous: null,
             });
 
             created++;
           } else {
             skipped++;
           }
+          if (movements.length >= IMPORT_BATCH_SIZE) {
+            await recordStockMovements(tx, movements);
+            movements.length = 0;
+          }
         }
-
-        // Write compact audit log entry (capped to bounded size)
-        const compactSnapshots = snapshots.slice(0, 1000);
+        await recordStockMovements(tx, movements);
 
         const auditLog = await tx.inventoryImport.create({
           data: {
+            id: importId,
             fileHash,
             fileName,
             fileSize: Number(fileSize) || 0,
@@ -289,12 +300,12 @@ export async function POST(request: NextRequest) {
             shortageCount: shortages,
             missingCodeCount: missingCodes,
             status: "COMMITTED",
+            rollbackRows,
             summary: {
-              snapshots: compactSnapshots as any,
               autoHideIncomplete,
               defaultCategorySlug,
               timestamp: new Date().toISOString(),
-            } as any,
+            },
           },
         });
 
@@ -308,17 +319,17 @@ export async function POST(request: NextRequest) {
           auditLogId: auditLog.id,
         };
       },
-      { timeout: 45000, maxWait: 15000 }
+      { timeout: 270_000, maxWait: 5_000 }
     );
 
     return NextResponse.json({ success: true, ...commitResult }, { status: 201 });
-  } catch (error: any) {
+  } catch (error) {
     console.error("POST /api/admin/inventory/import/commit error:", error);
-    if (error.message?.includes("CONCURRENCY_CONFLICT")) {
+    if (error instanceof ImportConflict) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     return NextResponse.json(
-      { error: error.message || "Failed to commit inventory import" },
+      { error: "Failed to commit inventory import" },
       { status: 500 }
     );
   }

@@ -7,13 +7,13 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Image,
   Platform,
   StatusBar,
 } from "react-native";
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ShoppingBag, Tag, Trash2, ArrowRight } from "lucide-react-native";
+import { ShoppingBag, Tag, Trash2, ArrowRight, Plus, Minus } from "lucide-react-native";
 
 import { useCartStore } from "../../store/useCartStore";
 import { useShopStore } from "../../store/useShopStore";
@@ -21,7 +21,15 @@ import { BillSummary } from "../../components/BillSummary";
 import { Toast } from "../../components/Toast";
 
 import { api } from "../../lib/api";
-import { formatMoney } from "../../lib/format";
+import {
+  formatCartQty,
+  formatMoney,
+  formatProductUnit,
+  getProductAvailableStock,
+  getProductMaxCartQty,
+  getProductStep,
+} from "../../lib/format";
+import { SEMART_COLORS, SPACING, RADII, SHADOWS, TABULAR_NUMS } from "../../lib/theme";
 import type { Product, Coupon } from "../../lib/types";
 
 export default function CartScreen() {
@@ -29,7 +37,10 @@ export default function CartScreen() {
   const insets = useSafeAreaInsets();
   const items = useCartStore((s) => s.items);
 
-  const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
+  const topPadding = Math.max(
+    insets.top,
+    Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12
+  );
 
   const setQty = useCartStore((s) => s.setQty);
   const clear = useCartStore((s) => s.clear);
@@ -83,7 +94,7 @@ export default function CartScreen() {
 
   const itemTotal = cartProductMap.reduce((acc, { item, product }) => {
     const price = item.overridePrice ?? product.price;
-    return acc + price * item.quantity;
+    return acc + Math.round(price * item.quantity);
   }, 0);
 
   // Auto-clear stale coupon if cart subtotal drops below coupon minimum
@@ -92,7 +103,9 @@ export default function CartScreen() {
     const match = coupons.find((c) => c.code === appliedCoupon.code);
     if (match && itemTotal < match.minOrderValue) {
       setAppliedCoupon(null);
-      setToastMessage(`Removed ${appliedCoupon.code} (minimum order ${formatMoney(match.minOrderValue)})`);
+      setToastMessage(
+        `Removed ${appliedCoupon.code} (minimum order ${formatMoney(match.minOrderValue)})`
+      );
     }
   }, [itemTotal, appliedCoupon, coupons, setAppliedCoupon]);
 
@@ -102,22 +115,24 @@ export default function CartScreen() {
 
     const coupon = coupons.find((c) => c.code === code && c.isActive);
     if (!coupon) {
-      setToastMessage("Invalid coupon code ❌");
+      setToastMessage("Invalid coupon code");
       return;
     }
 
     if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
-      setToastMessage(`Coupon ${code} has expired ❌`);
+      setToastMessage(`Coupon ${code} has expired`);
       return;
     }
 
     if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
-      setToastMessage(`Coupon ${code} usage limit reached ❌`);
+      setToastMessage(`Coupon ${code} usage limit reached`);
       return;
     }
 
     if (itemTotal < coupon.minOrderValue) {
-      setToastMessage(`Minimum order value for ${code} is ${formatMoney(coupon.minOrderValue)}`);
+      setToastMessage(
+        `Minimum order value for ${code} is ${formatMoney(coupon.minOrderValue)}`
+      );
       return;
     }
 
@@ -132,7 +147,7 @@ export default function CartScreen() {
     }
 
     setAppliedCoupon({ code: coupon.code, discount });
-    setToastMessage(`Applied ${coupon.code}! You saved ${formatMoney(discount)} 🎉`);
+    setToastMessage(`Applied ${coupon.code}! You saved ${formatMoney(discount)}`);
     setCouponCodeInput("");
   };
 
@@ -141,11 +156,11 @@ export default function CartScreen() {
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.emptyContainer}>
           <View style={styles.emptyIconCircle}>
-            <ShoppingBag size={48} color="#f65a0a" />
+            <ShoppingBag size={44} color={SEMART_COLORS.orange} />
           </View>
-          <Text style={styles.emptyTitle}>Your cart is empty</Text>
+          <Text style={styles.emptyTitle}>Cart khaali hai</Text>
           <Text style={styles.emptySubtitle}>
-            Looks like you haven't added anything to your cart yet.
+            Fresh groceries, dairy, aur daily essentials bas 10 min mein — abhi kuch add karo!
           </Text>
           <TouchableOpacity
             style={styles.browseBtn}
@@ -153,7 +168,9 @@ export default function CartScreen() {
               if (items.length > 0) clear();
               router.push("/(tabs)");
             }}
-            activeOpacity={0.8}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Start shopping"
           >
             <Text style={styles.browseBtnText}>START SHOPPING</Text>
           </TouchableOpacity>
@@ -176,31 +193,54 @@ export default function CartScreen() {
     <SafeAreaView style={styles.safeArea}>
       <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
         <View style={styles.headerTitleRow}>
-          <ShoppingBag size={20} color="#f65a0a" />
-          <Text style={styles.headerTitle}>Shopping Cart ({cartProductMap.length})</Text>
+          <ShoppingBag size={20} color={SEMART_COLORS.orange} />
+          <Text style={styles.headerTitle}>
+            Shopping Cart ({cartProductMap.length})
+          </Text>
         </View>
-        <TouchableOpacity onPress={clear} activeOpacity={0.7}>
+        <TouchableOpacity
+          onPress={clear}
+          activeOpacity={0.7}
+          style={styles.clearBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Clear cart"
+        >
           <Text style={styles.clearText}>Clear</Text>
         </TouchableOpacity>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
         {/* Cart Item Cards */}
         <View style={styles.itemsCard}>
-          {cartProductMap.map(({ item, product }) => {
+          {cartProductMap.map(({ item, product }, idx) => {
             const price = item.overridePrice ?? product.price;
-            const maxStock =
-              typeof product.stockQty === "number"
-                ? Math.min(20, Math.max(0, product.stockQty))
-                : 20;
-            const atMaxStock = item.quantity >= maxStock;
+            const step = getProductStep(product);
+            const maxStock = getProductMaxCartQty(product);
+            const available = getProductAvailableStock(product);
+            const atMaxStock = item.quantity + 1e-6 >= maxStock;
+            const linePrice = Math.round(price * item.quantity);
+            const isLast = idx === cartProductMap.length - 1;
+
             return (
-              <View key={product.id} style={styles.cartRow}>
+              <View
+                key={product.id}
+                style={[styles.cartRow, isLast && styles.cartRowLast]}
+              >
                 <View style={styles.itemImageWrapper}>
                   {product.imageUrl ? (
-                    <Image source={{ uri: product.imageUrl }} style={styles.itemImage} resizeMode="contain" />
+                    <Image
+                      source={{ uri: product.imageUrl }}
+                      style={styles.itemImage}
+                      contentFit="contain"
+                      cachePolicy="memory-disk"
+                    />
+                  ) : product.emoji ? (
+                    <Text style={styles.itemEmoji}>{product.emoji}</Text>
                   ) : (
-                    <ShoppingBag size={24} color="#cbd5e1" />
+                    <ShoppingBag size={22} color={SEMART_COLORS.subtle} />
                   )}
                 </View>
 
@@ -208,11 +248,13 @@ export default function CartScreen() {
                   <Text style={styles.itemName} numberOfLines={1}>
                     {product.name}
                   </Text>
-                  <Text style={styles.itemUnit}>{product.unit}</Text>
-                  <Text style={styles.itemPrice}>{formatMoney(price)}</Text>
-                  {atMaxStock && typeof product.stockQty === "number" ? (
-                    <Text style={{ fontSize: 10, fontWeight: "700", color: "#d97706", marginTop: 2 }}>
-                      Max available: {product.stockQty}
+                  <Text style={styles.itemUnit}>{formatProductUnit(product)}</Text>
+                  <Text style={styles.itemPrice}>{formatMoney(linePrice)}</Text>
+                  {atMaxStock &&
+                  (typeof product.stockQty === "number" ||
+                    typeof product.stockMilli === "number") ? (
+                    <Text style={styles.maxStockText}>
+                      Max available: {product.isLoose ? available : Math.floor(available)}
                     </Text>
                   ) : null}
                 </View>
@@ -220,11 +262,16 @@ export default function CartScreen() {
                 <View style={styles.stepperBox}>
                   <TouchableOpacity
                     style={styles.stepBtn}
-                    onPress={() => setQty(product.id, item.quantity - 1, product)}
+                    onPress={() => setQty(product.id, item.quantity - step, product)}
+                    hitSlop={{ top: 8, bottom: 8, left: 6, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Decrease quantity of ${product.name}`}
                   >
-                    <Text style={styles.stepBtnText}>-</Text>
+                    <Minus size={14} color={SEMART_COLORS.white} strokeWidth={2.8} />
                   </TouchableOpacity>
-                  <Text style={styles.quantityNum}>{item.quantity}</Text>
+                  <Text style={styles.quantityNum}>
+                    {formatCartQty(item.quantity, product)}
+                  </Text>
                   <TouchableOpacity
                     style={[styles.stepBtn, atMaxStock && { opacity: 0.35 }]}
                     onPress={() => {
@@ -232,10 +279,13 @@ export default function CartScreen() {
                         setToastMessage(`Only ${maxStock} available in stock`);
                         return;
                       }
-                      setQty(product.id, Math.min(maxStock, item.quantity + 1), product);
+                      setQty(product.id, Math.min(maxStock, item.quantity + step), product);
                     }}
+                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 6 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Increase quantity of ${product.name}`}
                   >
-                    <Text style={styles.stepBtnText}>+</Text>
+                    <Plus size={14} color={SEMART_COLORS.white} strokeWidth={2.8} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -255,7 +305,7 @@ export default function CartScreen() {
         {/* Coupons Box */}
         <View style={styles.couponCard}>
           <View style={styles.couponHeader}>
-            <Tag size={16} color="#f65a0a" />
+            <Tag size={16} color={SEMART_COLORS.orange} />
             <Text style={styles.couponTitle}>Apply Coupon Code</Text>
           </View>
 
@@ -267,8 +317,13 @@ export default function CartScreen() {
                   Saved {formatMoney(appliedCoupon.discount)}
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setAppliedCoupon(null)}>
-                <Trash2 size={16} color="#dc2626" />
+              <TouchableOpacity
+                onPress={() => setAppliedCoupon(null)}
+                style={styles.removeCouponBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Remove coupon"
+              >
+                <Trash2 size={16} color={SEMART_COLORS.red} />
               </TouchableOpacity>
             </View>
           ) : (
@@ -276,12 +331,18 @@ export default function CartScreen() {
               <TextInput
                 style={styles.couponInput}
                 placeholder="Try WELCOME20 or QUICK50"
-                placeholderTextColor="#94a3b8"
+                placeholderTextColor={SEMART_COLORS.subtle}
                 autoCapitalize="characters"
                 value={couponCodeInput}
                 onChangeText={setCouponCodeInput}
+                accessibilityLabel="Coupon code input"
               />
-              <TouchableOpacity style={styles.applyCouponBtn} onPress={handleApplyCoupon}>
+              <TouchableOpacity
+                style={styles.applyCouponBtn}
+                onPress={handleApplyCoupon}
+                accessibilityRole="button"
+                accessibilityLabel="Apply coupon"
+              >
                 <Text style={styles.applyCouponBtnText}>Apply</Text>
               </TouchableOpacity>
             </View>
@@ -313,16 +374,18 @@ export default function CartScreen() {
           ]}
           onPress={() => {
             if (cartProductMap.length === 0 || itemTotal <= 0) {
-              setToastMessage("Your cart is empty or items are invalid");
+              setToastMessage("Cart khaali hai");
               return;
             }
             router.push("/checkout");
           }}
           disabled={cartProductMap.length === 0 || itemTotal <= 0}
           activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel={`Proceed to checkout, total ${formatMoney(grandTotal)}`}
         >
           <Text style={styles.checkoutBtnText}>CHECKOUT</Text>
-          <ArrowRight size={16} color="#ffffff" />
+          <ArrowRight size={16} color={SEMART_COLORS.white} />
         </TouchableOpacity>
       </View>
 
@@ -334,7 +397,7 @@ export default function CartScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#f8fafc",
+    backgroundColor: SEMART_COLORS.surface,
   },
   emptyContainer: {
     flex: 1,
@@ -346,152 +409,179 @@ const styles = StyleSheet.create({
     width: 90,
     height: 90,
     borderRadius: 45,
-    backgroundColor: "#fff8f3",
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.orangeSoftBorder,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 16,
+    marginBottom: SPACING.lg,
   },
   emptyTitle: {
     fontSize: 20,
     fontWeight: "900",
-    color: "#101b2d",
+    color: SEMART_COLORS.navy,
   },
   emptySubtitle: {
-    fontSize: 13,
-    color: "#64748b",
+    fontSize: 13.5,
+    color: SEMART_COLORS.muted,
     textAlign: "center",
     marginTop: 6,
     marginBottom: 20,
+    lineHeight: 20,
   },
   browseBtn: {
-    backgroundColor: "#f65a0a",
-    borderRadius: 14,
+    backgroundColor: SEMART_COLORS.orange,
+    borderRadius: RADII.md + 2,
     paddingHorizontal: 24,
-    paddingVertical: 14,
+    minHeight: 48,
+    justifyContent: "center",
+    alignItems: "center",
   },
   browseBtnText: {
-    color: "#ffffff",
-    fontSize: 13,
+    color: SEMART_COLORS.white,
+    fontSize: 13.5,
     fontWeight: "900",
   },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    backgroundColor: SEMART_COLORS.white,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
     borderBottomWidth: 1,
-    borderBottomColor: "#e9e9e5",
+    borderBottomColor: SEMART_COLORS.line,
   },
   headerTitleRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: SPACING.sm,
   },
   headerTitle: {
     fontSize: 16,
     fontWeight: "900",
-    color: "#101b2d",
+    color: SEMART_COLORS.navy,
+  },
+  clearBtn: {
+    minHeight: 36,
+    minWidth: 44,
+    alignItems: "flex-end",
+    justifyContent: "center",
   },
   clearText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: "800",
-    color: "#dc2626",
+    color: SEMART_COLORS.red,
   },
   scrollContent: {
-    padding: 12,
-    paddingBottom: 100,
+    padding: SPACING.md,
+    paddingBottom: 110,
   },
   itemsCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
+    backgroundColor: SEMART_COLORS.white,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: "#e9e9e5",
-    paddingHorizontal: 12,
+    borderColor: SEMART_COLORS.line,
+    paddingHorizontal: SPACING.md,
+    ...SHADOWS.card,
   },
   cartRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 12,
+    paddingVertical: SPACING.md,
     borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
+    borderBottomColor: SEMART_COLORS.borderLight,
+  },
+  cartRowLast: {
+    borderBottomWidth: 0,
   },
   itemImageWrapper: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-    backgroundColor: "#f8fafc",
+    width: 50,
+    height: 50,
+    borderRadius: RADII.sm + 2,
+    backgroundColor: SEMART_COLORS.imageWell,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 10,
   },
   itemImage: {
-    width: "80%",
-    height: "80%",
+    width: "82%",
+    height: "82%",
+  },
+  itemEmoji: {
+    fontSize: 24,
   },
   itemDetails: {
     flex: 1,
+    paddingRight: 8,
   },
   itemName: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: "800",
-    color: "#101b2d",
+    color: SEMART_COLORS.navy,
   },
   itemUnit: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: "600",
-    color: "#94a3b8",
+    color: SEMART_COLORS.muted,
+    marginTop: 1,
   },
   itemPrice: {
-    fontSize: 13,
+    ...TABULAR_NUMS,
+    fontSize: 13.5,
     fontWeight: "900",
-    color: "#f65a0a",
+    color: SEMART_COLORS.orange,
+    marginTop: 2,
+  },
+  maxStockText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: SEMART_COLORS.amber,
     marginTop: 2,
   },
   stepperBox: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#f65a0a",
-    borderRadius: 8,
+    backgroundColor: SEMART_COLORS.orange,
+    borderRadius: RADII.sm + 2,
+    height: 34,
     paddingHorizontal: 4,
   },
   stepBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  stepBtnText: {
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "900",
+    width: 28,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
   },
   quantityNum: {
-    color: "#ffffff",
-    fontSize: 12,
+    ...TABULAR_NUMS,
+    color: SEMART_COLORS.white,
+    fontSize: 12.5,
     fontWeight: "900",
     paddingHorizontal: 6,
   },
   couponCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
+    backgroundColor: SEMART_COLORS.white,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: "#e9e9e5",
+    borderColor: SEMART_COLORS.line,
     padding: 14,
-    marginVertical: 8,
+    marginVertical: SPACING.sm,
+    ...SHADOWS.card,
   },
   coinBanner: {
-    backgroundColor: "#fff7dc",
+    backgroundColor: SEMART_COLORS.rewardBg,
     borderWidth: 1,
-    borderColor: "#fde68a",
-    borderRadius: 14,
-    padding: 12,
+    borderColor: SEMART_COLORS.rewardBorder,
+    borderRadius: RADII.md + 2,
+    padding: SPACING.md,
     marginTop: 10,
     alignItems: "center",
     justifyContent: "center",
   },
   coinBannerText: {
-    color: "#92400e",
-    fontSize: 12,
+    color: SEMART_COLORS.rewardText,
+    fontSize: 12.5,
     fontWeight: "900",
     letterSpacing: 0.2,
   },
@@ -504,52 +594,62 @@ const styles = StyleSheet.create({
   couponTitle: {
     fontSize: 14,
     fontWeight: "900",
-    color: "#101b2d",
+    color: SEMART_COLORS.navy,
   },
   appliedBanner: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#f0fdf4",
+    backgroundColor: SEMART_COLORS.greenBg,
     borderWidth: 1,
-    borderColor: "#bbf7d0",
+    borderColor: SEMART_COLORS.greenBorder,
     padding: 10,
-    borderRadius: 10,
+    borderRadius: RADII.sm + 2,
   },
   appliedCode: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: "900",
-    color: "#16a34a",
+    color: SEMART_COLORS.green,
   },
   appliedSavings: {
-    fontSize: 10,
+    ...TABULAR_NUMS,
+    fontSize: 11,
     fontWeight: "700",
-    color: "#15803d",
+    color: SEMART_COLORS.green,
+  },
+  removeCouponBtn: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
   },
   couponInputRow: {
     flexDirection: "row",
-    gap: 8,
+    gap: SPACING.sm,
   },
   couponInput: {
     flex: 1,
-    backgroundColor: "#f8fafc",
+    backgroundColor: SEMART_COLORS.surface,
     borderWidth: 1,
-    borderColor: "#e9e9e5",
-    borderRadius: 10,
+    borderColor: SEMART_COLORS.line,
+    borderRadius: RADII.sm + 2,
     paddingHorizontal: 12,
-    fontSize: 12,
+    minHeight: 44,
+    fontSize: 12.5,
     fontWeight: "700",
-    color: "#101b2d",
+    color: SEMART_COLORS.navy,
   },
   applyCouponBtn: {
-    backgroundColor: "#f65a0a",
-    borderRadius: 10,
-    paddingHorizontal: 16,
+    backgroundColor: SEMART_COLORS.orange,
+    borderRadius: RADII.sm + 2,
+    paddingHorizontal: 18,
+    minHeight: 44,
     justifyContent: "center",
+    alignItems: "center",
   },
   applyCouponBtnText: {
-    color: "#ffffff",
-    fontSize: 12,
+    color: SEMART_COLORS.white,
+    fontSize: 12.5,
     fontWeight: "900",
   },
   bottomBar: {
@@ -557,39 +657,41 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
     borderTopWidth: 1,
-    borderTopColor: "#e9e9e5",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    borderTopColor: SEMART_COLORS.line,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    ...SHADOWS.bar,
   },
   totalBox: {},
   totalTitle: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: "700",
-    color: "#94a3b8",
+    color: SEMART_COLORS.muted,
     textTransform: "uppercase",
   },
   totalValue: {
-    fontSize: 18,
+    ...TABULAR_NUMS,
+    fontSize: 19,
     fontWeight: "900",
-    color: "#f65a0a",
+    color: SEMART_COLORS.orange,
   },
   checkoutBtn: {
-    backgroundColor: "#f65a0a",
-    borderRadius: 14,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    backgroundColor: SEMART_COLORS.orange,
+    borderRadius: RADII.md + 2,
+    paddingHorizontal: 22,
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
   checkoutBtnText: {
-    color: "#ffffff",
-    fontSize: 13,
+    color: SEMART_COLORS.white,
+    fontSize: 13.5,
     fontWeight: "900",
     letterSpacing: 0.5,
   },

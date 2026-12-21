@@ -1,8 +1,13 @@
+import type { CodMethod } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
+import { postCash } from "@/lib/accounts/cashbook";
 import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
-import type { OrderStatus } from "@prisma/client";
+import { canTransitionOrder, isOrderStatus } from "@/lib/orders/stateMachine";
+import { releaseDeliverySlotAtomic } from "@/lib/deliverySlots";
+import { sendOrderStatusPush } from "@/lib/push/expoPush";
+import { logger } from "@/lib/logger";
 
 export const maxDuration = 30;
 
@@ -17,40 +22,156 @@ export async function PATCH(
     const actorId = authCheck.user!.id;
 
     const { id } = await params;
-    const body = await request.json();
-    const {
-      status,
-      note,
-      markPrinted,
-    }: { status?: OrderStatus; note?: string; markPrinted?: boolean } = body;
+    const body = await request.json().catch(() => null);
+    const { status, note, markPrinted } = body ?? {};
 
-    if (!status && !markPrinted) {
+    if ((status === undefined && markPrinted !== true) ||
+        (status !== undefined && !isOrderStatus(status)) ||
+        (note != null && typeof note !== "string")) {
       return NextResponse.json(
-        { error: "Status or markPrinted is required" },
+        { error: "A valid status or markPrinted is required" },
         { status: 400 }
       );
     }
 
-    const order = await db.order.findUnique({
-      where: { id },
-      include: { items: true },
-    });
+    const result = await db.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id },
+        include: { items: true },
+      });
+      if (!order) return { error: "Order not found", status: 404 };
 
-    if (!order) {
-      return NextResponse.json({ error: "Order not found" }, { status: 404 });
-    }
+      if (status === "CANCELLED" && order.channel === "POS" && order.shiftId) {
+        return { error: "Use the POS void endpoint to cancel this invoice", status: 409 };
+      }
 
-    const isDelivered = status === "DELIVERED";
-    const isCancelled = status === "CANCELLED";
+      if (status !== undefined) {
+        if (!canTransitionOrder(order.status, status)) {
+          return { error: `Cannot move order from ${order.status} to ${status}`, status: 409 };
+        }
+        const { count } = await tx.order.updateMany({
+          where: { id, status: order.status },
+          data: { status },
+        });
+        if (count === 0) return { error: "Order status changed concurrently", status: 409 };
+      }
 
-    const updatedOrder = await db.$transaction(async (tx) => {
-      // If order is cancelled, restore product stock, refund/reverse tokens, and revert coupon
-      // Strictly idempotent: only restores stock if the order was not already cancelled!
-      if (isCancelled && order.status !== "CANCELLED") {
+      if (status === "OUT_FOR_DELIVERY") {
+        await tx.deliveryAssignment.updateMany({ where: { orderId: id, pickedUpAt: null }, data: { pickedUpAt: new Date() } });
+      }
+
+      const isDelivered = status === "DELIVERED";
+      const isCancelled = status === "CANCELLED";
+      const deliveredAt = isDelivered ? new Date() : undefined;
+
+      if (isDelivered) {
+        const assignment = await tx.deliveryAssignment.findUnique({ where: { orderId: id } });
+        const uncollected = order.paymentStatus !== "COLLECTED" && order.total > 0;
+        const collectedPayment = uncollected
+          ? await tx.payment.findFirst({ where: { orderId: id, status: "COLLECTED" }, select: { id: true } })
+          : null;
+
+        if (assignment) {
+          if (!assignment.deliveredAt) {
+            const amount = uncollected ? order.total : 0;
+            const codMethod: CodMethod = order.paymentMethod === "UPI" ? "UPI" : "CASH";
+            if (amount > 0 && !collectedPayment) {
+              await tx.payment.create({
+                data: {
+                  orderId: id,
+                  amount,
+                  method: codMethod,
+                  status: "COLLECTED",
+                  tenderedAmount: codMethod === "CASH" ? amount : null,
+                  changeAmount: codMethod === "CASH" ? 0 : null,
+                  notes: "Delivered; marked by admin",
+                  recordedById: actorId,
+                  paidAt: deliveredAt,
+                },
+              });
+              if (codMethod === "UPI") {
+                await postCash(tx, {
+                  account: "UPI",
+                  direction: "IN",
+                  type: "SALE",
+                  amount,
+                  category: "online-cod",
+                  note: `UPI COD ${order.orderNumber}`,
+                  ref: { type: "ORDER", id },
+                  actorId,
+                });
+              }
+            }
+            // Cash stays on the rider's COD tally until counter records the deposit.
+            await tx.deliveryAssignment.update({
+              where: { orderId: id },
+              data: {
+                deliveredAt,
+                codCollected: amount,
+                codMethod: amount > 0 ? codMethod : null,
+                pickedUpAt: assignment.pickedUpAt ?? deliveredAt,
+              },
+            });
+          }
+        } else if (uncollected) {
+          // Counter pickup (no DeliveryAssignment): record Payment + CashbookEntry.
+          // Posts to CASH_DRAWER on the actor's/any open shift if one exists, otherwise CASH_DRAWER without a shift.
+          if (!collectedPayment) {
+            await tx.payment.create({
+              data: {
+                orderId: id,
+                amount: order.total,
+                method: order.paymentMethod,
+                status: "COLLECTED",
+                recordedById: actorId,
+                paidAt: deliveredAt,
+              },
+            });
+          }
+          if (order.paymentMethod === "UPI") {
+            await postCash(tx, {
+              account: "UPI",
+              direction: "IN",
+              type: "SALE",
+              amount: order.total,
+              category: "online-cod",
+              note: `Counter UPI ${order.orderNumber}`,
+              ref: { type: "ORDER", id },
+              actorId,
+            });
+          } else {
+            let openShift = await tx.shift.findFirst({
+              where: { status: "OPEN", cashierId: actorId },
+              orderBy: { openedAt: "desc" },
+              select: { id: true },
+            });
+            if (!openShift) {
+              openShift = await tx.shift.findFirst({
+                where: { status: "OPEN" },
+                orderBy: { openedAt: "desc" },
+                select: { id: true },
+              });
+            }
+            await postCash(tx, {
+              account: "CASH_DRAWER",
+              direction: "IN",
+              type: "SALE",
+              amount: order.total,
+              category: "online-cod",
+              note: `Counter COD ${order.orderNumber}`,
+              ref: { type: "ORDER", id },
+              shiftId: openShift?.id,
+              actorId,
+            });
+          }
+        }
+      }
+
+      if (isCancelled) {
         // 1. Restore product stock atomically
         const validItems = order.items
           .filter((item) => Boolean(item.productId))
-          .map((item) => ({ productId: item.productId!, quantity: item.quantity }));
+          .map((item) => ({ productId: item.productId!, qtyMilli: item.qtyMilli }));
         if (validItems.length > 0) {
           await restoreInventoryAtomic(tx, validItems, {
             referenceId: order.id,
@@ -94,15 +215,19 @@ export async function PATCH(
             data: { usedCount: { decrement: 1 } },
           });
         }
+
+        // 5. Release booked delivery slot if any
+        if (order.deliverySlotId) {
+          await releaseDeliverySlotAtomic(tx, order.deliverySlotId);
+        }
       }
 
-      return await tx.order.update({
+      const updatedOrder = await tx.order.update({
         where: { id },
         data: {
-          ...(status && { status }),
-          ...(markPrinted && { printedAt: new Date() }),
+          ...(markPrinted === true && { printedAt: new Date() }),
           ...(isDelivered && {
-            deliveredAt: new Date(),
+            deliveredAt,
             paymentStatus: "COLLECTED",
           }),
           ...(isCancelled && {
@@ -112,6 +237,7 @@ export async function PATCH(
             statusHistory: {
               create: {
                 status,
+                actorId,
                 note: note || `Status updated to ${status} by ${userRole.toLowerCase()}`,
               },
             },
@@ -122,9 +248,28 @@ export async function PATCH(
           statusHistory: { orderBy: { at: "asc" } },
         },
       });
+      return { order: updatedOrder };
     });
 
-    return NextResponse.json({ order: updatedOrder });
+    if (result.error) return NextResponse.json({ error: result.error }, { status: result.status });
+
+    if (
+      status &&
+      result.order &&
+      result.order.channel !== "POS" &&
+      result.order.userId
+    ) {
+      void sendOrderStatusPush({
+        orderId: result.order.id,
+        orderNumber: result.order.orderNumber,
+        userId: result.order.userId,
+        status,
+      }).catch((err) => {
+        logger.error({ err, orderId: result.order.id }, "Order status push failed");
+      });
+    }
+
+    return NextResponse.json({ order: result.order });
   } catch (error) {
     console.error("PATCH /api/admin/orders/[id]/status error:", error);
     return NextResponse.json(

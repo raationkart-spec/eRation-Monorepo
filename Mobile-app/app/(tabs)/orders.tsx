@@ -1,14 +1,15 @@
-import React, { useState } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
   StyleSheet,
   SafeAreaView,
-  ScrollView,
+  FlatList,
   TouchableOpacity,
   Platform,
   StatusBar,
   Alert,
+  RefreshControl,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,84 +17,171 @@ import { Package, ChevronRight, RotateCcw } from "lucide-react-native";
 
 import { useShopStore } from "../../store/useShopStore";
 import { useAuthStore } from "../../store/useAuthStore";
+import { OrderListSkeleton } from "../../components/Skeleton";
 import { api } from "../../lib/api";
 import { reorderToCart } from "../../lib/reorder";
 import { ORDER_STATUS_CONFIG, formatMoney, formatDate } from "../../lib/format";
+import { SEMART_COLORS, SPACING, RADII, SHADOWS, TABULAR_NUMS } from "../../lib/theme";
 import type { Order, OrderStatus } from "../../lib/types";
 
 export default function OrdersScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const user = useAuthStore((s) => s.user);
+  const authToken = useAuthStore((s) => s.authToken);
   const orders = useShopStore((s) => s.orders);
-  const addOrder = useShopStore((s) => s.addOrder);
+
   const [filter, setFilter] = useState<"ALL" | "ACTIVE" | "DELIVERED" | "CANCELLED">("ALL");
   const [reorderingId, setReorderingId] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
-  const handleReorder = async (order: Order) => {
-    if (reorderingId) return;
-    setReorderingId(order.id);
-    try {
-      const { addedCount, skippedCount } = await reorderToCart(order);
-      if (addedCount === 0) {
-        Alert.alert(
-          "Items Unavailable",
-          "None of the items in this order are currently in stock."
-        );
-        return;
-      }
-      if (skippedCount > 0) {
-        Alert.alert(
-          "Added to Cart",
-          `Added ${addedCount} available item(s). ${skippedCount} item(s) were skipped because they are out of stock.`
-        );
-      }
-      router.push("/(tabs)/cart");
-    } finally {
-      setReorderingId(null);
-    }
-  };
-
-  const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
-
-  // Sync with server on load
-  React.useEffect(() => {
-    async function syncOrders() {
-      if (!user?.email && !user?.phone) return;
+  const handleReorder = useCallback(
+    async (order: Order) => {
+      if (reorderingId) return;
+      setReorderingId(order.id);
       try {
-        const serverOrders = await api.getOrders(user?.email, user?.phone);
-        if (Array.isArray(serverOrders) && serverOrders.length > 0) {
-          serverOrders.forEach((so) => {
-            if (so.items && so.items.length > 0) {
-              useShopStore.getState().upsertOrder(so);
-            }
-          });
+        const { addedCount, skippedCount } = await reorderToCart(order);
+        if (addedCount === 0) {
+          Alert.alert(
+            "Items Unavailable",
+            "None of the items in this order are currently in stock."
+          );
+          return;
         }
-      } catch (e) {
-        console.log("Error syncing orders:", e);
+        if (skippedCount > 0) {
+          Alert.alert(
+            "Added to Cart",
+            `Added ${addedCount} available item(s). ${skippedCount} item(s) were skipped because they are out of stock.`
+          );
+        }
+        router.push("/(tabs)/cart");
+      } finally {
+        setReorderingId(null);
       }
+    },
+    [reorderingId, router]
+  );
+
+  const topPadding = Math.max(
+    insets.top,
+    Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12
+  );
+
+  const syncOrders = useCallback(async () => {
+    if (!authToken) return;
+    setSyncing(true);
+    try {
+      const serverOrders = await api.getOrders(authToken);
+      if (Array.isArray(serverOrders) && serverOrders.length > 0) {
+        serverOrders.forEach((so) => {
+          if (so.items && so.items.length > 0) {
+            useShopStore.getState().upsertOrder(so);
+          }
+        });
+      }
+    } catch (e) {
+      console.log("Error syncing orders:", e);
+    } finally {
+      setSyncing(false);
     }
+  }, [authToken]);
+
+  React.useEffect(() => {
     syncOrders();
-  }, [user?.email, user?.phone]);
+  }, [syncOrders]);
 
-  // Filter out any broken 0-item ghost orders from previous sessions
-  const validOrders = orders.filter((o) => o.items && o.items.length > 0);
+  const validOrders = useMemo(
+    () => orders.filter((o) => o.items && o.items.length > 0),
+    [orders]
+  );
 
-  const filteredOrders = validOrders.filter((o) => {
-    if (filter === "ACTIVE")
-      return o.status !== "DELIVERED" && o.status !== "CANCELLED";
-    if (filter === "DELIVERED") return o.status === "DELIVERED";
-    if (filter === "CANCELLED") return o.status === "CANCELLED";
-    return true;
-  });
+  const filteredOrders = useMemo(
+    () =>
+      validOrders.filter((o) => {
+        if (filter === "ACTIVE")
+          return o.status !== "DELIVERED" && o.status !== "CANCELLED";
+        if (filter === "DELIVERED") return o.status === "DELIVERED";
+        if (filter === "CANCELLED") return o.status === "CANCELLED";
+        return true;
+      }),
+    [validOrders, filter]
+  );
+
+  const renderOrder = useCallback(
+    ({ item: order }: { item: Order }) => {
+      const statusConfig =
+        ORDER_STATUS_CONFIG[order.status as OrderStatus] || ORDER_STATUS_CONFIG.PLACED;
+      const itemCount = order.items.length;
+
+      return (
+        <TouchableOpacity
+          style={styles.orderCard}
+          onPress={() => router.push(`/order-details/${order.id}`)}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={`Order ${order.orderNumber}, ${statusConfig.label}, total ${formatMoney(order.total)}`}
+        >
+          <View style={styles.orderHeader}>
+            <View>
+              <Text style={styles.orderNum}>Order #{order.orderNumber}</Text>
+              <Text style={styles.orderDate}>{formatDate(order.createdAt)}</Text>
+            </View>
+
+            <View style={[styles.statusBadge, { backgroundColor: statusConfig.bg }]}>
+              <View style={[styles.statusDot, { backgroundColor: statusConfig.dot }]} />
+              <Text style={[styles.statusText, { color: statusConfig.text }]}>
+                {statusConfig.label}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.orderDetailsRow}>
+            <View>
+              <Text style={styles.itemsCount}>
+                {itemCount} {itemCount === 1 ? "Item" : "Items"}
+              </Text>
+              <Text style={styles.paymentMethodText}>
+                {order.paymentMethod === "COD"
+                  ? "Cash / UPI at door"
+                  : `Paid via ${order.paymentMethod}`}
+              </Text>
+            </View>
+
+            <View style={styles.totalWrapper}>
+              <TouchableOpacity
+                style={styles.reorderBtn}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  handleReorder(order);
+                }}
+                disabled={reorderingId === order.id}
+                activeOpacity={0.8}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Reorder items from order ${order.orderNumber}`}
+              >
+                <RotateCcw size={12} color={SEMART_COLORS.orange} />
+                <Text style={styles.reorderText}>
+                  {reorderingId === order.id ? "Adding..." : "Reorder"}
+                </Text>
+              </TouchableOpacity>
+              <Text style={styles.totalText}>{formatMoney(order.total)}</Text>
+              <ChevronRight size={16} color={SEMART_COLORS.subtle} />
+            </View>
+          </View>
+        </TouchableOpacity>
+      );
+    },
+    [handleReorder, reorderingId, router]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
-        <Package size={20} color="#ea580c" />
+        <Package size={20} color={SEMART_COLORS.orange} />
         <Text style={styles.headerTitle}>Your Orders ({validOrders.length})</Text>
       </View>
-
 
       {/* Filter Chips */}
       <View style={styles.filterRow}>
@@ -103,6 +191,9 @@ export default function OrdersScreen() {
             style={[styles.filterChip, filter === f && styles.filterChipActive]}
             onPress={() => setFilter(f)}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === f }}
+            accessibilityLabel={`Filter orders: ${f}`}
           >
             <Text style={[styles.filterText, filter === f && styles.filterTextActive]}>
               {f}
@@ -111,82 +202,43 @@ export default function OrdersScreen() {
         ))}
       </View>
 
-      {filteredOrders.length === 0 ? (
+      {syncing && validOrders.length === 0 ? (
+        <OrderListSkeleton count={4} />
+      ) : filteredOrders.length === 0 ? (
         <View style={styles.emptyContainer}>
           <View style={styles.emptyIconCircle}>
-            <Package size={40} color="#ea580c" />
+            <Package size={40} color={SEMART_COLORS.orange} />
           </View>
-          <Text style={styles.emptyTitle}>No orders found</Text>
+          <Text style={styles.emptyTitle}>
+            {filter === "ALL" ? "Abhi tak koi order nahi" : `No ${filter.toLowerCase()} orders`}
+          </Text>
           <Text style={styles.emptySubtitle}>
-            When you place orders, they will appear here with live tracking.
+            Jab aap order place karoge, uski live tracking yahan dikhegi.
           </Text>
           <TouchableOpacity
             style={styles.shopBtn}
             onPress={() => router.push("/(tabs)")}
+            accessibilityRole="button"
+            accessibilityLabel="Browse products"
           >
             <Text style={styles.shopBtnText}>BROWSE PRODUCTS</Text>
           </TouchableOpacity>
         </View>
       ) : (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          {filteredOrders.map((order) => {
-            const statusConfig = ORDER_STATUS_CONFIG[order.status as OrderStatus];
-            const itemCount = order.items.reduce((acc, i) => acc + i.quantity, 0);
-
-            return (
-              <TouchableOpacity
-                key={order.id}
-                style={styles.orderCard}
-                onPress={() => router.push(`/order-details/${order.id}`)}
-                activeOpacity={0.8}
-              >
-                <View style={styles.orderHeader}>
-                  <View>
-                    <Text style={styles.orderNum}>Order #{order.orderNumber}</Text>
-                    <Text style={styles.orderDate}>{formatDate(order.createdAt)}</Text>
-                  </View>
-
-                  <View style={[styles.statusBadge, { backgroundColor: statusConfig.bg }]}>
-                    <View style={[styles.statusDot, { backgroundColor: statusConfig.dot }]} />
-                    <Text style={[styles.statusText, { color: statusConfig.text }]}>
-                      {statusConfig.label}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.orderDetailsRow}>
-                  <View>
-                    <Text style={styles.itemsCount}>
-                      {itemCount} {itemCount === 1 ? "Item" : "Items"}
-                    </Text>
-                    <Text style={styles.paymentMethodText}>Paid via {order.paymentMethod}</Text>
-                  </View>
-
-                  <View style={styles.totalWrapper}>
-                    <TouchableOpacity
-                      style={styles.reorderBtn}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        handleReorder(order);
-                      }}
-                      disabled={reorderingId === order.id}
-                      activeOpacity={0.8}
-                    >
-                      <RotateCcw size={12} color="#f65a0a" />
-                      <Text style={styles.reorderText}>
-                        {reorderingId === order.id ? "Adding..." : "Reorder"}
-                      </Text>
-                    </TouchableOpacity>
-                    <Text style={styles.totalText}>{formatMoney(order.total)}</Text>
-                    <ChevronRight size={16} color="#94a3b8" />
-                  </View>
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        <FlatList
+          data={filteredOrders}
+          keyExtractor={(item) => item.id}
+          renderItem={renderOrder}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={syncing}
+              onRefresh={syncOrders}
+              colors={[SEMART_COLORS.orange]}
+            />
+          }
+        />
       )}
     </SafeAreaView>
   );
@@ -195,50 +247,51 @@ export default function OrdersScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#f8fafc",
+    backgroundColor: SEMART_COLORS.surface,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#ffffff",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    backgroundColor: SEMART_COLORS.white,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
     borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
+    borderBottomColor: SEMART_COLORS.line,
   },
   headerTitle: {
     fontSize: 16,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   filterRow: {
     flexDirection: "row",
-    paddingHorizontal: 12,
+    paddingHorizontal: SPACING.md,
     paddingVertical: 10,
     gap: 8,
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
     borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
+    borderBottomColor: SEMART_COLORS.borderLight,
   },
   filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: "#f1f5f9",
+    paddingHorizontal: 14,
+    minHeight: 34,
+    justifyContent: "center",
+    borderRadius: RADII.pill,
+    backgroundColor: SEMART_COLORS.borderLight,
   },
   filterChipActive: {
-    backgroundColor: "#fff7ed",
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
     borderWidth: 1,
-    borderColor: "#ea580c",
+    borderColor: SEMART_COLORS.orange,
   },
   filterText: {
     fontSize: 11,
     fontWeight: "800",
-    color: "#64748b",
+    color: SEMART_COLORS.muted,
   },
   filterTextActive: {
-    color: "#ea580c",
+    color: SEMART_COLORS.orange,
   },
   emptyContainer: {
     flex: 1,
@@ -247,48 +300,53 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   emptyIconCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: "#fff7ed",
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.orangeSoftBorder,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 16,
+    marginBottom: SPACING.lg,
   },
   emptyTitle: {
     fontSize: 18,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   emptySubtitle: {
-    fontSize: 12,
-    color: "#64748b",
+    fontSize: 13,
+    color: SEMART_COLORS.muted,
     textAlign: "center",
-    marginTop: 4,
+    marginTop: 6,
     marginBottom: 20,
+    lineHeight: 19,
   },
   shopBtn: {
-    backgroundColor: "#ea580c",
-    borderRadius: 12,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    backgroundColor: SEMART_COLORS.orange,
+    borderRadius: RADII.md,
+    paddingHorizontal: 22,
+    minHeight: 46,
+    justifyContent: "center",
   },
   shopBtnText: {
-    color: "#ffffff",
-    fontSize: 12,
+    color: SEMART_COLORS.white,
+    fontSize: 12.5,
     fontWeight: "900",
   },
   scrollContent: {
-    padding: 12,
-    paddingBottom: 40,
+    padding: SPACING.md,
+    paddingBottom: 90,
   },
   orderCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
+    backgroundColor: SEMART_COLORS.white,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: SEMART_COLORS.line,
     padding: 14,
-    marginBottom: 12,
+    marginBottom: SPACING.md,
+    ...SHADOWS.card,
   },
   orderHeader: {
     flexDirection: "row",
@@ -296,22 +354,23 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
   },
   orderNum: {
-    fontSize: 14,
+    ...TABULAR_NUMS,
+    fontSize: 14.5,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   orderDate: {
     fontSize: 11,
-    color: "#94a3b8",
+    color: SEMART_COLORS.muted,
     marginTop: 2,
   },
   statusBadge: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 8,
+    gap: 5,
+    paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 12,
-    gap: 4,
+    borderRadius: RADII.pill,
   },
   statusDot: {
     width: 6,
@@ -319,12 +378,12 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   statusText: {
-    fontSize: 10,
-    fontWeight: "900",
+    fontSize: 10.5,
+    fontWeight: "800",
   },
   divider: {
     height: 1,
-    backgroundColor: "#f1f5f9",
+    backgroundColor: SEMART_COLORS.borderLight,
     marginVertical: 10,
   },
   orderDetailsRow: {
@@ -333,13 +392,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   itemsCount: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "800",
-    color: "#334155",
+    color: SEMART_COLORS.slate700,
   },
   paymentMethodText: {
-    fontSize: 10,
-    color: "#94a3b8",
+    fontSize: 11,
+    color: SEMART_COLORS.muted,
+    marginTop: 1,
   },
   totalWrapper: {
     flexDirection: "row",
@@ -350,21 +410,22 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#fff8f3",
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
     borderWidth: 1,
-    borderColor: "#fac9ad",
-    borderRadius: 10,
+    borderColor: SEMART_COLORS.orangeSoftBorder,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: 32,
+    borderRadius: RADII.sm,
   },
   reorderText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: "800",
-    color: "#f65a0a",
+    color: SEMART_COLORS.orange,
   },
   totalText: {
-    fontSize: 15,
+    ...TABULAR_NUMS,
+    fontSize: 15.5,
     fontWeight: "900",
-    color: "#f65a0a",
+    color: SEMART_COLORS.navy,
   },
 });

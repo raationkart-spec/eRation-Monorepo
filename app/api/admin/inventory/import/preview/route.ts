@@ -1,5 +1,6 @@
+import { MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 import { parsePOSWorkbook } from "@/lib/inventory/parser";
 
@@ -8,23 +9,8 @@ export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth();
-    const allowTestHeaders = process.env.NODE_ENV === "test";
-    const role =
-      (session?.user as any)?.role ||
-      (allowTestHeaders ? request.headers.get("x-user-role") : null);
-    const isAuth = Boolean(
-      session?.user ||
-        (allowTestHeaders && (request.headers.get("x-user-id") || request.headers.get("x-user-role")))
-    );
-
-    if (!isAuth) {
-      return NextResponse.json({ error: "Unauthorized: Authentication required" }, { status: 401 });
-    }
-
-    if (role !== "ADMIN" && role !== "MANAGER") {
-      return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
-    }
+    const authCheck = await assertAuthorizedRoles(["ADMIN", "MANAGER"]);
+    if (!authCheck.authorized) return authCheck.response!;
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
@@ -61,7 +47,7 @@ export async function POST(request: NextRequest) {
         itemCode: true,
         mrp: true,
         price: true,
-        stockQty: true,
+        stockMilli: true,
         isActive: true,
       },
     });
@@ -74,13 +60,18 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const previewResult = parsePOSWorkbook(buffer, fileName, existingProducts, priorImports);
+    // The workbook represents an absolute count. Preserve the stored fraction when comparing it.
+    const currentCounts = existingProducts.map((product) => ({
+      ...product,
+      stockQty: product.stockMilli / MILLI_PER_UNIT,
+    }));
+    const previewResult = parsePOSWorkbook(buffer, fileName, currentCounts, priorImports);
 
     return NextResponse.json(previewResult);
   } catch (error: any) {
     console.error("POST /api/admin/inventory/import/preview error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to process spreadsheet preview" },
+      { error: "Failed to process spreadsheet preview" },
       { status: 500 }
     );
   }

@@ -1,3 +1,5 @@
+import { toStockMilli, withLegacyStock } from "@/lib/inventory/quantity";
+import { withLegacyMovement } from "@/lib/inventory/ledger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
@@ -23,7 +25,7 @@ export async function POST(request: NextRequest) {
     if (!authCheck.authorized) return authCheck.response!;
 
     const body = await request.json();
-    const { productId, delta, type, reason } = body || {};
+    const { productId, delta, deltaMilli, type, reason } = body || {};
 
     if (!ALLOWED_TYPES.has(type)) {
       return NextResponse.json(
@@ -32,13 +34,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const parsedDelta = Number(delta);
+    const parsedDelta = toStockMilli(deltaMilli, delta);
     const result = await runWithTransactionRetry(async () => {
       return await db.$transaction(
         async (tx) => {
           return await adjustProductStockAtomic(tx, {
             productId: String(productId || ""),
-            delta: parsedDelta,
+            deltaMilli: parsedDelta,
             type,
             reason: String(reason || ""),
             actorId: authCheck.user!.id,
@@ -48,10 +50,11 @@ export async function POST(request: NextRequest) {
       );
     });
 
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json({ product: withLegacyStock(result.product), movement: withLegacyMovement(result.movement) }, { status: 200 });
   } catch (error: any) {
     const msg = String(error?.message || "");
     if (
+      error instanceof RangeError ||
       msg.includes("required") ||
       msg.includes("must be") ||
       msg.includes("exceeds maximum") ||

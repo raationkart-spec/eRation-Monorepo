@@ -11,7 +11,8 @@ export type OrderStatus =
 
 export type PaymentStatus = "PENDING" | "COLLECTED" | "FAILED" | "REFUNDED";
 export type PaymentMethod = "COD" | "RAZORPAY" | "UPI";
-export type Role = "CUSTOMER" | "ADMIN";
+export type Role = "CUSTOMER" | "ADMIN" | "MANAGER" | "CASHIER" | "RIDER";
+export type ProductUom = "PCS" | "KG" | "G" | "L" | "ML" | "PACK" | "BOX" | "DOZEN";
 
 export interface Category {
   id: string;
@@ -35,6 +36,11 @@ export interface Product {
   price: number; // paise
   stockQty?: number;
   lowStockThreshold?: number;
+  uom?: ProductUom;
+  isLoose?: boolean;
+  qtyStepMilli?: number;
+  stockMilli?: number;
+  lowStockMilli?: number;
   emoji?: string;
   imageUrl?: string | null;
   imageUrls?: string[];
@@ -139,6 +145,8 @@ export interface OrderItem {
   price: number;
   mrp: number;
   quantity: number;
+  /** Integer milli-units for loose items (0.250 kg = 250). Server prefers this over quantity. */
+  qtyMilli?: number;
   subtotal: number;
 }
 
@@ -174,6 +182,40 @@ export interface Order {
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
+  deliverySlotId?: string | null;
+  deliverySlot?: {
+    id: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+  } | null;
+}
+
+export interface DeliverySlot {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  capacity: number;
+  bookedCount: number;
+  availableCount: number;
+  isActive: boolean;
+}
+
+export interface SavedListItem {
+  id: string;
+  listId: string;
+  productId: string;
+  qtyMilli: number;
+  product: Product | null;
+}
+
+export interface SavedList {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  items: SavedListItem[];
+  updatedAt: string;
 }
 
 export interface User {

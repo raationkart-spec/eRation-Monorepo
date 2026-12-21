@@ -166,3 +166,28 @@ model Product {
 > [!IMPORTANT]
 > **Documentation Maintenance Rule**:
 > Any change to POS workbook formats, column mappings, barcode policies, or stock validation rules must be documented in this specification and recorded in `docs/CHANGELOG.md` in the same pull request.
+
+---
+
+## 8. Spec v2: item master columns and Vyapar / Marg / Busy exports
+
+The importer (`lib/inventory/parser.ts`) accepts these optional columns in addition to §2. Header matching is case-insensitive; the first alias in the list that is present wins.
+
+| Field | Accepted headers | Notes |
+| :--- | :--- | :--- |
+| Item name | `Item name*`, `Item Name`, `Product Name`, `Item`, `Particulars` | |
+| Item code | `Item code`, `Product Code`, `Item No`, `SKU`, `Code`, `Barcode` | `Barcode` is the item code only when no other code column exists |
+| Extra barcodes | `Barcode(s)`, `EAN`, `Alternate Barcode` | comma, semicolon or pipe separated; leading zeros kept; codes owned by another product are skipped |
+| MRP | `Default MRP`, `MRP`, `Maximum Retail Price` | |
+| Sale price | `Sale Price`, `Sale Rate`, `Selling Price`, `Rate`, `Price` | |
+| Cost | `Purchase Price`, `Pur Rate`, `Purchase Rate`, `Cost Price`, `Cost` | sets `costPrice`; also `avgCost` on newly created items |
+| Stock | `Current stock quantity`, `Opening Stock`, `Closing Stock`, `Op. Stock` | decimals are kept (milli-units) for loose items |
+| Unit | `Unit`, `UOM`, `Base Unit` | mapped to PCS/KG/G/L/ML/PACK/BOX/DOZEN (`Ltr`, `Gm`, `Nos`, `Pkt` ... understood) |
+| Loose | `Loose`, `Sold Loose` | `Yes/Y/True/1` |
+| Reorder level | `Reorder Level`, `Minimum Stock Quantity`, `Min Stock` | units |
+| Rack | `Rack`, `Item Location`, `Location`, `Shelf` | |
+| Category | `Category`, `Item Group`, `Group` | matched to a category by slug or name, else the default category |
+
+Rows that carry any of the optional columns are never reported as `SKIP` (their extra fields may differ). Stock still changes only through `EXCEL_IMPORT` ledger movements.
+
+Export: `GET /api/admin/products/export` downloads the whole item master as `.xlsx` with headers the importer reads back (round-trip tested).

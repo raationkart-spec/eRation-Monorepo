@@ -13,7 +13,20 @@ erDiagram
     USER ||--o{ ADDRESS : "saves delivery addresses"
     USER ||--o{ ORDER : "places"
     CATEGORY ||--o{ PRODUCT : "classifies"
+    PRODUCT ||--o{ PRODUCT_BARCODE : "scans as"
+    PRODUCT ||--o{ BATCH : "tracked by lot"
+    PRODUCT ||--o{ STOCK_MOVEMENT : "reconciles"
     PRODUCT ||--o{ ORDER_ITEM : "ordered in"
+    PARTY ||--o{ PARTY_LEDGER_ENTRY : "has entries"
+    PARTY ||--o{ PURCHASE : "supplies"
+    PURCHASE ||--o{ PURCHASE_ITEM : "contains"
+    PURCHASE ||--o{ PURCHASE_RETURN : "has returns"
+    PURCHASE_RETURN ||--o{ PURCHASE_RETURN_ITEM : "contains"
+    PARTY |o--o{ ORDER : "billed to"
+    TERMINAL ||--o{ SHIFT : "opens"
+    SHIFT |o--o{ ORDER : "records"
+    SHIFT |o--o{ CASHBOOK_ENTRY : "records"
+    ORDER ||--o{ PAYMENT : "collects"
     PRODUCT ||--o{ FLASH_DEAL : "featured in"
     PRODUCT ||--o{ BUNDLE_ITEM : "bundled into"
     BUNDLE ||--o{ BUNDLE_ITEM : "contains"
@@ -28,7 +41,9 @@ erDiagram
         datetime emailVerified
         string image
         string phone UK
-        Role role "CUSTOMER | ADMIN"
+        Role role "CUSTOMER | ADMIN | CASHIER | MANAGER"
+        string[] permissions
+        string posPinHash
         int tokenBalance "loyalty coins"
         datetime createdAt
         datetime updatedAt
@@ -57,8 +72,15 @@ erDiagram
         string barcodeSymbology "CODE128 | EAN13"
         int mrp "paise"
         int price "paise"
-        int stockQty "signed integer (negative values represent dark-store shortages)"
-        int lowStockThreshold "default: 5"
+        int stockMilli "signed milli-units"
+        int openingStockMilli "reconciliation baseline"
+        int lowStockMilli "default 5000"
+        UnitOfMeasure uom
+        boolean isLoose
+        int qtyStepMilli
+        int costPrice "paise"
+        int avgCost "paise"
+        string storeId
         string emoji
         string imageUrl
         string[] tags
@@ -69,7 +91,12 @@ erDiagram
 
     ORDER {
         string id PK
-        string orderNumber UK "e.g. QC-7340-9281"
+        string orderNumber UK "internal tracking"
+        string invoiceNumber UK "financial-year invoice"
+        string partyId FK
+        string shiftId FK
+        int cashTendered "paise"
+        int changeGiven "paise"
         string userId FK "nullable for guest checkout"
         string customerName
         string customerPhone
@@ -101,7 +128,9 @@ erDiagram
         string emoji
         int price "paise"
         int mrp "paise"
-        int quantity
+        int quantity "legacy rounded-up units"
+        int qtyMilli "sold quantity"
+        string batchId FK
         int subtotal "paise"
     }
 
@@ -212,84 +241,37 @@ Where:
 
 ## 4. Stock & Inventory Semantics
 
-### Physical Retail vs. Digital Stock Semantics
-In grocery retail operations (and specifically in the POS/ERP Excel exports), stock levels represent physical dark-store counts:
-1. **Positive Stock (`stockQty > 0`)**: Available physical inventory for picking.
-2. **Zero Stock (`stockQty == 0`)**: Item is out of stock. Storefronts display "Out of Stock" badges and disable increment buttons.
-3. **Negative Stock (`stockQty < 0`, e.g. `-1`, `-3`, `-89`)**: **Valid physical retail shortage / oversold state**. This occurs when items are physically sold at the counter before being entered into the ERP, or damaged/written off.
-   > [!CAUTION]
-   > **Never Coerce Negatives to Zero**: Bulk import parsers must **preserve signed negative stock values**. Coercing negative stock to zero masks physical shortages and corrupts inventory audits.
+Postgres stores physical stock in signed integer milli-units. For example, 1 piece is 1,000, and 0.375 kg is 375. Negative balances imported from retail files represent shortages. Storefront product responses expose `stockMilli`, `uom`, `isLoose`, and `qtyStepMilli` alongside `stockQty = floor(stockMilli / 1000)` for installed clients. The POS catalog also returns the barcode codes and pack multipliers. Whole-unit carts use the compatibility view.
 
-### Order Placement Inventory Decrement
-When an order is created via `POST /api/orders`:
-```typescript
-if (product.stockQty >= item.quantity) {
-  await tx.product.update({
-    where: { id: product.id },
-    data: { stockQty: { decrement: item.quantity } },
-  });
-}
-```
-*Current Implementation Note*: If `product.stockQty < item.quantity`, the current code does not decrement stock and does not throw an error (allowing overselling). A stricter transactional check is planned for production hardening.
+Checkout accepts legacy `quantity` or `qtyMilli`. Loose items require `qtyMilli` in multiples of their configured step. `OrderItem.qtyMilli` holds the sold quantity. `OrderItem.quantity` is rounded up for legacy screens. A line's selling price is per base unit and its subtotal is rounded half up to the nearest paise. The existing checkout routes require a batch-aware flow for products with `trackBatch` enabled.
 
-### Order Cancellation Rollback
-When an order is cancelled via `POST /api/orders/[id]/cancel`:
-1. **Inventory**: Restores stock for all order items:
-   `stockQty: { increment: item.quantity }`
-2. **Loyalty Tokens Refund**: If `tokensRedeemed > 0`, tokens are refunded to the customer account.
-3. **Earned Tokens Clawback**: If `tokensEarned > 0`, earned tokens from the order are deducted:
-   `newBalance = Math.max(0, currentBalance - tokensEarned)`
-4. **Coupon Usage**: Decrements `coupon.usedCount` if a coupon was used.
-5. **Payment Status**: Updated to `REFUNDED` if previously `COLLECTED`.
+POS and online checkout use conditional stock decrements. Sales, cancellations, admin stock edits and imports write `StockMovement.deltaMilli`, `beforeMilli` and `afterMilli` in the same transaction as the stock change. An import rollback reverses the import's delta, so stock sold after an import stays deducted. `Product.openingStockMilli` supplies the baseline for reconciliation.
 
----
+`ProductBarcode.code` is unique. Each row can represent a different pack quantity through `unitMultiplierMilli`. A pack price override is bounded by the scaled product MRP. `Product.barcode` is the deprecated primary mirror for existing clients. Product updates and import rollbacks synchronize the mirror's barcode row transactionally.
 
-## Product media and barcode fields
+`StockAudit` (`ALL | CATEGORY | RACK`, status `DRAFT | COUNTING | REVIEW | APPLIED | CANCELLED`) and `StockAuditLine` (`systemQtyMilliAtCount`, `countedQtyMilli`, unique on `[auditId, productId]`) record physical stock takes. `systemQtyMilliAtCount` snapshots `Product.stockMilli` when an item is first counted; applying the audit posts bulk `MANUAL_ADJUSTMENT` ledger rows for `countedQtyMilli - systemQtyMilliAtCount`, preserving sales made between count and apply.
 
-`Product.itemCode` is an optional unique POS identifier. When present, the admin product API stores the same normalized value in `barcode` and resolves its symbology; clearing the code clears all barcode fields. `Product.imageUrls` is the additive multi-image gallery field. Its first entry is the primary image and is synchronized to the legacy `imageUrl` field so existing cards, carts, and mobile list consumers remain compatible. Existing records with only `imageUrl` are treated as a one-image gallery.
+## 5. Retail documents and money ledgers
 
-## 5. Database Schema Migration & Deployment Procedures
+`DocumentSeries` allocates invoice numbers within the transaction that creates the invoice. The financial year starts on 1 April in Asia/Kolkata. Default prefixes are `SM` (POS), `SO` (online), `SR` (returns) and `PU` (purchases). Prefixes are configured on `StoreConfig` and fixed for a series once its financial year starts. The primary store uses the `default` config row. Additional stores use their store ID as the config ID and need distinct prefixes before issuing invoices because invoice numbers are globally unique. Offline reservations consume a committed number block. `Order.orderNumber` remains the tracking number.
 
-### Additive Migration Artifact
-The schema evolution adding POS `itemCode`, `barcode`, `barcodeSymbology`, and the `InventoryImport` audit model is packaged as a reviewable additive SQL script at:
-[`prisma/migrations/20260921000000_add_item_code_barcode_inventory_import/migration.sql`](file:///home/amann/Freelance/anishDa/quickcart/prisma/migrations/20260921000000_add_item_code_barcode_inventory_import/migration.sql)
+A POS sale locks the cashier's open shift and posts each tender in the invoice transaction. CASH posts the net of tendered cash and change to `CASH_DRAWER`. UPI posts to `UPI` and CARD to `BANK`. CREDIT posts a customer debit to the party ledger, and `Order.dueAmount` records the credit portion. `Payment.tenderedAmount` and `Payment.changeAmount` hold per-tender amounts. `Order.cashTendered` and `Order.changeGiven` hold their invoice totals. Legacy `OTHER` has no cashbook mapping. A zero-total sale has no cashbook movement.
 
-### Safe Production Deployment Steps
-1. **Preflight Backup**:
-   The store owner/DBA must create a point-in-time backup before updating the database:
-   ```bash
-   pg_dump "$DATABASE_URL" -Fc -f "quickcart_backup_$(date +%Y%m%d_%H%M%S).dump"
-   ```
-2. **Schema Update Options**:
-   - **Option 1 (`npx prisma db push`)**: The repository's standard mechanism for environments operating without the `_prisma_migrations` table. Because all new columns are nullable and the new table is standalone, `prisma db push` runs without risk of data loss.
-   - **Option 2 (Direct SQL Execution)**:
-     ```bash
-     psql "$DATABASE_URL" -f prisma/migrations/20260921000000_add_item_code_barcode_inventory_import/migration.sql
-     ```
-   - **Option 3 (Baseline Migration)**:
-     ```bash
-     npx prisma migrate resolve --applied 20260921000000_add_item_code_barcode_inventory_import
-     ```
+`OrderItem.subtotal` holds the gross line amount on a sale. `OrderItem.discount` holds the line discount. `OrderItem.billDiscount` holds its allocated share of the bill discount. `OrderItem.netAtSale` is the immutable refundable amount after allocating the signed round-off. It also reflects any audited short-change adjustment. Line UOM, quantity step, scanned barcode ID, and lot ID are retained. Product and batch stock are updated together. When an item spans lots, each lot becomes a separate invoice item and the amounts allocate exactly across them.
 
----
+A return is a positive-value `SALE_RETURN` document numbered in the return series. `Order.originalOrderId` identifies the sale and `OrderItem.originalLineId` identifies the sold line. The transaction conditionally increments the sold line's `returnedQtyMilli`. A return posts a `SALE_RETURN` restock, plus `DAMAGE_SHRINKAGE` for damaged goods, leaving sellable stock unchanged for the damaged quantity. It also posts `SALE_REFUND` money out or a `SALE_RETURN` khata credit. A void keeps the original document and stock, payment, cashbook and party entries. It sets the sale status to `CANCELLED`, marks its original payments `REFUNDED`, and writes compensating entries. `Payment.reversalOfId` and `CashbookEntry.reversalOfId` identify reversed entries and are unique.
 
-## 6. Current Implementation vs. Planned Implementation vs. Known Limitations
+`Shift` has a partial unique index allowing one open record per terminal. It stores opening denominations, counted denominations, and the immutable Z snapshot. X reports read the current shift. Pending terminal pairing codes are hashed, expire after ten minutes, and are consumed atomically for a hashed terminal token. `User.posPinFailures` and `User.posPinLockedUntil` track the lockout for the scrypt-hashed PIN.
 
-### Current Implementation
-- Strict integer paise representations across all tables (`Product`, `Order`, `OrderItem`, `StoreConfig`, `Coupon`).
-- Category foreign key relationship on `Product.categorySlug`.
-- Enhanced `Product` model with `itemCode String? @unique`, `barcode String?`, and `barcodeSymbology String?`.
-- Audit log model `InventoryImport` capturing SHA-256 idempotency hash, file metrics, and pre-import JSON snapshots.
-- Atomic concurrency guard in `POST /api/orders` rejecting orders when `stockQty < requestedQty`.
-- Role-based barcode endpoint (`GET /api/products/barcode/[code]`): Sanitized storefront view for customers vs rich warehouse view for admins.
+`StoreConfig.posMaxDiscountPercent` defaults to 20%, `shortChangeMaxWriteOff` defaults to 500 paise, and `posReturnWindowDays` defaults to 7 days. The existing `pettyPayoutMaxWithoutApproval` defaults to 5000 paise. See [POS API](POS_API.md) for the endpoint contracts.
 
-### Planned Implementation (Schema Evolution)
-- **Strict Stock Reservation**: Lock rows using `SELECT ... FOR UPDATE` during checkout to prevent race conditions on the last inventory units.
-- **Inventory Audit Log**: Introduce a `StockMovement` table tracking reasons for stock adjustments (`IMPORT`, `SALE`, `CANCEL_RESTOCK`, `DAMAGE_WRITE_OFF`, `MANUAL_ADJUSTMENT`).
+Party debits increase the balance, and credits decrease it. Record a nonzero opening party balance as an `OPENING` entry. Cashbook entries have a positive amount and an explicit direction. A shift's opening float is posted as an `OPENING` inflow to `CASH_DRAWER`, starting with `expectedCash = 0`. The cashbook helper updates expected drawer cash for each shift entry. For cashflow reports, the start is inclusive and the end is exclusive.
 
-### Known Limitations
-- **In-Memory Rate Limiting**: In-memory rate limiting map in `lib/rateLimit.ts` is isolate-local on Vercel and resets on cold starts. Upstash Redis is planned for distributed rate limiting.
-- **Single-Item Manual Stock Audits**: Manual stock adjustments on `/admin/products` update counts immediately without storing reason codes in an audit log.
+## 6. Migration and reconciliation
+
+Apply the retail-core migration using Prisma Migrate. The migration scales legacy quantities in place, backfills barcode rows and establishes the inventory opening balance. See [Deploy notes](DEPLOY_NOTES.md#retail-core-migration) for cutover steps and the populated-database verification script.
+
+Run `npx tsx scripts/reconcile.ts` against the intended database connection. It checks current stock against opening stock plus stock movements, party balances against posted entries, paid order totals against collected payments, returned quantities against return documents, and shift expected cash against cash drawer entries. POS payment reversals, tender cashbook balances and khata postings are also checked against their documents. The script runs in a read-only transaction and exits with status 1 on drift.
 
 ---
 
@@ -298,3 +280,21 @@ The schema evolution adding POS `itemCode`, `barcode`, `barcodeSymbology`, and t
 > [!IMPORTANT]
 > **Documentation Maintenance Rule**:
 > Any database migration, field addition, unit change, or inventory transaction logic adjustment must update this document and be recorded in `docs/CHANGELOG.md` in the same pull request.
+
+### Purchases and item master (P3-1, P3-5, P3-6)
+
+- `Purchase` is a draft until posted. Posting claims the row with `UPDATE ... WHERE status='DRAFT'` (idempotent), allocates the `PU` document number, writes `RESTOCK_PURCHASE` movements (paid + free qty), creates/increments `Batch` rows for `trackBatch` items, updates `avgCost` and `costPrice`, credits the supplier (`PURCHASE`) and, if paid now, debits the supplier (`PAYMENT_OUT`) and posts `PURCHASE_PAYMENT` OUT to the cash book.
+- `avgCost = round_half_up((oldQty*oldAvg + paidValue) / (oldQty + qty + freeQty))` in milli-units and paise; free quantity enters at zero cost. If `oldQty <= 0` the old term is dropped, so the new average is the net paid rate (spread over free qty when present). `costPrice` = latest net paid rate.
+- Cancelling a posted purchase and purchase returns remove stock with `PURCHASE_RETURN` movements and fail with 409 if the stock is no longer on hand. Cancel books reversing ledger/cash entries; a return books a supplier debit and an optional refund (`PAYMENT_IN` + `SUPPLIER_PAYMENT` IN). `avgCost` is not recomputed on reversals.
+- Party balance sign: `balance = Σdebit − Σcredit`; positive = the party owes the store (to receive), negative = the store owes the party (to pay).
+- Customer bills settled by payments-in are derived FIFO from the ledger (no per-bill allocation table).
+- `Product.rackLocation`, `Product.preferredSupplierId` (Party), `OPENING` stock movements (one per product).
+
+### Purchase orders, fulfilment and riders (P3-2, P5-5, P5-2)
+
+- `PurchaseOrder` (`PO/<fy>/<seq>` from `DocumentSeries` key `PO`) with `PurchaseOrderItem(qtyMilli, rate, receivedQtyMilli)`; status `DRAFT → SENT → PARTIAL → RECEIVED` or `CANCELLED`. "Receive" creates (or re-uses) a DRAFT `Purchase` with `purchaseOrderId` set and lines = outstanding qty. Posting or cancelling that purchase calls `syncPurchaseOrderReceipt`, which recomputes `receivedQtyMilli` from POSTED linked purchases and derives the PO status (idempotent).
+- Reorder suggestions (`lib/purchasing/reorder.ts`): a product is listed when `stockMilli <= reorderLevelMilli` or stock covers fewer than N days (default 7) of the 30-day average daily sales (non-cancelled `SALE` orders). Qty = `reorderQtyMilli`, else `ceil(avgDaily × (N + leadDays) − stock)` rounded up to the qty step. Grouped by `preferredSupplierId`.
+- `OrderItem.pickedQtyMilli` tracks scanning progress. Picking is allowed in PLACED/CONFIRMED only. Out-of-stock or short-weight reduces the line (0 removes it), restores stock with a `CANCEL_RESTORE` movement, recomputes subtotal, coupon, tokens earned and total (delivery/platform fee and token discount are kept, token discount is capped), and writes a "CALL CUSTOMER" status-history entry and order note.
+- `Role.RIDER`. `DeliveryAssignment` (one per order): `riderId`, `pickedUpAt`, `deliveredAt`, `codCollected`, `codMethod` (CASH/UPI), `depositedAt`, `depositShiftId`. Rider delivery creates a `Payment` (COLLECTED), moves the order to DELIVERED, and posts UPI to the cash book `UPI` account (`SALE` IN, ref `ORDER`). Cash is the rider's cash-in-hand: pending = Σ cash `codCollected` − Σ cashbook `RIDER_COD_DEPOSIT` entries with `refType='RIDER_DEPOSIT'`, `refId=riderId`. A deposit posts `RIDER_COD_DEPOSIT` IN to `CASH_DRAWER` (open shift if any) and marks fully covered assignments (oldest first) as deposited.
+- Report `rider-cod`: deliveries, cash/UPI collected and cash deposited in the range, plus pending as of now.
+- `GET /api/admin/orders/stream` is an SSE feed of new online orders (5 s DB poll, closes at 55 s, `Last-Event-ID` resume).

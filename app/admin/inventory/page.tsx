@@ -255,6 +255,12 @@ export default function AdminInventoryLedgerPage() {
             </p>
           </div>
         </div>
+        <a
+          href="/admin/inventory/opening"
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 transition"
+        >
+          Opening stock
+        </a>
         <button
           type="button"
           onClick={loadMovements}

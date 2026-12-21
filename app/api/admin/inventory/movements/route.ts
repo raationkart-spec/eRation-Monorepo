@@ -1,3 +1,5 @@
+import { withLegacyStock } from "@/lib/inventory/quantity";
+import { withLegacyMovement } from "@/lib/inventory/ledger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
@@ -37,7 +39,7 @@ export async function GET(request: NextRequest) {
             name: true,
             itemCode: true,
             unit: true,
-            stockQty: true,
+            stockMilli: true,
           },
         },
         actor: {
@@ -53,7 +55,9 @@ export async function GET(request: NextRequest) {
       take: limit,
     });
 
-    return NextResponse.json({ movements });
+    return NextResponse.json({ movements: movements.map((movement) => ({
+      ...withLegacyMovement(movement), product: withLegacyStock(movement.product),
+    })) });
   } catch (error) {
     console.error("GET /api/admin/inventory/movements error:", error);
     return NextResponse.json(

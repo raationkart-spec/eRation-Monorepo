@@ -1,22 +1,31 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { verifyMobileToken } from "@/lib/auth/mobileToken";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
+import { canAccessOrder, readOrderAccessToken, resolveRequester } from "@/lib/orders/access";
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    if (!(await rateLimitAsync(`order-read:${getClientIp(request)}`, 60, 60_000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
     const { id } = await params;
-    const session = await auth();
-    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
+    const requester = await resolveRequester(request);
+    const providedToken = readOrderAccessToken(request);
 
-    const order = await db.order.findUnique({
+    if (!requester && !providedToken) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
+    const found = await db.order.findUnique({
       where: { id },
       include: {
         items: true,
         statusHistory: { orderBy: { at: "asc" } },
+        deliverySlot: { select: { id: true, date: true, startTime: true, endTime: true } },
         user: {
           select: {
             id: true,
@@ -28,27 +37,11 @@ export async function GET(
       },
     });
 
-    if (!order) {
+    // Same response for "missing" and "not yours" so order ids can't be probed.
+    if (!found || !canAccessOrder(found, requester, providedToken)) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
-
-    const role = (session?.user as any)?.role || mobileAuth?.role;
-    const isStaff = role === "ADMIN" || role === "MANAGER";
-    const authenticatedUserId = session?.user?.id || mobileAuth?.sub || null;
-
-    const { searchParams } = new URL(request.url);
-    const emailParam = searchParams.get("email");
-    const phoneParam = searchParams.get("phone");
-
-    const isOwner =
-      !order.userId ||
-      (authenticatedUserId && order.userId === authenticatedUserId) ||
-      (emailParam && order.user?.email?.toLowerCase() === emailParam.trim().toLowerCase()) ||
-      (phoneParam && order.customerPhone?.includes(phoneParam.trim().slice(-10)));
-
-    if (!isStaff && !isOwner) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
+    const { accessToken: _accessToken, ...order } = found;
 
     const parts = order.addressLine ? order.addressLine.split(", ") : [];
     const formattedOrder = {
@@ -66,7 +59,7 @@ export async function GET(
 
     return NextResponse.json({ order: formattedOrder });
   } catch (error) {
-    console.error("GET /api/orders/[id] error:", error);
+    logger.error({ err: error }, "GET /api/orders/[id] error");
     return NextResponse.json(
       { error: "Failed to fetch order" },
       { status: 500 }

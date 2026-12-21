@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { View, Text, StyleSheet, ScrollView } from "react-native";
+import { View, Text, StyleSheet, FlatList } from "react-native";
 import { Flame, Clock } from "lucide-react-native";
 import type { FlashDeal } from "../lib/types";
+import { SEMART_COLORS, RADII, SPACING, TABULAR_NUMS } from "../lib/theme";
 import { ProductCard } from "./ProductCard";
 
 interface FlashDealsProps {
@@ -31,49 +32,50 @@ export function FlashDeals({ deals }: FlashDealsProps) {
     <View style={styles.container}>
       <View style={styles.header}>
         <View style={styles.titleRow}>
-          <Flame size={20} color="#dc2626" fill="#fca5a5" />
+          <Flame size={20} color={SEMART_COLORS.red} fill="#fca5a5" />
           <Text style={styles.title}>Flash Deals</Text>
         </View>
 
         <View style={styles.timerBadge}>
-          <Clock size={12} color="#dc2626" />
+          <Clock size={12} color={SEMART_COLORS.red} />
           <Text style={styles.timerText}>
             Ends in {pad(timeLeft.hours)}:{pad(timeLeft.minutes)}:{pad(timeLeft.seconds)}
           </Text>
         </View>
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {deals.map((deal) => {
-          // If deal has associated product object, render it with special deal price
-          const product = deal.product ? { ...deal.product, price: deal.salePrice } : null;
-          if (!product) return null;
-          return (
-            <View key={deal.id} style={styles.cardWrapper}>
-              <ProductCard product={product} />
-            </View>
-          );
-        })}
-      </ScrollView>
+      <FlatList
+        horizontal
+        data={deals.filter((d) => Boolean(d.product))}
+        keyExtractor={(item) => item.id}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        renderItem={({ item: deal }) => (
+          <View style={styles.cardWrapper}>
+            <ProductCard product={{ ...deal.product, price: deal.salePrice }} />
+          </View>
+        )}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    marginVertical: 8,
-    backgroundColor: "#fef2f2",
-    borderRadius: 16,
-    paddingVertical: 12,
+    marginVertical: SPACING.sm,
+    marginHorizontal: SPACING.md + 2,
+    backgroundColor: SEMART_COLORS.redBg,
+    borderRadius: RADII.lg,
+    paddingVertical: SPACING.md,
     borderWidth: 1,
-    borderColor: "#fecaca",
+    borderColor: SEMART_COLORS.redBorder,
   },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 16,
-    marginBottom: 8,
+    paddingHorizontal: SPACING.lg,
+    marginBottom: SPACING.sm,
   },
   titleRow: {
     flexDirection: "row",
@@ -88,23 +90,24 @@ const styles = StyleSheet.create({
   timerBadge: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: RADII.md,
     gap: 4,
     borderWidth: 1,
-    borderColor: "#fca5a5",
+    borderColor: SEMART_COLORS.redBorder,
   },
   timerText: {
+    ...TABULAR_NUMS,
     fontSize: 11,
     fontWeight: "800",
-    color: "#dc2626",
+    color: SEMART_COLORS.red,
   },
   scrollContent: {
-    paddingHorizontal: 12,
+    paddingHorizontal: SPACING.md,
   },
   cardWrapper: {
-    width: 165,
+    width: 168,
   },
 });

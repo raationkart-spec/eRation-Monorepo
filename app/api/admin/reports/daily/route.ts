@@ -55,6 +55,7 @@ export async function GET(request: NextRequest) {
         select: {
           id: true,
           orderNumber: true,
+          invoiceNumber: true,
           channel: true,
           customerName: true,
           customerPhone: true,
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
           createdAt: true,
           printedAt: true,
         },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: limit + 1,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       }),

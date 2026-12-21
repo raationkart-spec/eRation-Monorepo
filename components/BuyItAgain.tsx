@@ -3,51 +3,62 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { History, Plus } from "lucide-react";
-import { useCart, useCatalog } from "@/lib/store";
-import { formatMoney } from "@/lib/format";
+import { useCart } from "@/lib/store";
+import { formatMoney, formatProductUnit } from "@/lib/format";
 import { ProductImage } from "./ProductImage";
 import { useToast } from "./toast";
 import type { Product } from "@/lib/types";
 
-export function BuyItAgain() {
+export function BuyItAgain({ fallbackProducts = [] }: { fallbackProducts?: Product[] }) {
   const { status } = useSession();
-  const products = useCatalog((s) => s.products);
   const add = useCart((s) => s.add);
   const show = useToast((s) => s.show);
   const [frequent, setFrequent] = useState<Product[]>([]);
 
   useEffect(() => {
-    if (status === "authenticated") {
-      fetch("/api/orders")
-        .then((r) => r.json())
-        .then((data) => {
-          if (!Array.isArray(data.orders)) return;
-          const countByProduct = new Map<string, number>();
-          for (const order of data.orders) {
-            for (const item of order.items ?? []) {
-              if (!item.productId) continue;
-              countByProduct.set(item.productId, (countByProduct.get(item.productId) ?? 0) + item.quantity);
-            }
+    if (status !== "authenticated") return;
+    let cancelled = false;
+    fetch("/api/orders")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(async (data) => {
+        if (cancelled || !Array.isArray(data?.orders)) return;
+        const countByProduct = new Map<string, number>();
+        for (const order of data.orders) {
+          for (const item of order.items ?? []) {
+            if (!item.productId) continue;
+            countByProduct.set(
+              item.productId,
+              (countByProduct.get(item.productId) ?? 0) + (item.quantity || 1)
+            );
           }
-          const ranked = Array.from(countByProduct.entries()).sort((a, b) => b[1] - a[1]);
-          const items = ranked
-            .map(([productId]) => products.find((p) => p.id === productId))
-            .filter((p): p is Product => !!p && p.isActive)
-            .slice(0, 10);
-          if (items.length > 0) {
-            setFrequent(items);
-            return;
-          }
-        })
-        .catch(() => {});
-    }
-  }, [status, products]);
+        }
+        const topIds = Array.from(countByProduct.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 10)
+          .map(([id]) => id);
+        if (topIds.length === 0) return;
 
-  // Fallback to daily essentials if no order history
+        const res = await fetch(`/api/products?ids=${encodeURIComponent(topIds.join(","))}`);
+        if (!res.ok || cancelled) return;
+        const prodData = await res.json();
+        if (!Array.isArray(prodData.products)) return;
+        const byId = new Map<string, Product>(prodData.products.map((p: Product) => [p.id, p]));
+        const ordered = topIds
+          .map((id) => byId.get(id))
+          .filter((p): p is Product => Boolean(p && p.isActive));
+        if (!cancelled && ordered.length > 0) {
+          setFrequent(ordered);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [status]);
+
   const displayItems =
-    frequent.length > 0
-      ? frequent
-      : products.filter((p) => p.isFeatured || p.categorySlug === "dairy-eggs" || p.categorySlug === "bakery-breads").slice(0, 8);
+    frequent.length > 0 ? frequent : fallbackProducts.slice(0, 8);
 
   if (displayItems.length === 0) return null;
 
@@ -83,10 +94,11 @@ export function BuyItAgain() {
                 size="text-3xl"
               />
               <button
+                type="button"
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  add(p.id);
+                  add(p.id, undefined, undefined, undefined, p);
                   show(`${p.name} added to cart 🛒`);
                 }}
                 aria-label={`Add ${p.name}`}
@@ -100,11 +112,15 @@ export function BuyItAgain() {
               <h4 className="line-clamp-1 text-xs font-bold text-slate-900 group-hover:text-orange-600 transition-colors">
                 {p.name}
               </h4>
-              <p className="text-2xs font-medium text-slate-400 truncate">{p.unit}</p>
+              <p className="text-2xs font-medium text-slate-400 truncate tabular-nums">
+                {formatProductUnit(p)}
+              </p>
               <div className="flex items-baseline justify-between pt-1">
-                <span className="text-xs font-black text-orange-600">{formatMoney(p.price)}</span>
+                <span className="text-xs font-black text-orange-600 tabular-nums">
+                  {formatMoney(p.price)}
+                </span>
                 {p.mrp > p.price && (
-                  <span className="text-[10px] text-slate-400 line-through">
+                  <span className="text-[10px] text-slate-400 line-through tabular-nums">
                     {formatMoney(p.mrp)}
                   </span>
                 )}

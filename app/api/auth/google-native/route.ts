@@ -1,9 +1,14 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
 import { signMobileToken } from "@/lib/auth/mobileToken";
 
 export async function POST(request: NextRequest) {
   try {
+    if (!(await rateLimitAsync(`google-native:ip:${getClientIp(request)}`, 30, 15 * 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
     const body = await request.json();
     const { idToken } = body;
 
@@ -21,7 +26,7 @@ export async function POST(request: NextRequest) {
 
     if (!googleRes.ok) {
       const err = await googleRes.json().catch(() => ({}));
-      console.error("Google token verification failed:", err);
+      logger.error({ err: err }, "Google token verification failed");
       return NextResponse.json(
         { error: err.error_description || "Invalid Google token" },
         { status: 401 }
@@ -58,11 +63,9 @@ export async function POST(request: NextRequest) {
     );
 
     if (!isAudienceValid) {
-      console.warn(
-        "Google token audience mismatch:",
-        tokenAudiences,
-        "allowed:",
-        allowedClientIds
+      logger.warn(
+        { tokenAudiences, allowedClientIds },
+        "Google token audience mismatch"
       );
       return NextResponse.json(
         { error: "Google token was not issued for this application" },
@@ -159,7 +162,7 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error: any) {
-    console.error("POST /api/auth/google-native error:", error);
+    logger.error({ err: error }, "POST /api/auth/google-native error");
     return NextResponse.json(
       { error: "Failed to authenticate with Google" },
       { status: 500 }

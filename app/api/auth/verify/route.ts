@@ -1,6 +1,8 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { rateLimit } from "@/lib/rateLimit";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
+import { verifyEmailOtp } from "@/lib/auth/otp";
 
 /**
  * Alias route: POST /api/auth/verify
@@ -24,37 +26,38 @@ export async function POST(request: NextRequest) {
 
     const cleanEmail = email.toLowerCase().trim();
 
-    if (!rateLimit(`verify-otp:${cleanEmail}`, 10, 15 * 60 * 1000)) {
+    if (!(await rateLimitAsync(`verify-otp:ip:${getClientIp(request)}`, 60, 15 * 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
+
+    if (!(await rateLimitAsync(`verify-otp:${cleanEmail}`, 10, 15 * 60 * 1000))) {
       return NextResponse.json(
         { error: "Too many attempts. Please try again later." },
         { status: 429 }
       );
     }
 
-    const validRecord = await db.emailOtp.findFirst({
-      where: {
-        email: cleanEmail,
-        otp,
-        expiresAt: { gt: new Date() },
-      },
-    });
-
-    const isDemoOtp = process.env.NODE_ENV !== "production" && otp === "123456";
-    const isTestAccount = cleanEmail === "test@google.com" && otp === "123456";
-
-    if (!validRecord && !isDemoOtp && !isTestAccount) {
+    const isValid = await verifyEmailOtp(cleanEmail, otp);
+    if (!isValid) {
       return NextResponse.json(
         { error: "Invalid or expired OTP. Please try again." },
         { status: 400 }
       );
     }
 
-    // Preserve OTP for test account so it can be reused infinitely
-    if (validRecord && !isTestAccount) {
-      await db.emailOtp.delete({ where: { id: validRecord.id } });
-    }
+    const safeUserSelect = {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      image: true,
+      role: true,
+    } as const;
 
-    let user = await db.user.findUnique({ where: { email: cleanEmail } });
+    let user = await db.user.findUnique({
+      where: { email: cleanEmail },
+      select: safeUserSelect,
+    });
 
     if (!user) {
       user = await db.user.create({
@@ -63,12 +66,23 @@ export async function POST(request: NextRequest) {
           name: cleanEmail.split("@")[0],
           role: "CUSTOMER",
         },
+        select: safeUserSelect,
       });
     }
 
-    return NextResponse.json({ success: true, user });
+    return NextResponse.json({
+      success: true,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        image: user.image,
+        role: user.role,
+      },
+    });
   } catch (error) {
-    console.error("POST /api/auth/verify (alias) error:", error);
+    logger.error({ err: error }, "POST /api/auth/verify (alias) error");
     return NextResponse.json(
       { error: "Failed to verify OTP" },
       { status: 500 }

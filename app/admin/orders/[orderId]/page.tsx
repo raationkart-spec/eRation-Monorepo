@@ -14,6 +14,8 @@ import { AdminTableSkeleton } from "@/components/skeletons";
 import { useHydrated } from "@/lib/useHydrated";
 import { generateOnlineOrderSlipHtml } from "@/lib/pos/receiptFormatter";
 import type { Order, OrderStatus } from "@/lib/types";
+import { RiderAssign } from "@/components/admin/orders/RiderAssign";
+import { PackageCheck } from "lucide-react";
 
 const NEXT: Record<OrderStatus, OrderStatus | null> = {
   PLACED: "CONFIRMED",
@@ -194,6 +196,13 @@ export default function AdminOrderDetail({
           </h1>
           <p className="text-xs font-semibold text-slate-400">
             Placed on {formatDateTime(order.createdAt)}
+            {" · "}
+            Slot:{" "}
+            <span className="text-slate-600">
+              {order.deliverySlot
+                ? `${String(order.deliverySlot.date).slice(0, 10)} (${order.deliverySlot.startTime}–${order.deliverySlot.endTime})`
+                : "ASAP"}
+            </span>
           </p>
         </div>
         <OrderStatusBadge status={order.status} />
@@ -213,6 +222,15 @@ export default function AdminOrderDetail({
             >
               <CheckCircle size={15} /> Advance to {ORDER_STATUS_LABEL[next]}
             </button>
+          )}
+
+          {(order.status === "PLACED" || order.status === "CONFIRMED") && (
+            <Link
+              href={`/admin/orders/${order.id}/pick`}
+              className="flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-slate-800"
+            >
+              <PackageCheck size={15} /> Pick &amp; pack
+            </Link>
           )}
 
           <button
@@ -240,6 +258,8 @@ export default function AdminOrderDetail({
           )}
         </div>
       </div>
+
+      <RiderAssign orderId={order.id} status={order.status} onChanged={fetchOrderDetail} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Customer & Delivery Details */}

@@ -1,11 +1,18 @@
+import { computeLine } from "@/lib/billing/totals";
+import { MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { generateOrderNumber } from "@/lib/orderNumber";
-import { computeCouponDiscount } from "@/lib/coupon";
+import { computeCouponDiscount, redeemCouponAtomic } from "@/lib/coupon";
+import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
+import { logger, requestLogger } from "@/lib/logger";
+import { formatMoney } from "@/lib/format";
+import { createOrderSchema, normalizePaymentMethod } from "@/lib/schemas/order";
+import { generateOrderAccessToken, resolveRequester } from "@/lib/orders/access";
 import {
   deductInventoryAtomic,
   InsufficientStockError,
+  InvalidSaleQuantityError,
   runWithTransactionRetry,
 } from "@/lib/inventory/concurrency";
 import { recordStockMovements } from "@/lib/inventory/ledger";
@@ -13,38 +20,43 @@ import {
   computeOnlineOrderRequestHash,
   validateIdempotencyKey,
 } from "@/lib/orders/idempotency";
-import { verifyMobileToken } from "@/lib/auth/mobileToken";
+import {
+  bookDeliverySlotAtomic,
+  DeliverySlotFullError,
+  DeliverySlotUnavailableError,
+} from "@/lib/deliverySlots";
 
 export const maxDuration = 30;
 
+class OrderGuardError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+function sanitizeIdempotentReplay(response: any) {
+  if (!response || typeof response !== "object" || !response.order) return response;
+  if ("accessToken" in response.order) {
+    const { accessToken: _t, ...orderWithoutToken } = response.order;
+    return { ...response, order: orderWithoutToken };
+  }
+  return response;
+}
+
 export async function GET(request: NextRequest) {
   try {
-    const session = await auth();
-    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
-    const sessionRole = (session?.user as any)?.role || mobileAuth?.role;
-    const isDbAdmin = sessionRole === "ADMIN" || sessionRole === "MANAGER";
-    const authenticatedUserId = session?.user?.id || mobileAuth?.sub || null;
-    const { searchParams } = new URL(request.url);
-    const emailParam = searchParams.get("email");
-    const phoneParam = searchParams.get("phone");
-
-    let whereClause: any = {};
-    if (isDbAdmin) {
-      whereClause = {};
-    } else if (authenticatedUserId) {
-      whereClause = { userId: authenticatedUserId };
-    } else if (emailParam || phoneParam) {
-      const orConditions: any[] = [];
-      if (emailParam) {
-        orConditions.push({ user: { email: { equals: emailParam.trim().toLowerCase(), mode: "insensitive" } } });
-      }
-      if (phoneParam) {
-        orConditions.push({ customerPhone: { contains: phoneParam.trim().slice(-10) } });
-      }
-      whereClause = { OR: orConditions };
-    } else {
-      whereClause = { id: "none" };
+    const requester = await resolveRequester(request);
+    if (!requester) {
+      // App v1.0.x listed orders by ?email=/?phone= without a token. That lookup leaked PII and
+      // stays closed; tell old clients to update instead of returning a bare auth error.
+      return NextResponse.json(
+        { error: "Please update the Semart app to see your orders", updateRequired: true },
+        { status: 401 },
+      );
     }
+    const { searchParams } = new URL(request.url);
+
+    const whereClause = requester.isStaff ? {} : { userId: requester.id };
 
     const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit")) || 50));
     const cursor = searchParams.get("cursor")?.trim() || undefined;
@@ -54,6 +66,7 @@ export async function GET(request: NextRequest) {
       include: {
         items: true,
         statusHistory: { orderBy: { at: "asc" } },
+        deliverySlot: { select: { id: true, date: true, startTime: true, endTime: true } },
       },
       orderBy: { createdAt: "desc" },
       take: limit + 1,
@@ -61,12 +74,14 @@ export async function GET(request: NextRequest) {
     });
 
     const hasMore = orders.length > limit;
-    const pageOrders = hasMore ? orders.slice(0, limit) : orders;
+    const pageOrders = (hasMore ? orders.slice(0, limit) : orders).map(
+      ({ accessToken: _t, ...rest }: any) => rest
+    );
     const nextCursor = hasMore ? pageOrders[pageOrders.length - 1]?.id : null;
 
     return NextResponse.json({ orders: pageOrders, nextCursor, hasMore });
   } catch (error) {
-    console.error("GET /api/orders error:", error);
+    logger.error({ err: error }, "GET /api/orders error");
     return NextResponse.json(
       { error: "Failed to fetch orders" },
       { status: 500 }
@@ -75,22 +90,36 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const log = requestLogger(request, "POST /api/orders");
   try {
-    const session = await auth();
-    const body = await request.json();
+    if (!(await rateLimitAsync(`order-create:${getClientIp(request)}`, 20, 60 * 1000))) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    }
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
 
+    const parsed = createOrderSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid order payload" },
+        { status: 400 }
+      );
+    }
     const {
       items,
       address,
-      paymentMethod = "COD",
       customerName,
       customerPhone,
-      customerEmail,
       notes,
       couponCode,
-    } = body;
-    const tokensToRedeem: number = Math.max(0, Number(body.tokensToRedeem) || 0);
-    const normalizedPaymentMethod = String(paymentMethod || "COD").trim().toUpperCase();
+      slotId: rawSlotId,
+    } = parsed.data;
+    const slotId = rawSlotId ? rawSlotId.trim() || null : null;
+    const tokensToRedeem: number = Math.max(0, Math.floor(parsed.data.tokensToRedeem || 0));
+    const normalizedPaymentMethod = normalizePaymentMethod(parsed.data.paymentMethod);
+    const paymentMethod = normalizedPaymentMethod ?? "COD";
 
     if (normalizedPaymentMethod !== "COD") {
       return NextResponse.json(
@@ -103,7 +132,7 @@ export async function POST(request: NextRequest) {
     const rawIdempotencyKey =
       request.headers.get("Idempotency-Key") ||
       request.headers.get("idempotency-key") ||
-      (typeof body.idempotencyKey === "string" ? body.idempotencyKey : null);
+      (parsed.data.idempotencyKey ?? null);
 
     let validatedIdempotencyKey: string | null = null;
     if (rawIdempotencyKey !== null && rawIdempotencyKey !== "") {
@@ -117,36 +146,16 @@ export async function POST(request: NextRequest) {
       validatedIdempotencyKey = keyCheck.cleanKey!;
     }
 
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      return NextResponse.json(
-        { error: "Order must contain at least one item" },
-        { status: 400 }
-      );
-    }
-
-    if (items.length > 100) {
-      return NextResponse.json(
-        { error: "Order cannot exceed 100 cart lines" },
-        { status: 400 }
-      );
-    }
-
-    if (!address || !customerName || !customerPhone) {
-      return NextResponse.json(
-        { error: "Address and customer details are required" },
-        { status: 400 }
-      );
-    }
-
-    const userPincode = address.pincode ? String(address.pincode).trim() : "";
-    const customerChannel = body.channel === "ONLINE_MOBILE" ? "ONLINE_MOBILE" : "ONLINE_WEB";
+    const userPincode = address.pincode;
+    const customerChannel = parsed.data.channel === "ONLINE_MOBILE" ? "ONLINE_MOBILE" : "ONLINE_WEB";
 
     let requestHash: string | null = null;
     if (validatedIdempotencyKey) {
       requestHash = computeOnlineOrderRequestHash({
-        items: items.map((i: any) => ({
+        items: items.map((i) => ({
           productId: i.productId,
           quantity: i.quantity,
+          qtyMilli: i.qtyMilli,
         })),
         customerPhone,
         pincode: userPincode,
@@ -154,34 +163,35 @@ export async function POST(request: NextRequest) {
         channel: customerChannel,
         couponCode: couponCode ? String(couponCode) : null,
         tokensToRedeem,
+        slotId,
       });
     }
 
-    // ── Parallelize all pre-transaction reads into 1 DB roundtrip ────────────
-    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
-    const directUserId = session?.user?.id ?? mobileAuth?.sub ?? null;
+    // Authenticated owner only. Guest orders are never attached to an existing
+    // user by matching email/phone (that allowed account takeover of order history).
+    const requester = await resolveRequester(request);
+    const resolvedUserId: string | null = requester?.id ?? null;
+    const guestAccessToken = resolvedUserId ? null : generateOrderAccessToken();
+    const scopedIdempotencyKey = validatedIdempotencyKey
+      ? resolvedUserId
+        ? `online:user:${resolvedUserId}:${validatedIdempotencyKey}`
+        : `online:guest:${validatedIdempotencyKey}`
+      : null;
 
-    const cleanCustEmail = !directUserId && customerEmail ? String(customerEmail).toLowerCase().trim() : null;
-    const digitsOnly = !directUserId && customerPhone ? String(customerPhone).replace(/\D/g, "") : "";
-    const phoneVariants = digitsOnly
-      ? [`+91${digitsOnly.slice(-10)}`, digitsOnly.slice(-10), `+${digitsOnly}`]
-      : [];
-
-    const [emailUser, phoneUser, dbPincodes, config, existingKey] = await Promise.all([
-      cleanCustEmail
-        ? db.user.findUnique({ where: { email: cleanCustEmail }, select: { id: true } })
-        : Promise.resolve(null),
-      phoneVariants.length > 0
-        ? db.user.findFirst({ where: { phone: { in: phoneVariants } }, select: { id: true } })
-        : Promise.resolve(null),
+    const [dbPincodes, config, existingKey] = await Promise.all([
       db.serviceablePincode.findMany({ select: { pincode: true } }),
       db.storeConfig.findUnique({ where: { id: "default" } }),
-      validatedIdempotencyKey
-        ? db.idempotencyKey?.findUnique?.({ where: { key: validatedIdempotencyKey } }) ?? Promise.resolve(null)
+      scopedIdempotencyKey
+        ? db.idempotencyKey?.findUnique?.({ where: { key: scopedIdempotencyKey } }) ?? Promise.resolve(null)
         : Promise.resolve(null),
     ]);
 
-    const resolvedUserId: string | null = directUserId ?? emailUser?.id ?? phoneUser?.id ?? null;
+    if (config && config.isStoreOpen === false) {
+      return NextResponse.json(
+        { error: "The store is currently closed and not accepting orders." },
+        { status: 503 }
+      );
+    }
 
     const allowedPincodes = new Set(
       dbPincodes.length > 0
@@ -210,7 +220,8 @@ export async function POST(request: NextRequest) {
         );
       }
       if (existingKey.response) {
-        return NextResponse.json(existingKey.response, {
+        const replayPayload = sanitizeIdempotentReplay(existingKey.response);
+        return NextResponse.json(replayPayload, {
           status: existingKey.statusCode || 200,
           headers: { "X-Idempotent-Replay": "true" },
         });
@@ -222,10 +233,10 @@ export async function POST(request: NextRequest) {
       return await db.$transaction(
         async (tx) => {
           // Reserve idempotency key inside transaction (concurrent duplicates hit P2002 race handler)
-          if (validatedIdempotencyKey && requestHash && typeof (tx as any).idempotencyKey?.create === "function") {
+          if (scopedIdempotencyKey && requestHash && typeof (tx as any).idempotencyKey?.create === "function") {
             await tx.idempotencyKey.create({
               data: {
-                key: validatedIdempotencyKey,
+                key: scopedIdempotencyKey,
                 channel: customerChannel,
                 requestHash,
                 statusCode: 201,
@@ -234,12 +245,18 @@ export async function POST(request: NextRequest) {
             });
           }
 
+          // Book delivery slot atomically inside the order transaction if requested
+          if (slotId) {
+            await bookDeliverySlotAtomic(tx, slotId);
+          }
+
           // Deduct inventory atomically using shared inventory engine (batches fetch, normalizes items, sorts IDs)
           const inventoryResult = await deductInventoryAtomic(
             tx,
-            items.map((i: any) => ({
+            items.map((i) => ({
               productId: i.productId,
               quantity: i.quantity,
+              qtyMilli: i.qtyMilli,
             }))
           );
 
@@ -250,7 +267,7 @@ export async function POST(request: NextRequest) {
             const product = inventoryResult.products.get(item.productId)!;
 
             // Check if raw request item had an active flash deal
-            const rawItem = items.find((i: any) => i.productId === item.productId);
+            const rawItem = items.find((i) => i.productId === item.productId);
             let itemPrice = product.price;
             if (rawItem?.dealId) {
               const deal = await tx.flashDeal.findUnique({ where: { id: rawItem.dealId } });
@@ -259,6 +276,7 @@ export async function POST(request: NextRequest) {
                 deal &&
                 deal.productId === product.id &&
                 deal.isActive &&
+                deal.salePrice <= product.mrp &&
                 deal.startsAt <= now &&
                 deal.endsAt > now
               ) {
@@ -267,19 +285,29 @@ export async function POST(request: NextRequest) {
             }
 
             const itemMrp = product.mrp;
-            const itemSubtotal = itemPrice * item.quantity;
+            const itemSubtotal = computeLine({ unitPrice: itemPrice, qtyMilli: item.qtyMilli }).gross;
             subtotal += itemSubtotal;
 
             orderItemsData.push({
               productId: product.id,
-              name: rawItem?.name || product.name,
-              unit: rawItem?.unit || product.unit,
-              emoji: rawItem?.emoji || product.emoji,
+              name: product.name,
+              unit: product.unit,
+              emoji: product.emoji ?? "🛒",
               price: itemPrice,
               mrp: itemMrp,
-              quantity: item.quantity,
+              quantity: Math.ceil(item.qtyMilli / MILLI_PER_UNIT),
+              qtyMilli: item.qtyMilli,
+              costAtSale: product.avgCost ?? product.costPrice,
               subtotal: itemSubtotal,
             });
+          }
+
+          const minOrderValue = config?.minOrderValue ?? 0;
+          if (subtotal < minOrderValue) {
+            throw new OrderGuardError(
+              `Minimum order value is ${formatMoney(minOrderValue)}`,
+              400
+            );
           }
 
           const deliveryFee = subtotal >= freeThreshold ? 0 : deliveryFeeRate;
@@ -299,21 +327,19 @@ export async function POST(request: NextRequest) {
             }
             discount = result.discount;
             appliedCouponCode = coupon.code;
-            await tx.coupon.update({
-              where: { id: coupon.id },
-              data: { usedCount: { increment: 1 } },
-            });
+            if (!(await redeemCouponAtomic(tx, coupon))) {
+              throw new OrderGuardError("This coupon has reached its usage limit", 400);
+            }
           }
 
           // ── Token redemption ──────────────────────────────────────────────────
           let tokenDiscount = 0;
           let actualTokensRedeemed = 0;
           if (tokensToRedeem >= 100 && resolvedUserId) {
-            const dbUser = await tx.user.findUnique({
-              where: { id: resolvedUserId },
-              select: { tokenBalance: true },
-            });
-            const userTokens = dbUser?.tokenBalance ?? 0;
+            const [lockedUser] = await tx.$queryRaw<{ tokenBalance: number }[]>`
+              SELECT "tokenBalance" FROM "User" WHERE "id" = ${resolvedUserId} FOR UPDATE
+            `;
+            const userTokens = lockedUser?.tokenBalance ?? 0;
             // Redeem only whole 100-token blocks, capped to what user actually has
             const redeemableBlocks = Math.floor(Math.min(tokensToRedeem, userTokens) / 100);
             actualTokensRedeemed = redeemableBlocks * 100;
@@ -352,6 +378,8 @@ export async function POST(request: NextRequest) {
               tokensRedeemed: actualTokensRedeemed,
               total,
               notes,
+              accessToken: guestAccessToken,
+              deliverySlotId: slotId,
               items: {
                 create: orderItemsData,
               },
@@ -367,9 +395,11 @@ export async function POST(request: NextRequest) {
             include: {
               items: true,
               statusHistory: { orderBy: { at: "asc" } },
+              deliverySlot: { select: { id: true, date: true, startTime: true, endTime: true } },
             },
           });
 
+          // accessToken is returned once at creation so guests can view/cancel later.
           const responsePayload = { order: newOrder, tokensEarned: newOrder.tokensEarned };
           const netTokenDelta = tokensEarned - actualTokensRedeemed;
 
@@ -381,9 +411,10 @@ export async function POST(request: NextRequest) {
                 const product = inventoryResult.products.get(item.productId)!;
                 return {
                   productId: item.productId,
-                  delta: -item.quantity,
-                  beforeQty: product.stockQty,
-                  afterQty: product.stockQty - item.quantity,
+                  deltaMilli: -item.qtyMilli,
+                  storeId: product.storeId,
+                  beforeMilli: product.stockMilli,
+                  afterMilli: product.stockMilli - item.qtyMilli,
                   type: "SALE_ONLINE",
                   referenceId: newOrder.id,
                   reason: `Online order ${orderNumber} (${customerChannel})`,
@@ -391,15 +422,26 @@ export async function POST(request: NextRequest) {
                 };
               })
             ),
-            netTokenDelta !== 0 && resolvedUserId
-              ? tx.user.update({
-                  where: { id: resolvedUserId },
-                  data: { tokenBalance: { increment: netTokenDelta } },
-                })
-              : Promise.resolve(),
-            validatedIdempotencyKey && typeof (tx as any).idempotencyKey?.update === "function"
+            actualTokensRedeemed > 0 && resolvedUserId
+              ? tx.user
+                  .updateMany({
+                    where: { id: resolvedUserId, tokenBalance: { gte: actualTokensRedeemed } },
+                    data: { tokenBalance: { increment: netTokenDelta } },
+                  })
+                  .then((res) => {
+                    if (res.count === 0) {
+                      throw new OrderGuardError("Insufficient loyalty token balance", 409);
+                    }
+                  })
+              : tokensEarned > 0 && resolvedUserId
+                ? tx.user.update({
+                    where: { id: resolvedUserId },
+                    data: { tokenBalance: { increment: tokensEarned } },
+                  })
+                : Promise.resolve(),
+            scopedIdempotencyKey && typeof (tx as any).idempotencyKey?.update === "function"
               ? tx.idempotencyKey.update({
-                  where: { key: validatedIdempotencyKey },
+                  where: { key: scopedIdempotencyKey },
                   data: {
                     orderId: newOrder.id,
                     response: responsePayload as any,
@@ -424,10 +466,10 @@ export async function POST(request: NextRequest) {
       txResult = await runWithTransactionRetry(executeOrderTransaction);
     } catch (txErr: any) {
       // Handle concurrent P2002 race on the same Idempotency-Key
-      if (validatedIdempotencyKey && requestHash && txErr?.code === "P2002") {
+      if (scopedIdempotencyKey && requestHash && txErr?.code === "P2002") {
         for (let attempt = 0; attempt < 10; attempt++) {
           const raceExisting = await db.idempotencyKey?.findUnique?.({
-            where: { key: validatedIdempotencyKey },
+            where: { key: scopedIdempotencyKey },
           });
           if (raceExisting) {
             if (raceExisting.requestHash && raceExisting.requestHash !== requestHash) {
@@ -437,7 +479,8 @@ export async function POST(request: NextRequest) {
               );
             }
             if (raceExisting.response) {
-              return NextResponse.json(raceExisting.response, {
+              const replayPayload = sanitizeIdempotentReplay(raceExisting.response);
+              return NextResponse.json(replayPayload, {
                 status: raceExisting.statusCode || 200,
                 headers: { "X-Idempotent-Replay": "true" },
               });
@@ -458,13 +501,25 @@ export async function POST(request: NextRequest) {
       headers: txResult.isReplay ? { "X-Idempotent-Replay": "true" } : undefined,
     });
   } catch (error: any) {
-    console.error("POST /api/orders error:", error);
+    log.error({ err: error }, "POST /api/orders error");
+
+    if (error instanceof OrderGuardError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
 
     if (error instanceof InsufficientStockError) {
       return NextResponse.json(
         { error: error.message, productId: error.productId, available: error.available },
         { status: 409 }
       );
+    }
+
+    if (error instanceof DeliverySlotFullError || error instanceof DeliverySlotUnavailableError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+
+    if (error instanceof InvalidSaleQuantityError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
     const errMsg = String(error?.message || "");

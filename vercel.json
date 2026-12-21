@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/cron/cleanup-idempotency",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/owner-digest",
+      "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/cron/expiry-alert",
+      "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/cron/integrity",
+      "schedule": "30 21 * * *"
+    }
+  ]
+}

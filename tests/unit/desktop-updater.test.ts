@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createRequire } from "module";
+vi.mock("@/lib/db", () => ({ db: { $queryRaw: vi.fn().mockResolvedValue([{ "?column?": 1 }]) } }));
 import { GET as getHealth } from "@/app/api/health/route";
 
 const require = createRequire(import.meta.url);

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { CartItem, Product } from "../lib/types";
+import { getProductMaxCartQty, getProductStep } from "../lib/format";
 
 interface CartState {
   items: CartItem[];
@@ -12,11 +13,11 @@ interface CartState {
   syncStockLimits: (products: Product[]) => void;
 }
 
-function getMaxAllowedQty(product?: Product): number {
-  if (product && typeof product.stockQty === "number") {
-    return Math.min(20, Math.max(0, product.stockQty));
+function normalizeQty(qty: number, product?: Product): number {
+  if (product?.isLoose) {
+    return Math.round(qty * 1000) / 1000;
   }
-  return 20;
+  return Math.round(qty);
 }
 
 export const useCartStore = create<CartState>()(
@@ -27,8 +28,8 @@ export const useCartStore = create<CartState>()(
         set((s) => {
           const existing = s.items.find((i) => i.productId === productId);
           const effectiveProduct = product ?? existing?.product;
-          const maxQty = getMaxAllowedQty(effectiveProduct);
-          const clampedQty = Math.min(quantity, maxQty);
+          const maxQty = getProductMaxCartQty(effectiveProduct);
+          const clampedQty = normalizeQty(Math.min(quantity, maxQty), effectiveProduct);
           if (clampedQty <= 0)
             return { items: s.items.filter((i) => i.productId !== productId) };
           return {
@@ -50,10 +51,11 @@ export const useCartStore = create<CartState>()(
         set((s) => {
           const item = s.items.find((i) => i.productId === productId);
           const effectiveProduct = product ?? item?.product;
-          const maxQty = getMaxAllowedQty(effectiveProduct);
+          const maxQty = getProductMaxCartQty(effectiveProduct);
+          const step = getProductStep(effectiveProduct);
           if (maxQty <= 0) return s;
           if (item) {
-            const nextQty = Math.min(maxQty, item.quantity + 1);
+            const nextQty = normalizeQty(Math.min(maxQty, item.quantity + step), effectiveProduct);
             return {
               items: s.items.map((i) =>
                 i.productId === productId
@@ -69,10 +71,11 @@ export const useCartStore = create<CartState>()(
               ),
             };
           }
+          const initialQty = normalizeQty(Math.min(maxQty, step), effectiveProduct);
           return {
             items: [
               ...s.items,
-              { productId, quantity: 1, product, dealId, overridePrice, bundleId },
+              { productId, quantity: initialQty, product, dealId, overridePrice, bundleId },
             ],
           };
         }),
@@ -94,13 +97,17 @@ export const useCartStore = create<CartState>()(
               changed = true;
               continue;
             }
-            const maxQty = getMaxAllowedQty(liveProd);
+            const maxQty = getProductMaxCartQty(liveProd);
             if (maxQty <= 0) {
               changed = true;
               continue;
             }
-            const clamped = Math.min(item.quantity, maxQty);
-            if (clamped !== item.quantity || item.product?.stockQty !== liveProd.stockQty) {
+            const clamped = normalizeQty(Math.min(item.quantity, maxQty), liveProd);
+            if (
+              clamped !== item.quantity ||
+              item.product?.stockQty !== liveProd.stockQty ||
+              item.product?.stockMilli !== liveProd.stockMilli
+            ) {
               changed = true;
               nextItems.push({ ...item, quantity: clamped, product: liveProd });
             } else {

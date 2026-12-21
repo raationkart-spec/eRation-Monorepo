@@ -6,24 +6,29 @@ import {
   SafeAreaView,
   TextInput,
   TouchableOpacity,
+  FlatList,
   ScrollView,
-  ActivityIndicator,
   Platform,
   StatusBar,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, Search as SearchIcon, X, Mic, Square } from "lucide-react-native";
+import { ArrowLeft, Search as SearchIcon, X, Mic, Square, Clock } from "lucide-react-native";
 import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
 } from "expo-speech-recognition";
 
-import { ProductCard } from "../components/ProductCard";
+import { ProductCard, PRODUCT_CARD_HEIGHT } from "../components/ProductCard";
+import { ProductGridSkeleton } from "../components/Skeleton";
 import { api } from "../lib/api";
+import { SEMART_COLORS, SPACING, RADII, TABULAR_NUMS } from "../lib/theme";
 import type { Product } from "../lib/types";
 
-const RECENT_TAGS = ["Milk", "Bananas", "Apples", "Bread", "Eggs", "Chips", "Paneer"];
+const RECENT_STORAGE_KEY = "qc-recent-searches";
+const MAX_RECENT = 8;
+const POPULAR_TAGS = ["Milk", "Atta", "Tea", "Eggs", "Bread", "Dal", "Chips", "Paneer"];
 
 export default function SearchScreen() {
   const router = useRouter();
@@ -34,11 +39,45 @@ export default function SearchScreen() {
   const [voiceError, setVoiceError] = useState("");
   const autoVoiceTriggered = useRef(false);
 
-  const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
+  const topPadding = Math.max(
+    insets.top,
+    Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12
+  );
 
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(RECENT_STORAGE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setRecentSearches(parsed.filter((x) => typeof x === "string"));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const saveRecentSearch = useCallback((term: string) => {
+    const clean = term.trim();
+    if (clean.length < 2) return;
+    setRecentSearches((prev) => {
+      const next = [clean, ...prev.filter((t) => t.toLowerCase() !== clean.toLowerCase())].slice(
+        0,
+        MAX_RECENT
+      );
+      AsyncStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    AsyncStorage.removeItem(RECENT_STORAGE_KEY).catch(() => {});
+  }, []);
 
   useSpeechRecognitionEvent("start", () => {
     setListening(true);
@@ -110,19 +149,24 @@ export default function SearchScreen() {
   }, []);
 
   useEffect(() => {
-    if (!query.trim()) {
+    const trimmed = query.trim();
+    if (!trimmed) {
       setProducts([]);
+      setLoading(false);
       return;
     }
 
+    setLoading(true);
     const timer = setTimeout(async () => {
-      setLoading(true);
       try {
         const res = await api.getProducts({
-          search: query.trim(),
+          q: trimmed,
           inStock: inStockOnly,
         });
         setProducts(res);
+        if (res.length > 0) {
+          saveRecentSearch(trimmed);
+        }
       } catch (e) {
         console.log("Search API error:", e);
       } finally {
@@ -131,32 +175,66 @@ export default function SearchScreen() {
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [query, inStockOnly]);
+  }, [query, inStockOnly, saveRecentSearch]);
+
+  const renderProduct = useCallback(
+    ({ item }: { item: Product }) => (
+      <View style={styles.gridItem}>
+        <ProductCard product={item} />
+      </View>
+    ),
+    []
+  );
+
+  const getItemLayout = useCallback(
+    (_: ArrayLike<Product> | null | undefined, index: number) => {
+      const row = Math.floor(index / 2);
+      return {
+        length: PRODUCT_CARD_HEIGHT,
+        offset: PRODUCT_CARD_HEIGHT * row,
+        index,
+      };
+    },
+    []
+  );
 
   return (
     <SafeAreaView style={styles.safeArea}>
       {/* Top Search Header */}
       <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <ArrowLeft size={20} color="#101b2d" />
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <ArrowLeft size={20} color={SEMART_COLORS.navy} />
         </TouchableOpacity>
 
         <View style={styles.inputContainer}>
-          <SearchIcon size={18} color="#f65a0a" />
+          <SearchIcon size={18} color={SEMART_COLORS.orange} />
           <TextInput
             style={styles.searchInput}
-            placeholder={listening ? "Listening..." : "Search milk, eggs, bananas, bread..."}
-            placeholderTextColor={listening ? "#f65a0a" : "#748091"}
+            placeholder={listening ? "Listening..." : "Search milk, atta, tea, dal..."}
+            placeholderTextColor={listening ? SEMART_COLORS.orange : SEMART_COLORS.muted}
             autoFocus={autoVoice !== "1"}
+            returnKeyType="search"
             value={query}
             onChangeText={(text) => {
               setQuery(text);
               if (voiceError) setVoiceError("");
             }}
+            onSubmitEditing={() => saveRecentSearch(query)}
+            accessibilityLabel="Search products"
           />
           {query.length > 0 ? (
-            <TouchableOpacity onPress={() => setQuery("")} style={styles.clearBtn}>
-              <X size={16} color="#748091" />
+            <TouchableOpacity
+              onPress={() => setQuery("")}
+              style={styles.clearBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search query"
+            >
+              <X size={16} color={SEMART_COLORS.muted} />
             </TouchableOpacity>
           ) : null}
           <TouchableOpacity
@@ -166,9 +244,9 @@ export default function SearchScreen() {
             accessibilityRole="button"
           >
             {listening ? (
-              <Square size={14} color="#ffffff" fill="#ffffff" />
+              <Square size={14} color={SEMART_COLORS.white} fill={SEMART_COLORS.white} />
             ) : (
-              <Mic size={18} color="#f65a0a" />
+              <Mic size={18} color={SEMART_COLORS.orange} />
             )}
           </TouchableOpacity>
         </View>
@@ -176,7 +254,7 @@ export default function SearchScreen() {
 
       {listening ? (
         <View style={styles.voiceBanner}>
-          <Mic size={15} color="#f65a0a" />
+          <Mic size={15} color={SEMART_COLORS.orange} />
           <Text style={styles.voiceBannerText}>
             Listening… say a product like "Amul milk" or "Tata tea"
           </Text>
@@ -193,6 +271,9 @@ export default function SearchScreen() {
           style={[styles.filterChip, inStockOnly && styles.filterChipActive]}
           onPress={() => setInStockOnly(!inStockOnly)}
           activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityState={{ selected: inStockOnly }}
+          accessibilityLabel="Filter by in stock only"
         >
           <Text style={[styles.filterText, inStockOnly && styles.filterTextActive]}>
             In Stock Only
@@ -201,50 +282,106 @@ export default function SearchScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.loadingBox}>
-          <ActivityIndicator size="small" color="#ea580c" />
-          <Text style={styles.loadingText}>Searching products...</Text>
-        </View>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+          <ProductGridSkeleton count={6} />
+        </ScrollView>
       ) : query.trim().length === 0 ? (
-        <View style={styles.recentContainer}>
-          <Text style={styles.sectionHeader}>Popular Searches</Text>
-          <View style={styles.tagGrid}>
-            {RECENT_TAGS.map((tag) => (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.recentContainer}
+        >
+          {recentSearches.length > 0 ? (
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionHeader}>Recent Searches</Text>
+                <TouchableOpacity
+                  onPress={clearRecentSearches}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear recent searches"
+                >
+                  <Text style={styles.clearRecentText}>Clear</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.tagGrid}>
+                {recentSearches.map((tag) => (
+                  <TouchableOpacity
+                    key={`recent-${tag}`}
+                    style={styles.tagChip}
+                    onPress={() => setQuery(tag)}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Search ${tag}`}
+                  >
+                    <Clock size={12} color={SEMART_COLORS.muted} />
+                    <Text style={styles.tagText}>{tag}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.sectionBlock}>
+            <Text style={styles.sectionHeader}>Popular Searches</Text>
+            <View style={styles.tagGrid}>
+              {POPULAR_TAGS.map((tag) => (
+                <TouchableOpacity
+                  key={tag}
+                  style={styles.tagChip}
+                  onPress={() => setQuery(tag)}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Search ${tag}`}
+                >
+                  <SearchIcon size={12} color={SEMART_COLORS.orange} />
+                  <Text style={styles.tagText}>{tag}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </ScrollView>
+      ) : products.length === 0 ? (
+        <View style={styles.emptyState}>
+          <Text style={styles.emptyEmoji}>🔍</Text>
+          <Text style={styles.emptyTitle}>"{query.trim()}" nahi mila</Text>
+          <Text style={styles.emptySubtitle}>
+            Spelling check karo ya neeche se popular items try karo:
+          </Text>
+          <View style={styles.suggestionGrid}>
+            {POPULAR_TAGS.slice(0, 5).map((tag) => (
               <TouchableOpacity
-                key={tag}
+                key={`sug-${tag}`}
                 style={styles.tagChip}
                 onPress={() => setQuery(tag)}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={`Try searching ${tag}`}
               >
-                <SearchIcon size={12} color="#ea580c" />
+                <SearchIcon size={12} color={SEMART_COLORS.orange} />
                 <Text style={styles.tagText}>{tag}</Text>
               </TouchableOpacity>
             ))}
           </View>
         </View>
       ) : (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          <Text style={styles.resultsHeader}>
-            Found {products.length} {products.length === 1 ? "result" : "results"} for "{query}"
-          </Text>
-
-          {products.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>No matching products</Text>
-              <Text style={styles.emptySubtitle}>
-                Try searching for something else like "apples", "milk", or "bread".
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.productGrid}>
-              {products.map((product) => (
-                <View key={product.id} style={styles.gridItem}>
-                  <ProductCard product={product} />
-                </View>
-              ))}
-            </View>
-          )}
-        </ScrollView>
+        <FlatList
+          data={products}
+          keyExtractor={(item) => item.id}
+          renderItem={renderProduct}
+          numColumns={2}
+          getItemLayout={getItemLayout}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          removeClippedSubviews
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          ListHeaderComponent={
+            <Text style={styles.resultsHeader}>
+              Found {products.length} {products.length === 1 ? "result" : "results"} for "{query.trim()}"
+            </Text>
+          }
+        />
       )}
     </SafeAreaView>
   );
@@ -253,125 +390,136 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#f8fafc",
+    backgroundColor: SEMART_COLORS.surface,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    paddingHorizontal: 12,
+    backgroundColor: SEMART_COLORS.white,
+    paddingHorizontal: SPACING.md,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
+    borderBottomColor: SEMART_COLORS.line,
     gap: 8,
   },
   backBtn: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   inputContainer: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#f1f5f9",
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 40,
+    backgroundColor: SEMART_COLORS.searchBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.line,
+    borderRadius: RADII.md,
+    paddingLeft: 12,
+    paddingRight: 4,
+    height: 44,
     gap: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: "700",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   clearBtn: {
-    padding: 4,
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
   },
   voiceBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    backgroundColor: "#fff8f3",
+    width: 36,
+    height: 36,
+    borderRadius: RADII.sm + 1,
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
     alignItems: "center",
     justifyContent: "center",
   },
   voiceBtnActive: {
-    backgroundColor: "#f65a0a",
+    backgroundColor: SEMART_COLORS.orange,
   },
   voiceBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#fff4e9",
+    backgroundColor: SEMART_COLORS.cream,
     borderBottomWidth: 1,
-    borderBottomColor: "#fac9ad",
-    paddingHorizontal: 16,
+    borderBottomColor: SEMART_COLORS.orangeSoftBorder,
+    paddingHorizontal: SPACING.lg,
     paddingVertical: 10,
   },
   voiceBannerText: {
     fontSize: 12.5,
     fontWeight: "700",
-    color: "#f65a0a",
+    color: SEMART_COLORS.orange,
   },
   voiceErrorBanner: {
-    backgroundColor: "#fef2f2",
+    backgroundColor: SEMART_COLORS.redBg,
     borderBottomWidth: 1,
-    borderBottomColor: "#fecaca",
-    paddingHorizontal: 16,
+    borderBottomColor: SEMART_COLORS.redBorder,
+    paddingHorizontal: SPACING.lg,
     paddingVertical: 8,
   },
   voiceErrorText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#dc2626",
+    color: SEMART_COLORS.red,
   },
   filterRow: {
     flexDirection: "row",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: "#ffffff",
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    backgroundColor: SEMART_COLORS.white,
     borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
+    borderBottomColor: SEMART_COLORS.borderLight,
   },
   filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-    backgroundColor: "#f1f5f9",
+    paddingHorizontal: 14,
+    minHeight: 34,
+    justifyContent: "center",
+    borderRadius: RADII.pill,
+    backgroundColor: SEMART_COLORS.borderLight,
   },
   filterChipActive: {
-    backgroundColor: "#fff7ed",
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
     borderWidth: 1,
-    borderColor: "#ea580c",
+    borderColor: SEMART_COLORS.orange,
   },
   filterText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: "800",
-    color: "#64748b",
+    color: SEMART_COLORS.muted,
   },
   filterTextActive: {
-    color: "#ea580c",
-  },
-  loadingBox: {
-    padding: 30,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  loadingText: {
-    marginTop: 8,
-    fontSize: 12,
-    color: "#94a3b8",
-    fontWeight: "600",
+    color: SEMART_COLORS.orange,
   },
   recentContainer: {
-    padding: 16,
+    padding: SPACING.lg,
+    gap: SPACING.xl,
+  },
+  sectionBlock: {
+    gap: SPACING.md,
+  },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   sectionHeader: {
+    fontSize: 15,
+    fontWeight: "900",
+    color: SEMART_COLORS.navy,
+  },
+  clearRecentText: {
     fontSize: 12,
     fontWeight: "800",
-    color: "#94a3b8",
-    textTransform: "uppercase",
-    marginBottom: 12,
+    color: SEMART_COLORS.orange,
   },
   tagGrid: {
     flexDirection: "row",
@@ -382,48 +530,58 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 16,
+    borderColor: SEMART_COLORS.line,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: 38,
+    borderRadius: RADII.pill,
   },
   tagText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: "700",
-    color: "#334155",
+    color: SEMART_COLORS.navy,
   },
   scrollContent: {
-    padding: 12,
-    paddingBottom: 40,
+    padding: SPACING.md,
+    paddingBottom: 90,
   },
   resultsHeader: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#64748b",
-    marginBottom: 8,
-    paddingHorizontal: 4,
+    ...TABULAR_NUMS,
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: SEMART_COLORS.muted,
+    marginBottom: SPACING.sm,
+    paddingHorizontal: SPACING.xs,
   },
   emptyState: {
-    padding: 30,
+    flex: 1,
     alignItems: "center",
+    justifyContent: "center",
+    padding: SPACING.xxl,
+  },
+  emptyEmoji: {
+    fontSize: 42,
+    marginBottom: SPACING.sm,
   },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
+    textAlign: "center",
   },
   emptySubtitle: {
-    fontSize: 12,
-    color: "#64748b",
+    fontSize: 13,
+    color: SEMART_COLORS.muted,
     textAlign: "center",
-    marginTop: 4,
+    marginTop: 6,
+    marginBottom: SPACING.lg,
   },
-  productGrid: {
+  suggestionGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    marginHorizontal: -4,
+    justifyContent: "center",
+    gap: 8,
   },
   gridItem: {
     width: "50%",

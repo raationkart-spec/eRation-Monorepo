@@ -50,6 +50,7 @@ jobs:
           EXPO_PUBLIC_SUPABASE_URL=${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
           EXPO_PUBLIC_TRUECALLER_CLIENT_ID=${{ secrets.EXPO_PUBLIC_TRUECALLER_CLIENT_ID }}
+          EXPO_PUBLIC_SENTRY_DSN=${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
           EOF
 
       - name: Restore google-services.json from secret
@@ -77,6 +78,7 @@ jobs:
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
           EXPO_PUBLIC_TRUECALLER_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_TRUECALLER_CLIENT_ID }}
+          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
           NODE_ENV: "production"
         run: npx expo prebuild --platform android --no-install
 
@@ -86,17 +88,14 @@ jobs:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
-            echo "$ANDROID_KEYSTORE_B64" | base64 -d > android/app/release.keystore
-            echo "Successfully restored release.keystore from GitHub Secret ANDROID_RELEASE_KEYSTORE_B64"
-          elif [ -f release-keystore.b64 ]; then
-            echo "::warning::Restoring release.keystore from legacy repository file release-keystore.b64. Migrate to GitHub Secret ANDROID_RELEASE_KEYSTORE_B64."
-            cat release-keystore.b64 | base64 -d > android/app/release.keystore
-          else
-            echo "::error::Neither ANDROID_RELEASE_KEYSTORE_B64 secret nor release-keystore.b64 found!"
+          if [ -z "$ANDROID_KEYSTORE_B64" ]; then
+            echo "::error::Missing required GitHub secret ANDROID_RELEASE_KEYSTORE_B64!"
             exit 1
           fi
+          echo "$ANDROID_KEYSTORE_B64" | base64 -d > android/app/release.keystore
+          echo "Successfully restored release.keystore from GitHub Secret ANDROID_RELEASE_KEYSTORE_B64"
           node scripts/configure-release-signing.js
 
       - name: Make Gradle wrapper executable
@@ -109,6 +108,9 @@ jobs:
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
           EXPO_PUBLIC_TRUECALLER_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_TRUECALLER_CLIENT_ID }}
+          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_DISABLE_AUTO_UPLOAD: ${{ secrets.SENTRY_AUTH_TOKEN == '' && 'true' || 'false' }}
           NODE_ENV: "production"
           GRADLE_OPTS: "-Xmx4096m -XX:MaxMetaspaceSize=1024m"
         run: |

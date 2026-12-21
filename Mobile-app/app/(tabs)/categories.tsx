@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   View,
   Text,
@@ -6,9 +6,8 @@ import {
   SafeAreaView,
   TouchableOpacity,
   ScrollView,
-  ActivityIndicator,
+  FlatList,
 } from "react-native";
-import { useRouter } from "expo-router";
 import {
   Apple,
   Milk,
@@ -17,17 +16,19 @@ import {
   Package,
   Snowflake,
   Wheat,
-  LayoutGrid,
 } from "lucide-react-native";
 
 import { Header } from "../../components/Header";
-import { ProductCard } from "../../components/ProductCard";
+import { ProductCard, PRODUCT_CARD_HEIGHT } from "../../components/ProductCard";
+import { ProductGridSkeleton } from "../../components/Skeleton";
 import { PincodeModal } from "../../components/PincodeModal";
 import { UnserviceableLocationView } from "../../components/UnserviceableLocationView";
 import { Toast } from "../../components/Toast";
 
 import { useLocationStore } from "../../store/useLocationStore";
 import { useCatalogStore, getNonEmptyCategories } from "../../store/useCatalogStore";
+import { SEMART_COLORS, SPACING, TABULAR_NUMS } from "../../lib/theme";
+import type { Product } from "../../lib/types";
 
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; color: string }>> = {
   "fruits-vegetables": Apple,
@@ -47,7 +48,6 @@ const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ size: number; colo
 };
 
 export default function CategoriesScreen() {
-  const router = useRouter();
   const { isServiceable } = useLocationStore();
 
   const [loading, setLoading] = useState(
@@ -71,7 +71,7 @@ export default function CategoriesScreen() {
     };
   }, [refreshCatalog]);
 
-  const activeCategories = React.useMemo(
+  const activeCategories = useMemo(
     () => getNonEmptyCategories(categories, products),
     [categories, products]
   );
@@ -86,8 +86,36 @@ export default function CategoriesScreen() {
   }, [activeCategories, selectedCategorySlug]);
 
   const selectedCategory = activeCategories.find((c) => c.slug === selectedCategorySlug);
-  const filteredProducts = products.filter(
-    (p) => (p.categorySlug === selectedCategorySlug || (selectedCategorySlug === "fruits-vegetables" && p.categorySlug === "fruits-veg")) && p.isActive
+  const filteredProducts = useMemo(
+    () =>
+      products.filter(
+        (p) =>
+          (p.categorySlug === selectedCategorySlug ||
+            (selectedCategorySlug === "fruits-vegetables" && p.categorySlug === "fruits-veg")) &&
+          p.isActive
+      ),
+    [products, selectedCategorySlug]
+  );
+
+  const renderProduct = useCallback(
+    ({ item }: { item: Product }) => (
+      <View style={styles.gridItem}>
+        <ProductCard product={item} />
+      </View>
+    ),
+    []
+  );
+
+  const getItemLayout = useCallback(
+    (_: ArrayLike<Product> | null | undefined, index: number) => {
+      const row = Math.floor(index / 2);
+      return {
+        length: PRODUCT_CARD_HEIGHT,
+        offset: PRODUCT_CARD_HEIGHT * row,
+        index,
+      };
+    },
+    []
   );
 
   return (
@@ -99,8 +127,8 @@ export default function CategoriesScreen() {
           onOpenPincodeModal={() => setLocationModalVisible(true)}
         />
       ) : loading && products.length === 0 ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#ea580c" />
+        <View style={styles.loadingWrap}>
+          <ProductGridSkeleton count={6} />
         </View>
       ) : (
         <View style={styles.mainLayout}>
@@ -113,7 +141,7 @@ export default function CategoriesScreen() {
             {activeCategories.map((cat) => {
               const isSelected = cat.slug === selectedCategorySlug;
               const IconComp = CATEGORY_ICON_MAP[cat.slug] || Apple;
-              const iconColor = isSelected ? "#ea580c" : "#64748b";
+              const iconColor = isSelected ? SEMART_COLORS.orange : SEMART_COLORS.muted;
 
               return (
                 <TouchableOpacity
@@ -121,6 +149,9 @@ export default function CategoriesScreen() {
                   style={[styles.sidebarItem, isSelected && styles.sidebarItemActive]}
                   onPress={() => setSelectedCategorySlug(cat.slug)}
                   activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${cat.name} category`}
+                  accessibilityState={{ selected: isSelected }}
                 >
                   <IconComp size={20} color={iconColor} />
                   <Text style={[styles.sidebarText, isSelected && styles.sidebarTextActive]}>
@@ -140,18 +171,19 @@ export default function CategoriesScreen() {
               </Text>
             </View>
 
-            <ScrollView
+            <FlatList
+              data={filteredProducts}
+              keyExtractor={(item) => item.id}
+              renderItem={renderProduct}
+              numColumns={2}
+              getItemLayout={getItemLayout}
+              initialNumToRender={8}
+              maxToRenderPerBatch={8}
+              windowSize={5}
+              removeClippedSubviews
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.gridContent}
-            >
-              <View style={styles.productGrid}>
-                {filteredProducts.map((product) => (
-                  <View key={product.id} style={styles.gridItem}>
-                    <ProductCard product={product} />
-                  </View>
-                ))}
-              </View>
-            </ScrollView>
+            />
           </View>
         </View>
       )}
@@ -171,12 +203,11 @@ export default function CategoriesScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
   },
-  loadingContainer: {
+  loadingWrap: {
     flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    padding: SPACING.md,
   },
   mainLayout: {
     flex: 1,
@@ -186,70 +217,68 @@ const styles = StyleSheet.create({
     width: 84,
     flexGrow: 0,
     flexShrink: 0,
-    backgroundColor: "#f8fafc",
+    backgroundColor: SEMART_COLORS.surface,
     borderRightWidth: 1,
-    borderRightColor: "#e2e8f0",
+    borderRightColor: SEMART_COLORS.line,
   },
   sidebarContent: {
-    paddingVertical: 4,
+    paddingVertical: SPACING.xs,
   },
   sidebarItem: {
-    paddingVertical: 12,
-    paddingHorizontal: 4,
+    minHeight: 62,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.xs,
     alignItems: "center",
+    justifyContent: "center",
     borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
+    borderBottomColor: SEMART_COLORS.borderLight,
     gap: 4,
   },
   sidebarItemActive: {
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
     borderLeftWidth: 3,
-    borderLeftColor: "#ea580c",
+    borderLeftColor: SEMART_COLORS.orange,
   },
   sidebarText: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: "700",
-    color: "#64748b",
+    color: SEMART_COLORS.muted,
     textAlign: "center",
     lineHeight: 12,
   },
   sidebarTextActive: {
-    color: "#ea580c",
+    color: SEMART_COLORS.orange,
     fontWeight: "900",
   },
   productArea: {
     flex: 1,
-    backgroundColor: "#ffffff",
+    backgroundColor: SEMART_COLORS.white,
   },
   categoryHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: SPACING.sm,
     borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
+    borderBottomColor: SEMART_COLORS.borderLight,
   },
   categoryTitle: {
     fontSize: 14,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   itemCountText: {
-    fontSize: 10,
+    ...TABULAR_NUMS,
+    fontSize: 11,
     fontWeight: "700",
-    color: "#94a3b8",
+    color: SEMART_COLORS.muted,
   },
   gridContent: {
-    padding: 4,
-    paddingBottom: 24,
-  },
-  productGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+    padding: SPACING.xs,
+    paddingBottom: 90,
   },
   gridItem: {
     width: "50%",
-    padding: 2,
   },
 });

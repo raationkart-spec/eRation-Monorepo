@@ -3,8 +3,9 @@ import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { db } from "./db";
-import { rateLimit } from "./rateLimit";
+import { rateLimitAsync } from "./rateLimit";
 import { getBootstrapAdminCredentials } from "./auth/bootstrap";
+import { verifyEmailOtp } from "./auth/otp";
 import { syncSessionUser } from "./auth/session";
 import type { Role } from "@prisma/client";
 
@@ -51,24 +52,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const cleanEmail = email.toLowerCase().trim();
 
-        if (!rateLimit(`login-otp:${cleanEmail}`, 10, 15 * 60 * 1000)) return null;
+        if (!(await rateLimitAsync(`login-otp:${cleanEmail}`, 10, 15 * 60 * 1000))) return null;
 
-        // Check DB for matching OTP or demo OTP (123456, dev-only)
-        const validRecord = await db.emailOtp.findFirst({
-          where: {
-            email: cleanEmail,
-            otp,
-            expiresAt: { gt: new Date() },
-          },
-        });
-
-        const isDemoOtp = process.env.NODE_ENV !== "production" && otp === "123456";
-
-        if (!validRecord && !isDemoOtp) return null;
-
-        if (validRecord) {
-          await db.emailOtp.delete({ where: { id: validRecord.id } });
-        }
+        const isValid = await verifyEmailOtp(cleanEmail, otp);
+        if (!isValid) return null;
 
         let user = await db.user.findUnique({ where: { email: cleanEmail } });
 
@@ -92,6 +79,31 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
     Credentials({
+      id: "pos-switch",
+      name: "Switch POS cashier",
+      credentials: { userId: {}, terminalId: {}, pin: {} },
+      async authorize(credentials) {
+        const session = await auth();
+        const current = session?.user as { id?: string; role?: Role; isActive?: boolean } | undefined;
+        if (!current?.id || !current.isActive || !["ADMIN", "MANAGER", "CASHIER"].includes(current.role ?? "")) return null;
+        const { userId, terminalId, pin } = credentials ?? {};
+        if (typeof userId !== "string" || typeof terminalId !== "string" || typeof pin !== "string" || !/^\d{4,6}$/.test(pin)) return null;
+        const terminal = await db.terminal.findFirst({
+          where: { id: terminalId, pairingCodeHash: null, shifts: { none: { status: "OPEN", cashierId: { not: userId } } } },
+          select: { id: true },
+        });
+        if (!terminal) return null;
+        const target = await db.user.findFirst({ where: { id: userId, role: "CASHIER", isActive: true } });
+        if (!target) return null;
+        if (!(await rateLimitAsync(`pos-switch:${current.id}`, 20, 60_000))) return null;
+        if (!(await rateLimitAsync(`pos-switch:${current.id}:${userId}`, 10, 15 * 60_000))) return null;
+        const { verifyStaffPin } = await import("./pos/pin");
+        const verified = await verifyStaffPin(target.id, pin, { actorId: current.id }).catch(() => null);
+        if (verified?.user.role !== "CASHIER") return null;
+        return { id: target.id, name: target.name, email: target.email, role: "CASHIER" };
+      },
+    }),
+    Credentials({
       id: "admin",
       name: "Staff Login",
       credentials: {
@@ -105,7 +117,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const cleanEmail = email.toLowerCase().trim();
 
-        if (!rateLimit(`staff-login:${cleanEmail}`, 10, 15 * 60 * 1000)) {
+        if (!(await rateLimitAsync(`staff-login:${cleanEmail}`, 10, 15 * 60 * 1000))) {
           return null;
         }
 

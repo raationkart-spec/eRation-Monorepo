@@ -41,14 +41,14 @@ export default function EditProductPage({
     const n = parseInt(change);
     if (!n) return;
     try {
-      const nextStock = product.stockQty + sign * n; // Preserves signed negative inventory
-      upsertProduct({ ...product, stockQty: nextStock });
+      const nextStockMilli = (product.stockMilli ?? product.stockQty * 1000) + sign * n * 1000;
+      const nextStock = nextStockMilli / 1000;
       const res = await fetch("/api/admin/products", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: product.id,
-          stockQty: nextStock,
+          stockMilli: nextStockMilli,
         }),
       });
       const data = await res.json();

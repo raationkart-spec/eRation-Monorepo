@@ -10,16 +10,28 @@ import {
   TextInput,
   Platform,
   StatusBar,
+  Switch,
 } from "react-native";
 import { useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { User, MapPin, Package, PhoneCall, LogOut, Plus, Check, Trash2, Pencil } from "lucide-react-native";
+import { User, MapPin, Package, PhoneCall, LogOut, ShieldCheck, FileText, RotateCcw, Store, Plus, Check, Trash2, Pencil, ClipboardCheck, ListChecks } from "lucide-react-native";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 
 import { useAuthStore } from "../../store/useAuthStore";
 import { useShopStore } from "../../store/useShopStore";
-import { api } from "../../lib/api";
+import { api, API_BASE_URL } from "../../lib/api";
+import { unregisterPushToken } from "../../lib/notifications";
 import { Toast } from "../../components/Toast";
+
+const WEB_BASE_URL = API_BASE_URL;
+
+const LEGAL_LINKS = [
+  { path: "/legal/seller-info", label: "Seller Information", Icon: Store },
+  { path: "/legal/privacy", label: "Privacy Policy", Icon: ShieldCheck },
+  { path: "/legal/terms", label: "Terms of Sale (COD)", Icon: FileText },
+  { path: "/legal/refunds", label: "Returns & Refunds", Icon: RotateCcw },
+];
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -43,6 +55,48 @@ export default function ProfileScreen() {
   const [editedName, setEditedName] = useState(user?.name || "");
   const [savingName, setSavingName] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [deleteText, setDeleteText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
+
+  React.useEffect(() => {
+    if (!authToken) return;
+    api.getProfile(authToken).then((p) => {
+      if (p && typeof p.marketingOptIn === "boolean") {
+        setMarketingOptIn(p.marketingOptIn);
+      }
+    }).catch(() => {});
+  }, [authToken]);
+
+  const handleToggleMarketing = async (val: boolean) => {
+    setMarketingOptIn(val);
+    const ok = await api.updateMarketingOptIn(val, authToken);
+    if (!ok) {
+      setMarketingOptIn(!val);
+      setToastMessage("Could not update notification preference");
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (deleteText !== "DELETE" || !authToken) return;
+    setDeleting(true);
+    const result = await api.deleteAccount(authToken);
+    setDeleting(false);
+    if (!result.success) {
+      setToastMessage(result.error || "Could not delete account");
+      return;
+    }
+    try {
+      await GoogleSignin.signOut();
+    } catch {
+      // ignore
+    }
+    setDeleteModalVisible(false);
+    await unregisterPushToken(authToken);
+    logout();
+    router.replace("/login");
+  };
 
   // Address Form State (Empty by default)
   const [label, setLabel] = useState("Home");
@@ -240,10 +294,87 @@ export default function ProfileScreen() {
 
           <View style={styles.divider} />
 
+          <TouchableOpacity
+            style={styles.linkRow}
+            onPress={() => router.push("/lists" as any)}
+          >
+            <ListChecks size={18} color="#0f172a" />
+            <Text style={styles.linkText}>My Kirana Lists</Text>
+          </TouchableOpacity>
+
+          {user?.role === "RIDER" ? (
+            <>
+              <View style={styles.divider} />
+              <TouchableOpacity style={styles.linkRow} onPress={() => router.push("/rider")}>
+                <Package size={18} color="#0f172a" />
+                <Text style={styles.linkText}>Rider: my deliveries</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
+
+          <View style={styles.divider} />
+
           <View style={styles.linkRow}>
             <PhoneCall size={18} color="#0f172a" />
             <Text style={styles.linkText}>Support: Semart Siliguri</Text>
           </View>
+        </View>
+
+        {/* Staff-only hidden Stock Count entry */}
+        {(user?.role === "ADMIN" || user?.role === "MANAGER") && (
+          <View style={styles.sectionCard}>
+            <View style={[styles.sectionHeaderLeft, { marginBottom: 6 }]}>
+              <Text style={styles.sectionTitle}>Staff Tools</Text>
+            </View>
+            <TouchableOpacity
+              style={styles.linkRow}
+              onPress={() => router.push("/staff-stock-count")}
+            >
+              <ClipboardCheck size={18} color="#ea580c" />
+              <Text style={[styles.linkText, { color: "#ea580c", fontWeight: "700" }]}>
+                Staff: Stock count
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Legal & Support */}
+        <View style={styles.sectionCard}>
+          <View style={[styles.sectionHeaderLeft, { marginBottom: 6 }]}>
+            <Text style={styles.sectionTitle}>Notifications</Text>
+          </View>
+          <View style={[styles.linkRow, { justifyContent: "space-between" }]}>
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={styles.linkText}>Promotional Offers & Alerts</Text>
+              <Text style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                Receive deals & discount notifications
+              </Text>
+            </View>
+            <Switch
+              value={marketingOptIn}
+              onValueChange={handleToggleMarketing}
+              trackColor={{ false: "#cbd5e1", true: "#fdba74" }}
+              thumbColor={marketingOptIn ? "#f65a0a" : "#f8fafc"}
+            />
+          </View>
+        </View>
+
+        <View style={styles.sectionCard}>
+          <View style={[styles.sectionHeaderLeft, { marginBottom: 6 }]}>
+            <Text style={styles.sectionTitle}>Legal & Support</Text>
+          </View>
+          {LEGAL_LINKS.map((item, i) => (
+            <View key={item.path}>
+              {i > 0 ? <View style={styles.divider} /> : null}
+              <TouchableOpacity
+                style={styles.linkRow}
+                onPress={() => WebBrowser.openBrowserAsync(`${WEB_BASE_URL}${item.path}`)}
+              >
+                <item.Icon size={18} color="#0f172a" />
+                <Text style={styles.linkText}>{item.label}</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
         </View>
 
         {/* Logout Action */}
@@ -255,6 +386,7 @@ export default function ProfileScreen() {
             } catch {
               // Ignore if no active Google session exists
             }
+            await unregisterPushToken(authToken);
             logout();
             router.replace("/login");
           }}
@@ -262,6 +394,17 @@ export default function ProfileScreen() {
         >
           <LogOut size={16} color="#dc2626" />
           <Text style={styles.logoutText}>Log Out</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.deleteLink}
+          onPress={() => {
+            setDeleteText("");
+            setDeleteModalVisible(true);
+          }}
+        >
+          <Trash2 size={13} color="#94a3b8" />
+          <Text style={styles.deleteLinkText}>Delete my account</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -327,6 +470,43 @@ export default function ProfileScreen() {
 
               <TouchableOpacity style={styles.saveBtn} onPress={handleSaveAddress}>
                 <Text style={styles.saveBtnText}>Save Address</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Delete Account Modal */}
+      <Modal visible={deleteModalVisible} animationType="fade" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Delete your account?</Text>
+            <Text style={{ fontSize: 12, color: "#475569", marginBottom: 12, lineHeight: 18 }}>
+              This permanently removes your profile, addresses and sign-in. Past orders are kept
+              for accounting with your name and phone masked. This cannot be undone.
+            </Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Type DELETE to confirm"
+              value={deleteText}
+              onChangeText={setDeleteText}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setDeleteModalVisible(false)}
+                disabled={deleting}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.saveBtn, { backgroundColor: "#dc2626", opacity: deleteText === "DELETE" && !deleting ? 1 : 0.4 }]}
+                onPress={handleDeleteAccount}
+                disabled={deleteText !== "DELETE" || deleting}
+              >
+                <Text style={styles.saveBtnText}>{deleting ? "Deleting..." : "Delete account"}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -623,6 +803,18 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: "#f1f5f9",
     marginVertical: 4,
+  },
+  deleteLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 14,
+  },
+  deleteLinkText: {
+    color: "#94a3b8",
+    fontSize: 12,
+    fontWeight: "700",
   },
   logoutBtn: {
     flexDirection: "row",

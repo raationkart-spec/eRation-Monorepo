@@ -4,7 +4,7 @@ import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { hashPassword } from "@/lib/auth/password";
 import type { Role } from "@/lib/types";
 
-const ALLOWED_STAFF_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER"];
+const ALLOWED_STAFF_ROLES: Role[] = ["ADMIN", "MANAGER", "CASHIER", "RIDER"];
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,6 +23,7 @@ export async function GET(request: NextRequest) {
         email: true,
         role: true,
         isActive: true,
+        permissions: true,
         createdAt: true,
         updatedAt: true,
       },

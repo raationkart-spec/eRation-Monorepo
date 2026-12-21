@@ -1,10 +1,13 @@
+import { withReceiptQuantities } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
+import { invoiceReceipt } from "@/lib/pos/invoiceReceipt";
+import { storeConfig } from "@/lib/pos/operations";
 import { formatReceipt } from "@/lib/pos/receiptFormatter";
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -18,10 +21,11 @@ export async function GET(
       return NextResponse.json({ error: "Order ID is required" }, { status: 400 });
     }
 
-    // Lookup order by either cuid id or unique orderNumber
+    // Look up receipts by ID, tracking number, or invoice number.
     const order = await db.order.findFirst({
       where: {
-        OR: [{ id }, { orderNumber: id }],
+        ...(authCheck.user?.role === "CASHIER" && { channel: "POS" }),
+        OR: [{ id }, { orderNumber: id }, { invoiceNumber: id }],
       },
       include: {
         items: true,
@@ -42,17 +46,23 @@ export async function GET(
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
+    if (order.channel === "POS" && order.shiftId) {
+      const config = await storeConfig(db, order.storeId);
+      const receipt = invoiceReceipt(order, order.payments, config, order.payments[0]?.recordedBy?.name, null);
+      return NextResponse.json({ success: true, receipt });
+    }
+
     const receipt = formatReceipt({
-      order,
+      order: withReceiptQuantities(order),
       payment: order.payments?.[0],
       cashierName: order.payments?.[0]?.recordedBy?.name || order.user?.name || "Cashier",
     });
 
     return NextResponse.json({ success: true, receipt });
-  } catch (error: any) {
+  } catch (error) {
     console.error("GET /api/admin/pos/orders/[id]/receipt error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to fetch receipt" },
+      { error: "Failed to fetch receipt" },
       { status: 500 }
     );
   }

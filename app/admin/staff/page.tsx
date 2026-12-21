@@ -4,13 +4,15 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { Users, UserPlus, Key, Shield, CheckCircle2, XCircle, RefreshCw } from "lucide-react";
 import { useToast } from "@/components/toast";
+import { KNOWN_PERMISSIONS } from "@/lib/auth/permissions";
 
 interface StaffMember {
   id: string;
   name: string | null;
   email: string | null;
-  role: "ADMIN" | "MANAGER" | "CASHIER";
+  role: "ADMIN" | "MANAGER" | "CASHIER" | "RIDER";
   isActive: boolean;
+  permissions?: string[];
   createdAt: string;
 }
 
@@ -25,12 +27,48 @@ export default function StaffManagementPage() {
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState<StaffMember | null>(null);
+  const [permsFor, setPermsFor] = useState<StaffMember | null>(null);
+  const [permState, setPermState] = useState<Record<string, "default" | "grant" | "revoke">>({});
+
+  const openPerms = (member: StaffMember) => {
+    const state: Record<string, "default" | "grant" | "revoke"> = {};
+    for (const p of KNOWN_PERMISSIONS) {
+      state[p] = member.permissions?.includes(`!${p}`) ? "revoke" : member.permissions?.includes(p) ? "grant" : "default";
+    }
+    setPermState(state);
+    setPermsFor(member);
+  };
+
+  const savePerms = async () => {
+    if (!permsFor) return;
+    const permissions = Object.entries(permState).flatMap(([p, v]) => v === "grant" ? [p] : v === "revoke" ? [`!${p}`] : []);
+    try {
+      setSubmitting(true);
+      const res = await fetch(`/api/admin/staff/${permsFor.id}/permissions`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ permissions }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success("Permissions updated");
+        setPermsFor(null);
+        fetchStaff();
+      } else {
+        toast.error(data.error || "Failed to update permissions");
+      }
+    } catch {
+      toast.error("Network error updating permissions");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   // Form states
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"CASHIER" | "MANAGER" | "ADMIN">("CASHIER");
+  const [role, setRole] = useState<"CASHIER" | "MANAGER" | "ADMIN" | "RIDER">("CASHIER");
   const [newPassword, setNewPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -231,6 +269,14 @@ export default function StaffManagementPage() {
                       {new Date(member.createdAt).toLocaleDateString()}
                     </td>
                     <td className="px-6 py-4 text-right space-x-2">
+                      {session?.user?.role === "ADMIN" && member.role !== "ADMIN" && (
+                        <button
+                          onClick={() => openPerms(member)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 px-2 py-1 rounded-md hover:bg-slate-100 transition"
+                        >
+                          <Shield size={13} /> Permissions
+                        </button>
+                      )}
                       <button
                         onClick={() => setShowResetModal(member)}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 px-2 py-1 rounded-md hover:bg-slate-100 transition"
@@ -320,6 +366,7 @@ export default function StaffManagementPage() {
                 >
                   <option value="CASHIER">CASHIER (POS Counter Terminal)</option>
                   <option value="MANAGER">MANAGER (POS + Catalog/Orders)</option>
+                  <option value="RIDER">RIDER (Delivery, mobile app)</option>
                   <option value="ADMIN">ADMIN (Full Permissions)</option>
                 </select>
               </div>
@@ -341,6 +388,39 @@ export default function StaffManagementPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {permsFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900 mb-1">Permissions</h3>
+            <p className="text-xs text-slate-500 mb-4">
+              {permsFor.email} ({permsFor.role}). &quot;Role default&quot; follows the role; Grant or Revoke overrides it.
+            </p>
+            <div className="max-h-80 space-y-2 overflow-y-auto">
+              {KNOWN_PERMISSIONS.map((p) => (
+                <label key={p} className="flex items-center justify-between gap-3 text-sm">
+                  <code className="text-xs text-slate-700">{p}</code>
+                  <select
+                    value={permState[p] ?? "default"}
+                    onChange={(e) => setPermState((s) => ({ ...s, [p]: e.target.value as "default" | "grant" | "revoke" }))}
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  >
+                    <option value="default">Role default</option>
+                    <option value="grant">Grant</option>
+                    <option value="revoke">Revoke</option>
+                  </select>
+                </label>
+              ))}
+            </div>
+            <div className="flex justify-end gap-3 pt-4">
+              <button type="button" onClick={() => setPermsFor(null)} className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancel</button>
+              <button type="button" disabled={submitting} onClick={savePerms} className="rounded-lg bg-orange-500 px-5 py-2 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50">
+                {submitting ? "Saving..." : "Save"}
+              </button>
+            </div>
           </div>
         </div>
       )}

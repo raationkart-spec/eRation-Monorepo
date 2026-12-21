@@ -6,36 +6,59 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
-  Image,
-  ActivityIndicator,
   Platform,
   StatusBar,
 } from "react-native";
+import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, ShieldCheck, Truck, ShoppingBag } from "lucide-react-native";
+import { ArrowLeft, ShieldCheck, Truck } from "lucide-react-native";
 
 import { AddToCartButton } from "../../components/AddToCartButton";
 import { ProductCard } from "../../components/ProductCard";
+import { SkeletonBox } from "../../components/Skeleton";
 import { useCatalogStore } from "../../store/useCatalogStore";
-import { discountPercent, formatMoney } from "../../lib/format";
+import { useCartStore } from "../../store/useCartStore";
+import {
+  discountPercent,
+  formatCartQty,
+  formatMoney,
+  formatProductUnit,
+  formatStepLabel,
+  getProductAvailableStock,
+  getProductMaxCartQty,
+  getProductStep,
+  isProductLowStock,
+  isProductOutOfStock,
+} from "../../lib/format";
+import { SEMART_COLORS, SPACING, RADII, SHADOWS, TABULAR_NUMS } from "../../lib/theme";
 
 export default function ProductDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { slug } = useLocalSearchParams<{ slug: string }>();
 
-  const topPadding = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12);
+  const topPadding = Math.max(
+    insets.top,
+    Platform.OS === "android" ? StatusBar.currentHeight || 28 : 12
+  );
 
   const allProducts = useCatalogStore((s) => s.products);
   const refreshCatalog = useCatalogStore((s) => s.refreshCatalog);
+  const setQty = useCartStore((s) => s.setQty);
+  const currentQty = useCartStore(
+    (s) => s.items.find((i) => i.product?.slug === slug || i.productId === slug)?.quantity ?? 0
+  );
+
   const [loading, setLoading] = useState(
     () => useCatalogStore.getState().products.length === 0
   );
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setSelectedImageIndex(0);
+    setImgFailed(false);
     let active = true;
     refreshCatalog(false).finally(() => {
       if (active) setLoading(false);
@@ -55,8 +78,21 @@ export default function ProductDetailScreen() {
   if (loading && !product) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.loadingBox}>
-          <ActivityIndicator size="large" color="#ea580c" />
+        <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
+          <TouchableOpacity
+            style={styles.headerBackBtn}
+            onPress={() => router.back()}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <ArrowLeft size={20} color={SEMART_COLORS.navy} />
+          </TouchableOpacity>
+          <SkeletonBox width={180} height={18} />
+        </View>
+        <View style={styles.skeletonBody}>
+          <SkeletonBox height={230} borderRadius={RADII.xl} />
+          <SkeletonBox height={140} borderRadius={RADII.lg} />
+          <SkeletonBox height={90} borderRadius={RADII.lg} />
         </View>
       </SafeAreaView>
     );
@@ -66,8 +102,17 @@ export default function ProductDetailScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.notFoundBox}>
-          <Text style={styles.notFoundText}>Product not found</Text>
-          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+          <Text style={styles.notFoundEmoji}>🔍</Text>
+          <Text style={styles.notFoundText}>Product nahi mila</Text>
+          <Text style={styles.notFoundSub}>
+            This item may be out of stock or removed from the catalog.
+          </Text>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => router.back()}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
             <Text style={styles.backBtnText}>Go Back</Text>
           </TouchableOpacity>
         </View>
@@ -77,6 +122,18 @@ export default function ProductDetailScreen() {
 
   const discount = discountPercent(product.mrp, product.price);
   const savings = Math.max(0, product.mrp - product.price);
+  const outOfStock = isProductOutOfStock(product);
+  const lowStock = isProductLowStock(product);
+  const available = getProductAvailableStock(product);
+  const maxCartQty = getProductMaxCartQty(product);
+  const step = getProductStep(product);
+
+  const looseQuickPicks = product.isLoose
+    ? [step, step * 2, step * 4, step * 8]
+        .map((q) => Math.round(q * 1000) / 1000)
+        .filter((q, idx, arr) => q <= maxCartQty && arr.indexOf(q) === idx)
+        .slice(0, 4)
+    : [];
 
   const galleryImages =
     Array.isArray(product.imageUrls) && product.imageUrls.length > 0
@@ -90,15 +147,23 @@ export default function ProductDetailScreen() {
     <SafeAreaView style={styles.safeArea}>
       {/* Top Header */}
       <View style={[styles.header, { paddingTop: topPadding + 6 }]}>
-        <TouchableOpacity style={styles.headerBackBtn} onPress={() => router.back()}>
-          <ArrowLeft size={20} color="#0f172a" />
+        <TouchableOpacity
+          style={styles.headerBackBtn}
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <ArrowLeft size={20} color={SEMART_COLORS.navy} />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {product.name}
         </Text>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
         {/* Product Image Section */}
         <View style={styles.imageContainer}>
           {discount > 0 ? (
@@ -115,11 +180,24 @@ export default function ProductDetailScreen() {
             </View>
           ) : null}
 
-          {activeImageUri ? (
-            <Image source={{ uri: activeImageUri }} style={styles.mainImage} resizeMode="contain" />
+          {activeImageUri && !imgFailed ? (
+            <Image
+              source={{ uri: activeImageUri }}
+              style={[styles.mainImage, outOfStock && { opacity: 0.45 }]}
+              contentFit="contain"
+              transition={200}
+              cachePolicy="memory-disk"
+              onError={() => setImgFailed(true)}
+            />
           ) : (
-            <ShoppingBag size={80} color="#cbd5e1" />
+            <Text style={styles.emojiHero}>{product.emoji || "📦"}</Text>
           )}
+
+          {outOfStock ? (
+            <View style={styles.outOfStockBanner}>
+              <Text style={styles.outOfStockBannerText}>Currently Out of Stock</Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Thumbnail Selector Strip */}
@@ -132,14 +210,24 @@ export default function ProductDetailScreen() {
             {galleryImages.map((uri, idx) => (
               <TouchableOpacity
                 key={`${uri}-${idx}`}
-                onPress={() => setSelectedImageIndex(idx)}
+                onPress={() => {
+                  setImgFailed(false);
+                  setSelectedImageIndex(idx);
+                }}
                 style={[
                   styles.thumbItem,
                   selectedImageIndex === idx && styles.thumbItemActive,
                 ]}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`Show product image ${idx + 1}`}
               >
-                <Image source={{ uri }} style={styles.thumbImage} resizeMode="contain" />
+                <Image
+                  source={{ uri }}
+                  style={styles.thumbImage}
+                  contentFit="contain"
+                  cachePolicy="memory-disk"
+                />
               </TouchableOpacity>
             ))}
           </ScrollView>
@@ -148,7 +236,16 @@ export default function ProductDetailScreen() {
         {/* Product Info Section */}
         <View style={styles.infoCard}>
           <Text style={styles.productTitle}>{product.name}</Text>
-          <Text style={styles.unitText}>{product.unit}</Text>
+          <View style={styles.unitRow}>
+            <Text style={styles.unitText}>{formatProductUnit(product)}</Text>
+            {lowStock ? (
+              <View style={styles.lowStockBadge}>
+                <Text style={styles.lowStockText}>
+                  Only {product.isLoose ? available : Math.floor(available)} left
+                </Text>
+              </View>
+            ) : null}
+          </View>
 
           <View style={styles.priceRow}>
             <View style={styles.priceContainer}>
@@ -165,11 +262,50 @@ export default function ProductDetailScreen() {
             ) : null}
           </View>
 
+          {product.isLoose && !outOfStock ? (
+            <View style={styles.looseSection}>
+              <Text style={styles.looseHint}>
+                Sold loose in steps of {formatStepLabel(product)}
+              </Text>
+              {looseQuickPicks.length > 0 ? (
+                <View style={styles.quickPickRow}>
+                  {looseQuickPicks.map((qty) => {
+                    const isSelected = Math.abs(currentQty - qty) < 1e-4;
+                    return (
+                      <TouchableOpacity
+                        key={qty}
+                        style={[
+                          styles.quickPickChip,
+                          isSelected && styles.quickPickChipActive,
+                        ]}
+                        onPress={() => setQty(product.id, qty, product)}
+                        activeOpacity={0.8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Select ${formatCartQty(qty, product)}`}
+                      >
+                        <Text
+                          style={[
+                            styles.quickPickText,
+                            isSelected && styles.quickPickTextActive,
+                          ]}
+                        >
+                          {formatCartQty(qty, product)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
           {/* Add to Cart Bar */}
           <View style={styles.addBar}>
-            <Text style={styles.addBarLabel}>Select Quantity</Text>
+            <Text style={styles.addBarLabel}>
+              {outOfStock ? "Availability" : "Select Quantity"}
+            </Text>
             <View style={styles.stepperWrapper}>
-              <AddToCartButton product={product} size="md" />
+              <AddToCartButton product={product} size="lg" />
             </View>
           </View>
         </View>
@@ -177,13 +313,13 @@ export default function ProductDetailScreen() {
         {/* Trust Badges */}
         <View style={styles.trustCard}>
           <View style={styles.trustItem}>
-            <Truck size={18} color="#ea580c" />
-            <Text style={styles.trustText}>10-Min Superfast Delivery</Text>
+            <Truck size={18} color={SEMART_COLORS.orange} />
+            <Text style={styles.trustText}>10-Min Delivery</Text>
           </View>
           <View style={styles.trustDivider} />
           <View style={styles.trustItem}>
-            <ShieldCheck size={18} color="#16a34a" />
-            <Text style={styles.trustText}>100% Quality Guaranteed</Text>
+            <ShieldCheck size={18} color={SEMART_COLORS.green} />
+            <Text style={styles.trustText}>100% Fresh & Quality</Text>
           </View>
         </View>
 
@@ -192,7 +328,7 @@ export default function ProductDetailScreen() {
           <Text style={styles.sectionHeader}>Product Details</Text>
           <Text style={styles.descriptionText}>
             {product.description ||
-              `Fresh, high-quality ${product.name} delivered directly to your doorstep in 10 minutes. Sourced daily from trusted suppliers.`}
+              `Fresh, high-quality ${product.name} delivered directly to your doorstep in Siliguri from Semart.`}
           </Text>
         </View>
 
@@ -217,113 +353,165 @@ export default function ProductDetailScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#f8fafc",
+    backgroundColor: SEMART_COLORS.surface,
   },
-  loadingBox: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
+  skeletonBody: {
+    padding: SPACING.md,
+    gap: SPACING.md,
   },
   notFoundBox: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 20,
+    padding: SPACING.xxl,
+  },
+  notFoundEmoji: {
+    fontSize: 44,
+    marginBottom: SPACING.sm,
   },
   notFoundText: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#0f172a",
+    fontSize: 18,
+    fontWeight: "900",
+    color: SEMART_COLORS.navy,
+  },
+  notFoundSub: {
+    fontSize: 13,
+    color: SEMART_COLORS.muted,
+    textAlign: "center",
+    marginTop: SPACING.xs,
   },
   backBtn: {
-    marginTop: 12,
-    backgroundColor: "#ea580c",
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 10,
+    marginTop: SPACING.lg,
+    backgroundColor: SEMART_COLORS.orange,
+    paddingHorizontal: SPACING.xl,
+    minHeight: 44,
+    justifyContent: "center",
+    borderRadius: RADII.md,
   },
   backBtnText: {
-    color: "#ffffff",
-    fontSize: 12,
+    color: SEMART_COLORS.white,
+    fontSize: 13,
     fontWeight: "900",
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    backgroundColor: SEMART_COLORS.white,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
     borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
-    gap: 12,
+    borderBottomColor: SEMART_COLORS.line,
+    gap: SPACING.sm,
   },
   headerBackBtn: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: RADII.pill,
   },
   headerTitle: {
     fontSize: 16,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
     flex: 1,
   },
   scrollContent: {
-    padding: 12,
-    paddingBottom: 40,
+    padding: SPACING.md,
+    paddingBottom: 90,
   },
   imageContainer: {
-    height: 220,
-    backgroundColor: "#ffffff",
-    borderRadius: 20,
+    height: 230,
+    backgroundColor: SEMART_COLORS.white,
+    borderRadius: RADII.xl,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
-    marginBottom: 12,
+    marginBottom: SPACING.md,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: SEMART_COLORS.line,
+    overflow: "hidden",
+    ...SHADOWS.card,
   },
   discountBadge: {
     position: "absolute",
     top: 12,
     left: 12,
-    backgroundColor: "#ea580c",
-    paddingHorizontal: 8,
+    backgroundColor: SEMART_COLORS.greenBg,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.greenBorder,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: RADII.sm,
     zIndex: 2,
   },
   discountText: {
-    color: "#ffffff",
-    fontSize: 10,
+    color: SEMART_COLORS.green,
+    fontSize: 11,
     fontWeight: "900",
   },
   mainImage: {
     width: "80%",
     height: "80%",
   },
+  emojiHero: {
+    fontSize: 78,
+  },
+  outOfStockBanner: {
+    position: "absolute",
+    bottom: 12,
+    backgroundColor: "rgba(16, 27, 45, 0.82)",
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+  },
+  outOfStockBannerText: {
+    color: SEMART_COLORS.white,
+    fontSize: 12,
+    fontWeight: "800",
+  },
   infoCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
+    backgroundColor: SEMART_COLORS.white,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 16,
-    marginBottom: 12,
+    borderColor: SEMART_COLORS.line,
+    padding: SPACING.lg,
+    marginBottom: SPACING.md,
+    ...SHADOWS.card,
   },
   productTitle: {
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
+    lineHeight: 24,
+  },
+  unitRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    marginTop: 4,
   },
   unitText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
-    color: "#94a3b8",
-    marginTop: 2,
+    color: SEMART_COLORS.muted,
+  },
+  lowStockBadge: {
+    backgroundColor: SEMART_COLORS.amberBg,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADII.xs,
+  },
+  lowStockText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: SEMART_COLORS.amber,
   },
   priceRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 12,
+    marginTop: SPACING.md,
   },
   priceContainer: {
     flexDirection: "row",
@@ -331,56 +519,99 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   priceText: {
-    fontSize: 22,
+    ...TABULAR_NUMS,
+    fontSize: 24,
     fontWeight: "900",
-    color: "#0f172a",
+    color: SEMART_COLORS.navy,
   },
   mrpText: {
+    ...TABULAR_NUMS,
     fontSize: 14,
     fontWeight: "700",
-    color: "#94a3b8",
+    color: SEMART_COLORS.muted,
     textDecorationLine: "line-through",
   },
   savingsBadge: {
-    backgroundColor: "#f0fdf4",
+    backgroundColor: SEMART_COLORS.greenBg,
     borderWidth: 1,
-    borderColor: "#bbf7d0",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    borderColor: SEMART_COLORS.greenBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.sm,
   },
   savingsText: {
-    color: "#16a34a",
-    fontSize: 11,
+    ...TABULAR_NUMS,
+    color: SEMART_COLORS.green,
+    fontSize: 11.5,
     fontWeight: "900",
+  },
+  looseSection: {
+    marginTop: SPACING.md,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: SEMART_COLORS.borderLight,
+  },
+  looseHint: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: SEMART_COLORS.slate700,
+    marginBottom: SPACING.sm,
+  },
+  quickPickRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: SPACING.sm,
+  },
+  quickPickChip: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: SEMART_COLORS.line,
+    backgroundColor: SEMART_COLORS.surface,
+  },
+  quickPickChipActive: {
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
+    borderColor: SEMART_COLORS.orange,
+  },
+  quickPickText: {
+    ...TABULAR_NUMS,
+    fontSize: 12.5,
+    fontWeight: "800",
+    color: SEMART_COLORS.navy,
+  },
+  quickPickTextActive: {
+    color: SEMART_COLORS.orange,
   },
   addBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 16,
-    paddingTop: 12,
+    marginTop: SPACING.lg,
+    paddingTop: SPACING.md,
     borderTopWidth: 1,
-    borderTopColor: "#f1f5f9",
+    borderTopColor: SEMART_COLORS.borderLight,
   },
   addBarLabel: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: "800",
-    color: "#334155",
+    color: SEMART_COLORS.slate700,
   },
   stepperWrapper: {
-    width: 100,
+    minWidth: 136,
   },
   trustCard: {
-    backgroundColor: "#fff7ed",
-    borderRadius: 14,
+    backgroundColor: SEMART_COLORS.cream,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: "#ffedd5",
-    padding: 12,
+    borderColor: SEMART_COLORS.orangeSoftBorder,
+    padding: SPACING.md,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-around",
-    marginBottom: 12,
+    marginBottom: SPACING.md,
   },
   trustItem: {
     flexDirection: "row",
@@ -388,28 +619,28 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   trustText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: "800",
-    color: "#c2410c",
+    color: SEMART_COLORS.orangeDark,
   },
   trustDivider: {
     width: 1,
     height: 16,
-    backgroundColor: "#fed7aa",
+    backgroundColor: SEMART_COLORS.orangeSoftBorder,
   },
   sectionHeader: {
     fontSize: 15,
     fontWeight: "900",
-    color: "#0f172a",
-    marginBottom: 8,
+    color: SEMART_COLORS.navy,
+    marginBottom: SPACING.sm,
   },
   descriptionText: {
-    fontSize: 13,
-    color: "#475569",
+    fontSize: 13.5,
+    color: SEMART_COLORS.slate700,
     lineHeight: 20,
   },
   relatedSection: {
-    marginTop: 8,
+    marginTop: SPACING.sm,
   },
   relatedGrid: {
     flexDirection: "row",
@@ -423,36 +654,37 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 12,
     right: 12,
-    backgroundColor: "rgba(15, 23, 42, 0.65)",
+    backgroundColor: "rgba(16, 27, 45, 0.65)",
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 8,
+    borderRadius: RADII.sm,
     zIndex: 10,
   },
   pageBadgeText: {
-    color: "#ffffff",
+    ...TABULAR_NUMS,
+    color: SEMART_COLORS.white,
     fontSize: 10,
     fontWeight: "800",
   },
   thumbStrip: {
     flexDirection: "row",
     gap: 8,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingHorizontal: SPACING.xs,
+    paddingBottom: SPACING.md,
   },
   thumbItem: {
     width: 52,
     height: 52,
-    borderRadius: 10,
+    borderRadius: RADII.md,
     borderWidth: 1.5,
-    borderColor: "#e2e8f0",
-    backgroundColor: "#ffffff",
+    borderColor: SEMART_COLORS.line,
+    backgroundColor: SEMART_COLORS.white,
     overflow: "hidden",
     padding: 2,
   },
   thumbItemActive: {
-    borderColor: "#ea580c",
-    backgroundColor: "#fff7ed",
+    borderColor: SEMART_COLORS.orange,
+    backgroundColor: SEMART_COLORS.orangeSoftBg,
   },
   thumbImage: {
     width: "100%",

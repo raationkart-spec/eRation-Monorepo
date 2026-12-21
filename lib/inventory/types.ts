@@ -20,6 +20,14 @@ export interface NormalizedPOSRow {
   mrp: number; // alias to mrpPaise for testing and legacy consumers
   price: number; // alias to pricePaise
   stockQty: number; // Signed integer (supports -1, -3, -89)
+  stockMilli?: number; // set only for fractional stock (loose items)
+  costPaise?: number;
+  uom?: string;
+  isLoose?: boolean;
+  barcodes?: string[];
+  reorderLevelMilli?: number;
+  rack?: string;
+  categoryName?: string;
   unit: string;
   barcodeSymbology: SymbologyType | null;
   action: ImportAction;
@@ -129,3 +137,18 @@ export interface ProductSnapshot {
   barcodeSymbology?: string | null;
   isActive?: boolean;
 }
+
+export type ImportRollbackRow = {
+  productId: string;
+  deltaMilli: number;
+  previous: {
+    name: string;
+    mrp: number;
+    price: number;
+    unit?: string;
+    itemCode: string | null;
+    barcode: string | null;
+    barcodeSymbology?: string | null;
+    isActive: boolean;
+  } | null;
+};

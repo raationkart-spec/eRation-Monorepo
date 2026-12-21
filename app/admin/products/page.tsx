@@ -275,6 +275,18 @@ export default function AdminProducts() {
             <Download size={15} /> Export CSV
           </button>
           <Link
+            href="/admin/products/bulk-edit"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
+          >
+            Bulk edit
+          </Link>
+          <a
+            href={"/api/admin/products/" + "export"} download
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
+          >
+            <Download size={15} /> Export item master (.xlsx)
+          </a>
+          <Link
             href="/admin/products/new"
             className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:from-orange-600 hover:to-amber-700"
           >

@@ -10,8 +10,8 @@ export type OrderStatus =
   | "CANCELLED";
 
 export type PaymentStatus = "PENDING" | "COLLECTED" | "FAILED" | "REFUNDED";
-export type PaymentMethod = "COD" | "RAZORPAY" | "UPI" | "CASH" | "CARD" | "OTHER";
-export type Role = "CUSTOMER" | "ADMIN" | "CASHIER" | "MANAGER";
+export type PaymentMethod = "COD" | "RAZORPAY" | "UPI" | "CASH" | "CARD" | "OTHER" | "CREDIT" | "WALLET";
+export type Role = "CUSTOMER" | "ADMIN" | "CASHIER" | "MANAGER" | "RIDER";
 export type OrderChannel = "ONLINE_WEB" | "ONLINE_MOBILE" | "POS";
 
 export interface Category {
@@ -35,6 +35,11 @@ export interface Product {
   mrp: number; // paise
   price: number; // paise
   stockQty: number;
+  stockMilli?: number;
+  lowStockMilli?: number;
+  qtyStepMilli?: number;
+  isLoose?: boolean;
+  uom?: "PCS" | "KG" | "G" | "L" | "ML" | "PACK" | "BOX" | "DOZEN";
   lowStockThreshold: number;
   emoji: string;
   imageUrl?: string | null;
@@ -107,6 +112,7 @@ export interface Coupon {
   usageLimit?: number;
   usedCount: number;
   isActive: boolean;
+  isPublic?: boolean;
   createdAt?: string;
 }
 
@@ -139,9 +145,11 @@ export interface Address {
 export interface CartItem {
   productId: string;
   quantity: number;
+  qtyMilli?: number;
   dealId?: string;
   overridePrice?: number;
   bundleId?: string;
+  productSnapshot?: Product;
 }
 
 export interface OrderItem {
@@ -249,6 +257,13 @@ export interface Order {
   customerName: string;
   customerPhone: string;
   payments?: Payment[];
+  deliverySlotId?: string | null;
+  deliverySlot?: {
+    id: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+  } | null;
 }
 
 export interface User {

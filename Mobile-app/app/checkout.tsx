@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, MapPin, CreditCard, ShieldCheck, Check, Plus } from "lucide-react-native";
+import { ArrowLeft, MapPin, CreditCard, ShieldCheck, Check, Plus, Clock } from "lucide-react-native";
 
 import { useCartStore } from "../store/useCartStore";
 import { useShopStore } from "../store/useShopStore";
@@ -23,8 +23,10 @@ import { useCatalogStore } from "../store/useCatalogStore";
 import { BillSummary } from "../components/BillSummary";
 import { Toast } from "../components/Toast";
 import { api } from "../lib/api";
+import { registerForPushNotificationsAsync } from "../lib/notifications";
 import { formatMoney } from "../lib/format";
-import type { Product, PaymentMethod, Order, Address } from "../lib/types";
+import { SEMART_COLORS, TABULAR_NUMS, SHADOWS } from "../lib/theme";
+import type { Product, PaymentMethod, Order, Address, DeliverySlot } from "../lib/types";
 
 export default function CheckoutScreen() {
   const router = useRouter();
@@ -64,6 +66,8 @@ export default function CheckoutScreen() {
   const [formLabel, setFormLabel] = useState("Home");
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
+  const [deliverySlots, setDeliverySlots] = useState<DeliverySlot[]>([]);
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [placing, setPlacing] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -86,12 +90,14 @@ export default function CheckoutScreen() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [prodsRes, serverTokens, cfg] = await Promise.all([
+        const [prodsRes, serverTokens, cfg, slotsRes] = await Promise.all([
           api.getProducts(),
-          api.getTokenBalance(user?.email || undefined, user?.phone || undefined),
+          api.getTokenBalance(authToken),
           api.getConfig(),
+          api.getDeliverySlots(),
         ]);
         setProducts(prodsRes);
+        setDeliverySlots(slotsRes);
         syncStockLimits(prodsRes);
         if (typeof serverTokens === "number" && serverTokens > 0) {
           setTokenBalance(serverTokens);
@@ -139,7 +145,7 @@ export default function CheckoutScreen() {
 
   const itemTotal = cartProductMap.reduce((acc, { item, product }) => {
     const price = item.overridePrice ?? product.price;
-    return acc + price * item.quantity;
+    return acc + Math.round(price * item.quantity);
   }, 0);
 
   const deliveryFee = storeFees.deliveryFee;
@@ -247,8 +253,10 @@ export default function CheckoutScreen() {
           imageUrl: product.imageUrl,
           price,
           mrp: product.mrp,
-          quantity: item.quantity,
-          subtotal: price * item.quantity,
+          // Loose items (kg/L) are sent as integer milli-units; packed items as whole units.
+          quantity: product.isLoose ? item.quantity : Math.round(item.quantity),
+          ...(product.isLoose ? { qtyMilli: Math.round(item.quantity * 1000) } : {}),
+          subtotal: Math.round(price * item.quantity),
         };
       });
 
@@ -306,12 +314,13 @@ export default function CheckoutScreen() {
           ...orderPayload,
           tokensToRedeem: tokensApplied,
           idempotencyKey: checkoutIdempotencyKey,
+          slotId: selectedSlotId,
         },
         authToken
       );
 
-      if (!res.success) {
-        if (res.status === 400 || res.status === 409) {
+      if (!res.success || !res.orderId) {
+        if (res.status === 400 || res.status === 409 || !res.orderId) {
           setCheckoutIdempotencyKey(
             `mob_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
           );
@@ -322,9 +331,7 @@ export default function CheckoutScreen() {
         return;
       }
 
-      if (res.orderId) {
-        serverOrderId = res.orderId;
-      }
+      serverOrderId = res.orderId;
       if (res.orderNumber) {
         serverOrderNumber = res.orderNumber;
       }
@@ -346,6 +353,7 @@ export default function CheckoutScreen() {
       clearCart();
       setAppliedCoupon(null);
       useCatalogStore.getState().refreshCatalog(true).catch(() => {});
+      void registerForPushNotificationsAsync(authToken).catch(() => {});
 
       router.replace(`/order-details/${finalizedOrder.id}`);
     } catch (e: any) {
@@ -476,24 +484,87 @@ export default function CheckoutScreen() {
           )}
         </View>
 
+        {/* Delivery Slot Card */}
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Clock size={18} color={SEMART_COLORS.orange} />
+            <Text style={styles.cardTitle}>Delivery Slot</Text>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            <TouchableOpacity
+              onPress={() => setSelectedSlotId(null)}
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: selectedSlotId === null ? SEMART_COLORS.orange : "#e2e8f0",
+                backgroundColor: selectedSlotId === null ? SEMART_COLORS.orangeSoftBg : "#fff",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "800",
+                  color: selectedSlotId === null ? SEMART_COLORS.orange : "#334155",
+                }}
+              >
+                ⚡ ASAP (10-15 min)
+              </Text>
+            </TouchableOpacity>
+            {deliverySlots.map((slot) => {
+              const active = selectedSlotId === slot.id;
+              return (
+                <TouchableOpacity
+                  key={slot.id}
+                  onPress={() => setSelectedSlotId(slot.id)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: active ? SEMART_COLORS.orange : "#e2e8f0",
+                    backgroundColor: active ? SEMART_COLORS.orangeSoftBg : "#fff",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "800",
+                      color: active ? SEMART_COLORS.orange : "#334155",
+                    }}
+                  >
+                    {slot.date} · {slot.startTime}-{slot.endTime}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+
         {/* Payment Method Card */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <CreditCard size={18} color="#f65a0a" />
-            <Text style={styles.cardTitle}>Payment Method</Text>
+            <CreditCard size={18} color={SEMART_COLORS.orange} />
+            <Text style={styles.cardTitle}>Pay at Delivery (COD / UPI at Door)</Text>
           </View>
 
           <TouchableOpacity
             style={[styles.payOption, styles.payOptionActive]}
             onPress={() => setPaymentMethod("COD")}
-            activeOpacity={0.8}
+            activeOpacity={0.85}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: true }}
+            accessibilityLabel="Pay on delivery by cash or UPI QR at your doorstep"
           >
             <View style={[styles.radio, styles.radioSelected]}>
               <Check size={12} color="#ffffff" />
             </View>
-            <View>
-              <Text style={styles.payOptionTitle}>Cash on Delivery (COD)</Text>
-              <Text style={styles.payOptionSub}>Pay cash or UPI at doorstep on delivery</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.payOptionTitle}>Cash or UPI at Doorstep</Text>
+              <Text style={styles.payOptionSub}>
+                Pay cash or scan our rider's UPI QR (GPay / PhonePe / Paytm) when your order arrives. No online prepayment needed.
+              </Text>
             </View>
           </TouchableOpacity>
         </View>
@@ -645,7 +716,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backBtn: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   headerTitle: {
     fontSize: 16,
@@ -914,16 +988,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    ...SHADOWS.bar,
   },
   totalBox: {},
   totalTitle: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#94a3b8",
+    color: "#64748b",
     textTransform: "uppercase",
   },
   totalValue: {
-    fontSize: 18,
+    ...TABULAR_NUMS,
+    fontSize: 19,
     fontWeight: "900",
     color: "#f65a0a",
   },
@@ -931,7 +1007,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#f65a0a",
     borderRadius: 14,
     paddingHorizontal: 22,
-    paddingVertical: 12,
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,

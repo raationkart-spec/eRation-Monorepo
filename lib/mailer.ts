@@ -1,15 +1,18 @@
 import nodemailer from "nodemailer";
 
 export async function sendOtpEmail(email: string, otp: string): Promise<boolean> {
-  const user = process.env.APP_EMAIL || process.env.SMTP_USER || "devilrngr@gmail.com";
-  const pass = process.env.APP_PASSWORD || process.env.SMTP_PASS || "tznowozavibfpglo";
+  const user = process.env.APP_EMAIL || process.env.SMTP_USER;
+  const pass = process.env.APP_PASSWORD || process.env.SMTP_PASS;
+  if (!user || !pass) {
+    throw new Error(
+      "Missing email credentials: set APP_EMAIL/APP_PASSWORD or SMTP_USER/SMTP_PASS environment variables."
+    );
+  }
   const host = process.env.SMTP_HOST || "smtp.gmail.com";
   const port = Number(process.env.SMTP_PORT || 465);
   const fromName = process.env.SMTP_FROM_NAME || "Semart Verification";
   const fromEmail = user;
   const from = `"${fromName}" <${fromEmail}>`;
-
-  console.log(`[OTP DEBUG] Sending verification OTP for ${email}: ${otp}`);
 
   try {
     const transporter = nodemailer.createTransport({
@@ -22,7 +25,7 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
       },
     });
 
-    const textContent = `Your Semart verification code is: ${otp}\n\nThis code will expire in 10 minutes. If you did not request this code, please ignore this email.`;
+    const textContent = `Your Semart verification code is: ${otp}\n\nThis code will expire in 5 minutes. If you did not request this code, please ignore this email.`;
 
     const htmlContent = `
     <!DOCTYPE html>
@@ -63,7 +66,7 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
 
                     <!-- Expiry Note -->
                     <div style="display: flex; align-items: center; justify-content: center; gap: 6px; color: #9a3412; font-size: 13px; font-weight: 500; margin-bottom: 24px;">
-                      <span>⏱️ This code will expire in <strong>10 minutes</strong>.</span>
+                      <span>⏱️ This code will expire in <strong>5 minutes</strong>.</span>
                     </div>
 
                     <p style="color: #94a3b8; font-size: 13px; line-height: 1.4; margin: 0;">
@@ -102,4 +105,36 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
     console.error("❌ Failed to send SMTP email:", error);
     throw error;
   }
+}
+
+export async function sendOwnerDigestEmail(
+  to: string,
+  subject: string,
+  text: string,
+  html: string
+): Promise<boolean> {
+  const user = process.env.APP_EMAIL || process.env.SMTP_USER;
+  const pass = process.env.APP_PASSWORD || process.env.SMTP_PASS;
+  if (!user || !pass) {
+    throw new Error(
+      "Missing email credentials: set APP_EMAIL/APP_PASSWORD or SMTP_USER/SMTP_PASS environment variables."
+    );
+  }
+  const host = process.env.SMTP_HOST || "smtp.gmail.com";
+  const port = Number(process.env.SMTP_PORT || 465);
+  const fromName = process.env.SMTP_FROM_NAME || "Semart Reports";
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+  });
+  await transporter.sendMail({
+    from: `"${fromName}" <${user}>`,
+    to,
+    subject,
+    text,
+    html,
+  });
+  return true;
 }

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Plus, Wallet, MapPin, Receipt, ShieldCheck, ArrowRight } from "lucide-react";
+import { Check, Plus, Wallet, MapPin, Receipt, ShieldCheck, ArrowRight, Clock } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { ProductImage } from "@/components/ProductImage";
 import { EmptyState } from "@/components/misc";
@@ -53,6 +53,20 @@ export default function CheckoutPage() {
   const [tokenInput, setTokenInput] = useState<number>(0);
   const [tokensApplied, setTokensApplied] = useState<number>(0);
 
+  // Delivery slot state (null = ASAP)
+  const [deliverySlots, setDeliverySlots] = useState<
+    Array<{
+      id: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      availableCount: number;
+    }>
+  >([]);
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+  const [slotError, setSlotError] = useState<string>("");
+  const [checkoutError, setCheckoutError] = useState<string>("");
+
   const storeAddresses = (Array.isArray(addresses) ? addresses : [])
     .filter((a): a is Address => Boolean(a && typeof a === "object" && a.id && a.pincode));
   const validAddresses = storeAddresses.length > 0 ? storeAddresses : [seedAddress];
@@ -84,6 +98,14 @@ export default function CheckoutPage() {
           if (data.addresses && Array.isArray(data.addresses) && data.addresses.length > 0) {
             useShop.getState().setAddresses(data.addresses);
           }
+        }
+      })
+      .catch(() => {});
+    fetch("/api/delivery-slots")
+      .then(async (res) => {
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.slots)) setDeliverySlots(data.slots);
         }
       })
       .catch(() => {});
@@ -163,6 +185,8 @@ export default function CheckoutPage() {
 
   const placeOrder = () => {
     const targetAddress = selected || seedAddress;
+    setCheckoutError("");
+    setSlotError("");
     setPlacing(true);
     const order: Order = {
       id: "ord_" + Date.now(),
@@ -222,6 +246,7 @@ export default function CheckoutPage() {
           price: l.unitPrice,
           mrp: l.product.mrp,
           quantity: l.quantity,
+          ...(l.product.isLoose ? { qtyMilli: l.qtyMilli } : {}),
           subtotal: l.lineTotal,
           categorySlug: l.product.categorySlug,
           dealId: l.dealId,
@@ -242,16 +267,24 @@ export default function CheckoutPage() {
         customerPhone: user.phone ?? targetAddress.phone,
         couponCode: appliedCoupon?.code,
         tokensToRedeem: tokensApplied,
+        slotId: selectedSlotId,
       }),
     })
       .then(async (res) => {
         if (res.ok) {
-          const data = await res.json();
-          const dbOrder = data.order;
+          setSlotError("");
+          setCheckoutError("");
+          const data = await res.json().catch(() => null);
+          const dbOrder = data?.order;
+          if (!dbOrder?.id) {
+            setCheckoutError(data?.error || "Server did not return an order ID. Please try again.");
+            setPlacing(false);
+            return;
+          }
           const formatted: Order = {
             id: dbOrder.id,
             orderNumber: dbOrder.orderNumber,
-            items: dbOrder.items.map((i: any) => ({
+            items: (dbOrder.items ?? []).map((i: any) => ({
               productId: i.productId || i.id,
               name: i.name,
               unit: i.unit,
@@ -292,16 +325,40 @@ export default function CheckoutPage() {
           clearCart();
           router.replace(`/orders/${formatted.id}?placed=true&earned=${earned}`);
         } else {
-          addOrder(order);
-          setAppliedCoupon(null);
-          clearCart();
-          router.replace(`/orders/${order.id}?placed=true`);
+          const errData = await res.json().catch(() => ({}));
+          if (res.status === 400 || res.status === 409) {
+            setCheckoutIdempotencyKey(`web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+          }
+          if (res.status === 409) {
+            if (typeof errData.productId === "string" && errData.productId) {
+              const outItem = lines.find((l) => l.product.id === errData.productId)?.product.name;
+              const serverMsg = typeof errData.error === "string" ? errData.error : "";
+              const stockMsg = outItem
+                ? serverMsg && serverMsg.toLowerCase().includes(outItem.toLowerCase())
+                  ? serverMsg
+                  : `Insufficient stock for ${outItem}.${serverMsg ? ` ${serverMsg}` : ""}`
+                : serverMsg || "Insufficient stock for one or more items in your cart.";
+              setCheckoutError(stockMsg);
+            } else if (typeof errData.error === "string" && /slot/i.test(errData.error)) {
+              setSlotError(errData.error);
+              setCheckoutError(errData.error);
+              fetch("/api/delivery-slots")
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => { if (Array.isArray(d?.slots)) setDeliverySlots(d.slots); })
+                .catch(() => {});
+            } else {
+              const msg = errData.error || "Could not place order. Please review your cart and try again.";
+              setCheckoutError(msg);
+            }
+          } else {
+            setCheckoutError(errData.error || "Failed to place order. Please try again.");
+          }
+          setPlacing(false);
         }
       })
       .catch(() => {
-        addOrder(order);
-        clearCart();
-        router.replace(`/orders/${order.id}?placed=true`);
+        setCheckoutError("Network error while placing your order. Your cart is safe — please try again.");
+        setPlacing(false);
       });
   };
 
@@ -389,14 +446,59 @@ export default function CheckoutPage() {
           )}
         </section>
 
-        {/* Payment Method Section matching Stitch */}
+        {/* Delivery Slot Section */}
         <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm space-y-3">
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Wallet size={18} className="text-slate-500" /> Pay Using
+            <Clock size={18} className="text-orange-600" /> Delivery Slot
+          </h2>
+          {slotError && (
+            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+              {slotError}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => { setSelectedSlotId(null); setSlotError(""); }}
+              className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                selectedSlotId === null
+                  ? "border-orange-500 bg-orange-50 text-orange-700"
+                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+              }`}
+            >
+              ⚡ ASAP (10–15 mins)
+            </button>
+            {deliverySlots.map((slot) => (
+              <button
+                key={slot.id}
+                type="button"
+                onClick={() => { setSelectedSlotId(slot.id); setSlotError(""); }}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold transition tabular-nums ${
+                  selectedSlotId === slot.id
+                    ? "border-orange-500 bg-orange-50 text-orange-700"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                }`}
+              >
+                {slot.date} · {slot.startTime}–{slot.endTime}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Payment Method Section */}
+        <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Wallet size={18} className="text-slate-500" /> Payment at Delivery
           </h2>
 
           <div
+            role="radio"
+            aria-checked={paymentMethod === "COD"}
+            tabIndex={0}
             onClick={() => setPaymentMethod("COD")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") setPaymentMethod("COD");
+            }}
             className={`flex cursor-pointer items-center justify-between rounded-xl border p-3.5 transition-all ${
               paymentMethod === "COD"
                 ? "border-orange-500 bg-orange-50/40"
@@ -404,10 +506,17 @@ export default function CheckoutPage() {
             }`}
           >
             <div className="flex items-center gap-3">
-              <Wallet size={20} className="text-slate-500" />
-              <span className="text-xs font-bold text-slate-900">Pay on Delivery (Cash/UPI)</span>
+              <Wallet size={20} className="text-orange-600 shrink-0" />
+              <div>
+                <span className="block text-xs font-extrabold text-slate-900">
+                  Pay on Delivery (Cash or UPI at door)
+                </span>
+                <span className="block text-[11px] font-medium text-slate-500">
+                  No online payment gateway — pay cash or scan our store UPI QR when your order arrives.
+                </span>
+              </div>
             </div>
-            <div className={`h-5 w-5 rounded-full border-2 flex items-center justify-center ${paymentMethod === "COD" ? "border-orange-600 bg-orange-600 text-white" : "border-slate-300"}`}>
+            <div className={`h-5 w-5 shrink-0 rounded-full border-2 flex items-center justify-center ${paymentMethod === "COD" ? "border-orange-600 bg-orange-600 text-white" : "border-slate-300"}`}>
               {paymentMethod === "COD" && <Check size={12} />}
             </div>
           </div>
@@ -514,7 +623,7 @@ export default function CheckoutPage() {
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Receipt size={18} className="text-slate-500" /> Bill Summary
           </h2>
-          <div className="space-y-2 text-xs font-semibold text-slate-600">
+          <div className="space-y-2 text-xs font-semibold text-slate-600 tabular-nums">
             <div className="flex justify-between">
               <span>Item Subtotal ({lines.length} items)</span>
               <span className="text-slate-900">{formatMoney(subtotal)}</span>
@@ -542,7 +651,7 @@ export default function CheckoutPage() {
               </div>
             )}
             <div className="border-t border-dashed border-slate-200 pt-2.5 flex justify-between text-sm font-black text-slate-900">
-              <span>Grand Total</span>
+              <span>Grand Total (Pay at Door)</span>
               <span className="text-orange-600">{formatMoney(grandTotal)}</span>
             </div>
           </div>
@@ -550,7 +659,12 @@ export default function CheckoutPage() {
       </div>
 
       {/* Fixed Place Order Bar matching Stitch */}
-      <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-2xl border-t border-slate-200 bg-white/95 p-4 shadow-[0_-8px_20px_-6px_rgba(0,0,0,0.1)] backdrop-blur-lg rounded-t-2xl">
+      <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-2xl border-t border-slate-200 bg-white/95 p-4 shadow-[0_-8px_20px_-6px_rgba(0,0,0,0.1)] backdrop-blur-lg rounded-t-2xl space-y-2">
+        {checkoutError && (
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+            {checkoutError}
+          </p>
+        )}
         <button
           disabled={placing}
           onClick={placeOrder}

@@ -1,5 +1,26 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BANNERS, CATEGORIES, DEFAULT_CONFIG, INITIAL_COUPONS, PRODUCTS, SERVICEABLE_PINCODES } from "./data";
-import type { Banner, Bundle, Category, Coupon, FlashDeal, Order, Product, StoreConfig } from "./types";
+import type { Address, Banner, Bundle, Category, Coupon, DeliverySlot, FlashDeal, Order, Product, SavedList, StoreConfig } from "./types";
+
+const CACHE_PREFIX = "qc_api_swr_v1:";
+
+async function readSwrCache<T>(key: string): Promise<T | null> {
+  try {
+    const raw = await AsyncStorage.getItem(CACHE_PREFIX + key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSwrCache<T>(key: string, value: T): Promise<void> {
+  try {
+    await AsyncStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 const getApiBaseUrl = (): string => {
   const envUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -9,7 +30,23 @@ const getApiBaseUrl = (): string => {
   return "https://quickcart-nu-nine.vercel.app";
 };
 
-const API_BASE_URL = getApiBaseUrl();
+export const API_BASE_URL = getApiBaseUrl();
+
+function fromServerAddress(a: any): Address {
+  return {
+    id: a.id,
+    label: a.label ?? undefined,
+    name: a.name,
+    phone: a.phone,
+    line1: a.line1,
+    line2: a.line2 ?? undefined,
+    landmark: a.landmark ?? undefined,
+    city: a.city,
+    state: a.state,
+    pincode: a.pincode,
+    isDefault: Boolean(a.isDefault),
+  };
+}
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 15000): Promise<Response> {
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -42,16 +79,24 @@ export const api = {
    * Fetch store configuration
    */
   async getConfig(): Promise<StoreConfig> {
+    const { config } = await this.getConfigWithMeta();
+    return config;
+  },
+
+  async getConfigWithMeta(): Promise<{ config: StoreConfig; minAppVersion: string | null }> {
     try {
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/config`);
       if (res.ok) {
         const data = await res.json();
-        return data.config || DEFAULT_CONFIG;
+        return {
+          config: data.config || DEFAULT_CONFIG,
+          minAppVersion: typeof data.minAppVersion === "string" ? data.minAppVersion : null,
+        };
       }
     } catch (e) {
       console.log("API config fetch fallback:", e);
     }
-    return DEFAULT_CONFIG;
+    return { config: DEFAULT_CONFIG, minAppVersion: null };
   },
 
   /**
@@ -101,31 +146,69 @@ export const api = {
   },
 
   /**
-   * Fetch products
+   * Fetch paginated products (cursor-based) with AsyncStorage SWR cache for cold start
    */
-  async getProducts(params?: { category?: string; search?: string; inStock?: boolean }): Promise<Product[]> {
-    try {
-      const query = new URLSearchParams();
-      if (params?.category) {
-        let catSlug = params.category;
-        if (catSlug === "fruits-veg") catSlug = "fruits-vegetables";
-        query.append("category", catSlug);
-      }
-      if (params?.search) query.append("search", params.search);
-      if (params?.inStock) query.append("inStock", "true");
+  async getProductsPage(params?: {
+    category?: string;
+    q?: string;
+    search?: string;
+    inStock?: boolean;
+    limit?: number;
+    cursor?: string | null;
+  }): Promise<{ products: Product[]; nextCursor: string | null; hasMore: boolean }> {
+    const query = new URLSearchParams();
+    if (params?.category) {
+      let catSlug = params.category;
+      if (catSlug === "fruits-veg") catSlug = "fruits-vegetables";
+      query.append("category", catSlug);
+    }
+    const q = (params?.q ?? params?.search ?? "").trim();
+    if (q) query.append("q", q);
+    if (params?.inStock) query.append("inStock", "true");
+    if (params?.limit) query.append("limit", String(params.limit));
+    if (params?.cursor) query.append("cursor", params.cursor);
 
-      const url = `${API_BASE_URL}/api/products?${query.toString()}`;
+    const qs = query.toString();
+    const cacheKey = `products:${qs}`;
+
+    try {
+      const url = `${API_BASE_URL}/api/products${qs ? `?${qs}` : ""}`;
       const res = await fetchWithTimeout(url);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.products)) {
-          return data.products;
+          const result = {
+            products: data.products as Product[],
+            nextCursor: (data.nextCursor ?? null) as string | null,
+            hasMore: Boolean(data.hasMore),
+          };
+          if (!params?.cursor && !q) {
+            void writeSwrCache(cacheKey, result);
+          }
+          return result;
         }
       }
     } catch (e) {
-      console.log("API products fetch fallback:", e);
+      console.log("API products page fetch fallback:", e);
     }
-    return [];
+
+    if (!params?.cursor && !q) {
+      const cached = await readSwrCache<{
+        products: Product[];
+        nextCursor: string | null;
+        hasMore: boolean;
+      }>(cacheKey);
+      if (cached) return cached;
+    }
+    return { products: [], nextCursor: null, hasMore: false };
+  },
+
+  /**
+   * Fetch products (legacy / unpaginated convenience wrapper)
+   */
+  async getProducts(params?: { category?: string; search?: string; q?: string; inStock?: boolean }): Promise<Product[]> {
+    const page = await this.getProductsPage(params);
+    return page.products;
   },
 
   /**
@@ -172,8 +255,10 @@ export const api = {
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/coupons`);
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.coupons) && data.coupons.length > 0) {
-          return data.coupons;
+        // Public endpoint returns a bare array of advertised coupons (older servers wrapped it).
+        const list = Array.isArray(data) ? data : data.coupons;
+        if (Array.isArray(list) && list.length > 0) {
+          return list.map((c: Coupon) => ({ ...c, id: c.id ?? c.code, usedCount: c.usedCount ?? 0, isActive: c.isActive ?? true }));
         }
       }
     } catch (e) {
@@ -270,35 +355,10 @@ export const api = {
   },
 
   /**
-   * Sync authenticated user with backend database
-   */
-  async syncSupabaseUser(user: {
-    id?: string;
-    email: string;
-    name?: string;
-    image?: string;
-  }): Promise<{ success: boolean; user?: any; error?: string }> {
-    try {
-      const res = await fetchWithTimeout(`${API_BASE_URL}/api/auth/supabase-sync`, {
-        method: "POST",
-        body: JSON.stringify(user),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return { success: true, user: data.user };
-      }
-      const errData = await res.json().catch(() => ({}));
-      return { success: false, error: errData.error || "Failed to sync user" };
-    } catch (e: any) {
-      return { success: false, error: e.message || "Network error syncing user" };
-    }
-  },
-
-  /**
    * Create an order
    */
   async createOrder(
-    orderPayload: Partial<Order> & { tokensToRedeem?: number; idempotencyKey?: string },
+    orderPayload: Partial<Order> & { tokensToRedeem?: number; idempotencyKey?: string; slotId?: string | null },
     authToken?: string | null
   ): Promise<{ success: boolean; status?: number; orderId?: string; orderNumber?: string; tokensEarned?: number; error?: string }> {
     try {
@@ -350,15 +410,59 @@ export const api = {
   },
 
   /**
-   * Fetch user's token balance — supports email and/or phone for mobile (Truecaller + Email/Google)
+   * Saved addresses, synced to the account (mobile Bearer JWT).
+   * Each call returns null on network/server failure so the caller can keep its local copy.
    */
-  async getTokenBalance(email?: string | null, phone?: string | null): Promise<number> {
+  async fetchAddresses(authToken: string): Promise<Address[] | null> {
     try {
-      const params = new URLSearchParams();
-      if (email) params.append("email", email);
-      if (phone) params.append("phone", phone);
-      const queryStr = params.toString() ? `?${params.toString()}` : "";
-      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/tokens${queryStr}`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/addresses`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return Array.isArray(data.addresses) ? data.addresses.map(fromServerAddress) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async saveAddress(authToken: string, address: Partial<Address> & { id?: string }, create: boolean): Promise<Address | null> {
+    try {
+      const { id, ...fields } = address;
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/addresses`, {
+        method: create ? "POST" : "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify(create ? fields : { id, ...fields }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.address ? fromServerAddress(data.address) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async removeAddress(authToken: string, id: string): Promise<boolean> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/addresses?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Fetch user's token balance (requires the signed mobile Bearer JWT)
+   */
+  async getTokenBalance(authToken?: string | null): Promise<number> {
+    if (!authToken) return 0;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/tokens`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       if (res.ok) {
         const data = await res.json();
         return data.tokenBalance ?? 0;
@@ -370,15 +474,14 @@ export const api = {
   },
 
   /**
-   * Fetch orders for user (supports mobile email/phone filtering)
+   * Fetch the signed-in user's orders (requires the signed mobile Bearer JWT)
    */
-  async getOrders(email?: string, phone?: string): Promise<Order[]> {
+  async getOrders(authToken?: string | null): Promise<Order[]> {
+    if (!authToken) return [];
     try {
-      const params = new URLSearchParams();
-      if (email) params.append("email", email);
-      if (phone) params.append("phone", phone);
-      const queryStr = params.toString() ? `?${params.toString()}` : "";
-      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders${queryStr}`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.orders)) {
@@ -392,15 +495,14 @@ export const api = {
   },
 
   /**
-   * Check order status by ID
+   * Check order status by ID (requires the signed mobile Bearer JWT)
    */
-  async getOrder(orderId: string, email?: string, phone?: string): Promise<Order | null> {
+  async getOrder(orderId: string, authToken?: string | null): Promise<Order | null> {
+    if (!authToken) return null;
     try {
-      const params = new URLSearchParams();
-      if (email) params.append("email", email);
-      if (phone) params.append("phone", phone);
-      const queryStr = params.toString() ? `?${params.toString()}` : "";
-      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders/${orderId}${queryStr}`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       if (res.ok) {
         const data = await res.json();
         return data.order || data;
@@ -466,6 +568,21 @@ export const api = {
     return null;
   },
 
+  /** DPDP/Play Store account deletion (anonymises the account server-side). */
+  async deleteAccount(authToken: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/delete`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ confirm: "DELETE" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return res.ok ? { success: true } : { success: false, error: data.error };
+    } catch {
+      return { success: false, error: "Network error. Please try again." };
+    }
+  },
+
   /**
    * Update user display name in backend database
    */
@@ -490,6 +607,220 @@ export const api = {
       return { success: false, error: data.error || "Failed to update name" };
     } catch (e: any) {
       return { success: false, error: e.message || "Network error updating name" };
+    }
+  },
+
+  /**
+   * Fetch next 3 days of available delivery slots
+   */
+  async getDeliverySlots(): Promise<DeliverySlot[]> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/delivery-slots`);
+      if (res.ok) {
+        const data = await res.json();
+        return Array.isArray(data.slots) ? data.slots : [];
+      }
+    } catch (e) {
+      console.log("API getDeliverySlots fallback:", e);
+    }
+    return [];
+  },
+
+  async getLists(authToken?: string | null): Promise<SavedList[]> {
+    if (!authToken) return [];
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return Array.isArray(data.lists) ? data.lists : [];
+      }
+    } catch (e) {
+      console.log("API getLists fallback:", e);
+    }
+    return [];
+  },
+
+  async createList(
+    payload: { name?: string; orderId?: string; items?: { productId: string; qtyMilli: number }[]; isDefault?: boolean },
+    authToken?: string | null
+  ): Promise<{ success: boolean; list?: SavedList; error?: string }> {
+    if (!authToken) return { success: false, error: "Sign in required" };
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return { success: true, list: data.list };
+      return { success: false, error: data.error || "Failed to create list" };
+    } catch (e: any) {
+      return { success: false, error: e.message || "Network error" };
+    }
+  },
+
+  async renameList(
+    listId: string,
+    name: string,
+    authToken?: string | null
+  ): Promise<{ success: boolean; list?: SavedList; error?: string }> {
+    if (!authToken) return { success: false, error: "Sign in required" };
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists/${listId}`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return { success: true, list: data.list };
+      return { success: false, error: data.error || "Failed to rename list" };
+    } catch (e: any) {
+      return { success: false, error: e.message || "Network error" };
+    }
+  },
+
+  async deleteList(listId: string, authToken?: string | null): Promise<boolean> {
+    if (!authToken) return false;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists/${listId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async upsertListItem(
+    listId: string,
+    productId: string,
+    qtyMilli: number,
+    authToken?: string | null
+  ): Promise<boolean> {
+    if (!authToken) return false;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists/${listId}/items`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ productId, qtyMilli }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async removeListItem(
+    listId: string,
+    productId: string,
+    authToken?: string | null
+  ): Promise<boolean> {
+    if (!authToken) return false;
+    try {
+      const res = await fetchWithTimeout(
+        `${API_BASE_URL}/api/user/lists/${listId}/items?productId=${encodeURIComponent(productId)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${authToken}` },
+        }
+      );
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async addListToCart(
+    listId: string,
+    authToken?: string | null
+  ): Promise<{
+    success: boolean;
+    added: Array<{ product: Product; qtyMilli: number; quantity: number }>;
+    skipped: Array<{ productId: string; name: string; reason: string }>;
+    error?: string;
+  }> {
+    if (!authToken) return { success: false, added: [], skipped: [], error: "Sign in required" };
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists/${listId}/to-cart`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        return { success: true, added: data.added ?? [], skipped: data.skipped ?? [] };
+      }
+      return { success: false, added: [], skipped: [], error: data.error || "Failed to add list" };
+    } catch (e: any) {
+      return { success: false, added: [], skipped: [], error: e.message || "Network error" };
+    }
+  },
+
+  async registerDeviceToken(
+    expoPushToken: string,
+    platform: "android" | "ios" | "web",
+    authToken: string
+  ): Promise<boolean> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/device-token`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ expoPushToken, platform }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async unregisterDeviceToken(
+    expoPushToken: string | null | undefined,
+    authToken: string
+  ): Promise<boolean> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/device-token`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify(expoPushToken ? { expoPushToken } : {}),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async getProfile(
+    authToken?: string | null
+  ): Promise<{ id: string; name: string | null; email: string | null; phone: string | null; marketingOptIn: boolean } | null> {
+    if (!authToken) return null;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/profile`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.user ?? null;
+    } catch {
+      return null;
+    }
+  },
+
+  async updateMarketingOptIn(
+    marketingOptIn: boolean,
+    authToken?: string | null
+  ): Promise<boolean> {
+    if (!authToken) return false;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/profile`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ marketingOptIn }),
+      });
+      return res.ok;
+    } catch {
+      return false;
     }
   },
 

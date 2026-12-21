@@ -45,6 +45,17 @@ contextBridge.exposeInMainWorld("quickcartDesktop", {
   testPrint: (printerName) => ipcRenderer.invoke("pos:test-print", printerName),
 
   /**
+   * Opens the RJ11 cash drawer connected to the configured thermal printer.
+   */
+  openDrawer: (printerName) => ipcRenderer.invoke("pos:open-drawer", printerName),
+
+  /**
+   * Prints barcode labels via TSPL/ZPL RAW spooler to the configured label printer.
+   */
+  printLabels: (payload, printerName) =>
+    ipcRenderer.invoke("pos:print-labels", payload, printerName),
+
+  /**
    * Reads persistent desktop POS workstation settings (printer name, paper width, terminal ID).
    */
   getSettings: () => ipcRenderer.invoke("pos:get-settings"),
@@ -68,4 +79,36 @@ contextBridge.exposeInMainWorld("quickcartDesktop", {
    * Restarts and installs a downloaded desktop update (blocked if USB print queue is busy).
    */
   installUpdateNow: () => ipcRenderer.invoke("pos:install-update-now"),
+
+  /**
+   * Opens the customer-facing display window on a secondary monitor when available.
+   */
+  openCustomerDisplay: () => ipcRenderer.invoke("pos:open-customer-display"),
+
+  /**
+   * Local-first offline POS SQLite engine & outbox sync API.
+   */
+  offline: {
+    getCatalog: () => ipcRenderer.invoke("pos:offline:get-catalog"),
+    searchProducts: (q) => ipcRenderer.invoke("pos:offline:search-products", q),
+    findByBarcode: (code) => ipcRenderer.invoke("pos:offline:find-by-barcode", code),
+    queueSale: (payload) => ipcRenderer.invoke("pos:offline:queue-sale", payload),
+    queueCashMovement: (payload) => ipcRenderer.invoke("pos:offline:queue-cash-movement", payload),
+    listOutbox: () => ipcRenderer.invoke("pos:offline:list-outbox"),
+    retryOutboxItem: (id) => ipcRenderer.invoke("pos:offline:retry-outbox-item", id),
+    discardOutboxItem: (id) => ipcRenderer.invoke("pos:offline:discard-outbox-item", id),
+    getOfflineSession: () => ipcRenderer.invoke("pos:offline:get-offline-session"),
+    saveOfflineSession: (session) => ipcRenderer.invoke("pos:offline:save-offline-session", session),
+    syncNow: () => ipcRenderer.invoke("pos:offline:sync-now"),
+    getSyncStatus: () => ipcRenderer.invoke("pos:offline:get-sync-status"),
+    listHeldBills: () => ipcRenderer.invoke("pos:offline:list-held-bills"),
+    saveHeldBill: (bill) => ipcRenderer.invoke("pos:offline:save-held-bill", bill),
+    deleteHeldBill: (id) => ipcRenderer.invoke("pos:offline:delete-held-bill", id),
+    onSyncEvent: (cb) => {
+      if (typeof cb !== "function") return () => {};
+      const listener = (_event, data) => cb(data);
+      ipcRenderer.on("pos:offline:sync-event", listener);
+      return () => ipcRenderer.removeListener("pos:offline:sync-event", listener);
+    },
+  },
 });

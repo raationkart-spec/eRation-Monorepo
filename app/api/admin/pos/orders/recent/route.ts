@@ -15,6 +15,7 @@ export async function GET(request: NextRequest) {
     const orders = await db.order.findMany({
       where: {
         channel: "POS",
+        type: "SALE",
       },
       include: {
         items: true,
@@ -32,6 +33,8 @@ export async function GET(request: NextRequest) {
 
     const formattedOrders = orders.map((o) => ({
       id: o.id,
+      shiftId: o.shiftId,
+      invoiceNumber: o.invoiceNumber,
       orderNumber: o.orderNumber,
       total: o.total,
       subtotal: o.subtotal,
@@ -46,10 +49,10 @@ export async function GET(request: NextRequest) {
     }));
 
     return NextResponse.json({ orders: formattedOrders });
-  } catch (error: any) {
+  } catch (error) {
     console.error("GET /api/admin/pos/orders/recent error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to fetch recent POS orders" },
+      { error: "Failed to fetch recent POS orders" },
       { status: 500 }
     );
   }

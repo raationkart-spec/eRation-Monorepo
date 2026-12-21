@@ -1,5 +1,31 @@
 # QuickCart — Changelog
 
+## Security follow-ups and admin UX (P6)
+
+- Security fixes F10-F16 (`docs/SECURITY.md` 8.2b): barcode error leak, `Coupon.isPublic` (migration `20261228000000_coupon_is_public`) and a trimmed public `/api/coupons`, per-IP limiter on public catalog routes, SVG/GIF uploads blocked with magic-byte validation, `/api/user/addresses` accepts the mobile bearer (mobile address store now syncs), inventory import routes use `assertAuthorizedRoles`, timing-safe `CRON_SECRET` (`lib/cronAuth.ts`).
+- Admin: ADMIN-only store open/close switch with confirmation in the header; party import UI (preview with errors, then commit) on `/admin/parties`.
+
+## Load test, go-live and security audit (P6-1, P6-4, P5-6)
+
+- Added `tests/load/k6-all.js`, `scripts/load-seed.ts` (10k products, 2 terminals, open shifts) and `scripts/load-run.ts` (Node runner), plus `docs/LOAD_TEST.md` with measured results.
+- Added migration `20261225000000_load_test_indexes` (`OrderItem.originalLineId`, `OrderStatusHistory(orderId, at)`, `Address.userId`).
+- `GET /api/admin/products` accepts optional `q`, `limit`, `cursor`.
+- Added `docs/GO_LIVE.md` (DB cutover, env table, Vyapar data migration, terminal setup, staff, parallel run, day-2 ops).
+- Added `POST /api/admin/parties/import` (xlsx preview/commit, Vyapar "Party" aliases, opening balances posted to the party ledger).
+- `/api/config` now returns `minAppVersion` / `latestAppVersion` (env `MIN_APP_VERSION`, `LATEST_APP_VERSION`) and only public store fields. The mobile app shows a blocking "Update required" screen below the minimum (`ForceUpdateGate`).
+- Security audit of all API routes (`docs/SECURITY.md` section 8): new rate limits on auth, terminal pairing and guest order routes, error-message leak fixes, config/address validation, `tests/unit/api-route-guards.test.ts`, and `npm audit fix` (critical advisories cleared).
+
+## POS server
+
+- Added transactional sales, split tender, returns, voids, cash movements, terminal pairing, shift closeout and staff PIN approval. The legacy checkout uses the same sale service.
+- Added POS store limits, refund line snapshots, signed payment reversals, shift report storage and PIN lockouts. CARD posts to BANK. Reconciliation now checks return quantities and the POS payment, cashbook and khata postings.
+
+## Retail core
+
+- Migrated inventory and order quantities to milli-units. Public product responses still expose whole-unit `stockQty`.
+- Added multi-barcode catalog lookup, financial-year POS invoices, party and cashbook ledgers, and a read-only reconciliation script.
+- Added Stock Audit (`StockAudit`, `StockAuditLine`, web & mobile counting, idempotent ledger apply), Batch Expiry Dashboard + daily expiry alert cron, and Barcode Label Printing (38x25, 50x25, A4 65-up PDF, desktop TSPL/ZPL RAW spooler).
+
 All notable changes to the QuickCart monorepo will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
@@ -10,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] — POS Bulk Inventory Import, Barcodes & Full-Stack Hardening
 
 ### Added
+- **Pure Billing Totals & Cash Engine (P1-3, P2-A6)**:
+  - `lib/billing/errors.ts`: Typed `BillingError` and integer/bounds validation helpers.
+  - `lib/billing/totals.ts`: Pure TypeScript `computeLine`, `computeBill` (with largest-remainder bill discount apportionment, `NEAREST_RUPEE`/`NONE`/`DOWN_RUPEE` round-off, and `mrpSavings`), and `refundForReturnedQty` for exact partial/full returns on discounted lines.
+  - `lib/billing/cash.ts`: Pure TypeScript `computeChange`, `addTenderedNote`, `suggestChangeNotes` (with drawer availability), and `applyShortChange`.
+  - `tests/unit/billing-totals.test.ts` & `tests/unit/billing-cash.test.ts`: Exhaustive unit test suites including 22 hand-computed golden bills, partial return invariants, and cash denomination/short-change cases.
+  - `docs/BILLING_ENGINE.md`: API reference for the shared billing and cash engine.
 - **Vercel dependency resolution**: Pinned Vitest to `4.1.11`, compatible with the repository's `@types/node` 20.x range, so clean Vercel `npm install` no longer fails on Vitest 5 peer requirements.
 - **Product create/edit media**: Admin product forms now persist optional unique item codes and matching barcode metadata, explicitly clear barcode fields when the code is removed, and support up to 10 product images with primary-image selection, reordering, preview, removal, and legacy `imageUrl` compatibility. The additive `imageUrls` migration artifact is documented but not applied automatically.
 - **Prisma Schema & Neon Database Migration**: Added `itemCode String? @unique`, `barcode String?`, and `barcodeSymbology String?` to `Product` model. Created `InventoryImport` model with `ImportStatus` enum (`COMMITTED`, `ROLLED_BACK`, `FAILED`) and pre-import JSON snapshot audit storage. Pushed safely to Neon Postgres via Prisma.
@@ -106,3 +138,18 @@ When submitting a pull request that introduces changes or fixes, append an entry
 > [!IMPORTANT]
 > **Documentation Maintenance Rule**:
 > Every pull request or commit that modifies application code, configuration, or environment variables MUST include an update to this `docs/CHANGELOG.md` file and any corresponding documentation files in `docs/`.
+
+## Unreleased: parties, purchases, item master
+
+- Parties/khata: `/admin/parties`, payment in/out (party ledger + cash book), statement PDF, WhatsApp reminder, app-user linking by phone.
+- Purchases: draft/post/cancel/return with weighted avgCost (free qty at zero cost), batches, supplier ledger and cash book; fast entry grid at `/admin/purchases`.
+- Item master: cost, wholesale, uom/loose/step, alternate units, multiple barcodes with internal EAN-13 generator, rack, preferred supplier, bulk edit grid with audit log, `.xlsx` export.
+- Excel import spec v2 with Vyapar/Marg/Busy header aliases.
+- Opening stock screen (`OPENING` movement).
+
+## Unreleased: purchase orders, fulfilment, riders, new-order alerts
+
+- Purchase orders with reorder suggestions by preferred supplier (`/admin/purchase-orders`), PDF and WhatsApp share, receive into a draft purchase with partial-receive tracking.
+- Online-order pick list with barcode scan verification, loose weights, out-of-stock/short handling with ledger restore and total recompute, and packing (`/admin/orders/[id]/pick`).
+- Rider role, delivery assignment, rider API and mobile Rider screen; COD cash/UPI capture creates `Payment`; counter deposits post `RIDER_COD_DEPOSIT`; `rider-cod` report.
+- SSE new-order alert (toast, beep, desktop notification) in the admin layout.

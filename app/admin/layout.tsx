@@ -20,13 +20,23 @@ import {
   Users,
   Boxes,
   BarChart3,
+  FileBarChart,
+  Contact,
+  Truck,
+  ClipboardCheck,
+  CalendarClock,
+  Barcode,
+  ClipboardList,
+  Bike,
 } from "lucide-react";
 import clsx from "clsx";
 import { useSession, signOut } from "next-auth/react";
 import { ToastHost } from "@/components/toast";
 import { useAuth, useCatalog } from "@/lib/store";
 import { useHydrated } from "@/lib/useHydrated";
+import { useNewOrderAlerts } from "@/lib/useNewOrderAlerts";
 import { AdminDashboardSkeleton } from "@/components/skeletons";
+import StoreOpenToggle from "@/components/admin/StoreOpenToggle";
 
 const getNavForRole = (userRole?: string) => {
   if (userRole === "CASHIER") {
@@ -39,14 +49,22 @@ const getNavForRole = (userRole?: string) => {
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
     { href: "/admin/pos", label: "POS Counter", icon: Monitor },
     { href: "/admin/inventory", label: "Inventory & Ledger", icon: Boxes },
+    { href: "/admin/stock-audit", label: "Stock Audit", icon: ClipboardCheck },
+    { href: "/admin/expiry", label: "Expiry", icon: CalendarClock },
+    { href: "/admin/labels", label: "Labels", icon: Barcode },
     { href: "/admin/products", label: "Products", icon: Package },
     { href: "/admin/categories", label: "Categories", icon: FolderTree },
     { href: "/admin/discounts", label: "Discounts & Coupons", icon: Tag },
     { href: "/admin/flash-deals", label: "Flash Deals", icon: Zap },
     { href: "/admin/bundles", label: "Bundles", icon: UtensilsCrossed },
     { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
+    { href: "/admin/parties", label: "Parties / Khata", icon: Contact },
+    { href: "/admin/purchases", label: "Purchases", icon: Truck },
+    { href: "/admin/purchase-orders", label: "Purchase Orders", icon: ClipboardList },
+    { href: "/admin/riders", label: "Riders & COD", icon: Bike },
     { href: "/admin/banners", label: "Banners", icon: ImageIcon },
-    { href: "/admin/reports", label: "Daily Reports", icon: BarChart3 },
+    { href: "/admin/reports", label: "Daily Reports", icon: BarChart3, exact: true },
+    { href: "/admin/reports/v2", label: "Reports", icon: FileBarChart },
   ];
 
   if (userRole === "ADMIN") {
@@ -82,6 +100,8 @@ export default function AdminLayout({
   const role = liveRole || (status === "loading" ? lastRoleRef.current : undefined);
   const isAdminOrManager = role === "ADMIN" || role === "MANAGER";
   const hasAccess = isAdminOrManager || (isPosPage && role === "CASHIER");
+
+  useNewOrderAlerts(hydrated && !isLoginPage && (isAdminOrManager || role === "CASHIER"));
 
   // Gate: non-admins are sent to login or redirected appropriately.
   useEffect(() => {
@@ -192,7 +212,7 @@ export default function AdminLayout({
   return (
     <div className="flex h-dvh overflow-hidden bg-slate-50 font-sans antialiased">
       {/* Desktop sidebar */}
-      <aside className="hidden md:flex h-full shrink-0">{Sidebar}</aside>
+      <aside className="hidden md:flex h-full shrink-0 print:!hidden">{Sidebar}</aside>
 
       {/* Mobile drawer */}
       {open && (
@@ -209,7 +229,7 @@ export default function AdminLayout({
 
       <div className="flex min-w-0 flex-1 flex-col h-full overflow-hidden">
         {/* Desktop & Mobile Header Bar */}
-        <header className="shrink-0 flex items-center justify-between border-b border-slate-200 bg-white px-4 md:px-8 py-3.5 shadow-2xs">
+        <header className="shrink-0 print:hidden flex items-center justify-between border-b border-slate-200 bg-white px-4 md:px-8 py-3.5 shadow-2xs">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setOpen(true)}
@@ -241,6 +261,7 @@ export default function AdminLayout({
           </div>
 
           <div className="flex items-center gap-3">
+            {role === "ADMIN" && <StoreOpenToggle />}
             <span className="rounded-full bg-slate-100 px-3 py-1 text-2xs font-extrabold text-slate-600">
               Desktop Console v2.0
             </span>

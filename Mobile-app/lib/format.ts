@@ -1,4 +1,107 @@
-import type { OrderStatus } from "./types";
+import type { CartItem, OrderStatus, Product, ProductUom } from "./types";
+
+const UOM_LABELS: Record<ProductUom, string> = {
+  PCS: "pc",
+  KG: "kg",
+  G: "g",
+  L: "L",
+  ML: "ml",
+  PACK: "pack",
+  BOX: "box",
+  DOZEN: "dozen",
+};
+
+/**
+ * Quantity step in base units (e.g. 0.25 for 250g loose item, 1 for discrete).
+ */
+export function getProductStep(product?: Product): number {
+  if (!product?.isLoose) return 1;
+  const milli = product.qtyStepMilli && product.qtyStepMilli > 0 ? product.qtyStepMilli : 250;
+  return milli / 1000;
+}
+
+/**
+ * Available stock in base units (kg/L/pcs). Falls back to 20 when stock fields are absent.
+ */
+export function getProductAvailableStock(product?: Product): number {
+  if (!product) return 20;
+  if (typeof product.stockMilli === "number") {
+    return Math.max(0, product.stockMilli / 1000);
+  }
+  if (typeof product.stockQty === "number") {
+    return Math.max(0, product.stockQty);
+  }
+  return 20;
+}
+
+export function getProductMaxCartQty(product?: Product): number {
+  return Math.min(20, getProductAvailableStock(product));
+}
+
+export function isProductOutOfStock(product: Product): boolean {
+  if (product.availability) return product.availability === "OUT_OF_STOCK";
+  if (product.isAvailable === false) return true;
+  if (typeof product.stockMilli === "number") return product.stockMilli <= 0;
+  if (typeof product.stockQty === "number") return product.stockQty <= 0;
+  return false;
+}
+
+export function isProductLowStock(product: Product): boolean {
+  if (isProductOutOfStock(product)) return false;
+  if (typeof product.stockMilli === "number" && typeof product.lowStockMilli === "number") {
+    return product.stockMilli > 0 && product.stockMilli <= product.lowStockMilli;
+  }
+  if (typeof product.stockQty === "number" && typeof product.lowStockThreshold === "number") {
+    return product.stockQty > 0 && product.stockQty <= product.lowStockThreshold;
+  }
+  return false;
+}
+
+export function getUomLabel(uom?: ProductUom): string {
+  if (!uom) return "unit";
+  return UOM_LABELS[uom] || uom.toLowerCase();
+}
+
+/**
+ * Formats unit label or loose price-per-unit (e.g. "₹48 / kg" for loose, or product.unit).
+ */
+export function formatProductUnit(product: Product): string {
+  if (product.isLoose && product.uom) {
+    return `${formatMoney(product.price)} / ${getUomLabel(product.uom)}`;
+  }
+  return product.unit;
+}
+
+/**
+ * Formats a cart quantity for display (e.g. "250 g", "1.25 kg", or "2").
+ */
+export function formatCartQty(quantity: number, product?: Product): string {
+  if (!product?.isLoose) {
+    return String(quantity);
+  }
+  const uom = product.uom;
+  const rounded = Math.round(quantity * 1000) / 1000;
+  if (uom === "KG" || !uom) {
+    if (rounded < 1) return `${Math.round(rounded * 1000)} g`;
+    return `${rounded} kg`;
+  }
+  if (uom === "L") {
+    if (rounded < 1) return `${Math.round(rounded * 1000)} ml`;
+    return `${rounded} L`;
+  }
+  return `${rounded} ${getUomLabel(uom)}`;
+}
+
+export function formatStepLabel(product: Product): string {
+  return formatCartQty(getProductStep(product), product);
+}
+
+export function getCartBadgeCount(items: CartItem[]): number {
+  return items.reduce((acc, item) => {
+    if (item.product?.isLoose) return acc + 1;
+    return acc + Math.max(1, Math.round(item.quantity));
+  }, 0);
+}
 
 /**
  * Format money in paise to Indian Rupees formatted string (e.g. 14900 -> ₹149)

@@ -39,6 +39,7 @@ class SerializedPrintQueue {
         payload: job.payload,
         printerName: job.printerName,
         paperWidth: job.paperWidth || "80mm",
+        printMode: job.printMode,
         createdAt: job.createdAt || new Date().toISOString(),
         resolve,
       };
@@ -82,6 +83,7 @@ class SerializedPrintQueue {
       payload: entry.payload,
       printerName: entry.printerName,
       paperWidth: entry.paperWidth,
+      printMode: entry.printMode,
       createdAt: entry.createdAt,
       failedAt: new Date().toISOString(),
       error: String(error || "Print failed").slice(0, 200),

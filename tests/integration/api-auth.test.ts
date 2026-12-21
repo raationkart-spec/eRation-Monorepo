@@ -27,6 +27,7 @@ vi.mock("@/lib/db", () => {
       create: vi.fn(),
       update: vi.fn(),
     },
+    user: { findUnique: vi.fn() },
     category: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
@@ -45,6 +46,12 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetRateLimit();
+    // assertAuthorizedRoles re-reads the user (role, isActive) from the DB: mirror whatever session the test mocks.
+    vi.mocked(db.user.findUnique).mockImplementation((async ({ where }: any) => {
+      const session: any = await (auth as any)();
+      const u = session?.user;
+      return u && u.id === where.id ? { ...u, isActive: true, permissions: [] } : null;
+    }) as any);
   });
 
   describe("POST /api/admin/inventory/import/preview", () => {
@@ -62,7 +69,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       const res = await previewHandler(req);
       expect(res.status).toBe(401);
       const data = await res.json();
-      expect(data.error).toContain("Unauthorized");
+      expect(data.error).toMatch(/Unauthorized|Authentication required/);
     });
 
     it("rejects non-admin requests with 403", async () => {
@@ -98,7 +105,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       const res = await commitHandler(req);
       expect(res.status).toBe(401);
       const data = await res.json();
-      expect(data.error).toContain("Unauthorized");
+      expect(data.error).toMatch(/Unauthorized|Authentication required/);
     });
 
     it("rejects non-admin requests with 403", async () => {
@@ -160,7 +167,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       });
       expect(res.status).toBe(401);
       const data = await res.json();
-      expect(data.error).toContain("Unauthorized");
+      expect(data.error).toMatch(/Unauthorized|Authentication required/);
     });
 
     it("rejects non-admin requests with 403", async () => {
@@ -180,27 +187,23 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       expect(data.error).toContain("Forbidden");
     });
 
-    it("executes snapshot rollback successfully for authorized admin", async () => {
+    it("refuses legacy snapshot-only imports instead of overwriting stock (409)", async () => {
       vi.mocked(auth).mockResolvedValue({
         user: { id: "u_admin", email: "admin@quickcart.com", role: "ADMIN" },
       } as any);
 
+      // Legacy imports stored absolute "previousStockQty" snapshots with no
+      // post-import quantity, so an inverse delta can't be computed. Restoring
+      // the absolute value would wipe sales made after the import (bug D3).
       vi.mocked(db.inventoryImport.findUnique).mockResolvedValue({
         id: "imp_123",
         status: "COMMITTED",
+        createdCount: 0,
+        updatedCount: 1,
+        rollbackRows: null,
         summary: {
           snapshots: [
-            {
-              productId: "prod_1",
-              action: "UPDATED",
-              previousName: "Old Name",
-              previousMrp: 15000,
-              previousPrice: 14000,
-              previousStockQty: 10,
-              previousItemCode: "001122",
-              previousBarcode: "001122",
-              previousIsActive: true,
-            },
+            { productId: "prod_1", action: "UPDATED", previousStockQty: 10 },
           ],
         },
       } as any);
@@ -208,26 +211,10 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       const req = new NextRequest("http://localhost:3000/api/admin/inventory/import/imp_123/rollback", {
         method: "POST",
       });
+      const res = await rollbackHandler(req, { params: Promise.resolve({ id: "imp_123" }) });
 
-      const res = await rollbackHandler(req, {
-        params: Promise.resolve({ id: "imp_123" }),
-      });
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.revertedCount).toBe(1);
-      expect(db.product.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "prod_1" },
-          data: expect.objectContaining({
-            mrp: 15000,
-            price: 14000,
-            stockQty: 10,
-            itemCode: "001122",
-          }),
-        })
-      );
+      expect(res.status).toBe(409);
+      expect(db.product.update).not.toHaveBeenCalled();
     });
   });
 
@@ -242,7 +229,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       });
       expect(res.status).toBe(401);
       const data = await res.json();
-      expect(data.error).toContain("Unauthorized");
+      expect(data.error).toMatch(/Unauthorized|Authentication required/);
     });
 
     it("allows authenticated CUSTOMER read-only lookup with sanitized fields", async () => {
@@ -257,7 +244,11 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
         unit: "1L",
         mrp: 14500,
         price: 13850,
-        stockQty: 24, // Internal warehouse count
+        stockMilli: 24500,
+        qtyStepMilli: 500,
+        isLoose: true,
+        uom: "L",
+        costPrice: 12000,
         itemCode: "00491823", // Admin POS code
         barcode: "00491823",
         barcodeSymbology: "CODE128",
@@ -294,7 +285,12 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       expect(data.product.isAvailable).toBe(true);
 
       // Sensitive internal & audit fields strictly withheld from customer
-      expect(data.product.stockQty).toBeUndefined();
+      expect(data.product.stockQty).toBe(24);
+      expect(data.product.stockMilli).toBe(24500);
+      expect(data.product.qtyStepMilli).toBe(500);
+      expect(data.product.isLoose).toBe(true);
+      expect(data.product.uom).toBe("L");
+      expect(data.product.costPrice).toBeUndefined();
       expect(data.product.itemCode).toBeUndefined();
       expect(data.product.barcode).toBeUndefined();
       expect(data.product.barcodeSymbology).toBeUndefined();
@@ -317,7 +313,8 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
         barcodeSymbology: "CODE128",
         mrp: 14500,
         price: 13850,
-        stockQty: -4, // Physical dark-store shortage visible to admin
+        stockMilli: -4000,
+        lowStockMilli: 5000, // Physical dark-store shortage visible to admin
         isActive: true,
         category: { id: "cat_oils", name: "Oils", slug: "oils" },
       };
@@ -332,7 +329,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
 
       expect(res.status).toBe(200);
       const data = await res.json();
-      expect(data.product).toEqual(mockProduct);
+      expect(data.product).toMatchObject(mockProduct);
       expect(data.product.stockQty).toBe(-4);
       expect(data.product.itemCode).toBe("00491823");
     });
