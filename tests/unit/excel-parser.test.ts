@@ -251,3 +251,62 @@ describe("Excel POS Parser Engine", () => {
     expect(result.summary.lastImportedAt).toBe("2026-09-20T10:00:00.000Z");
   });
 });
+
+describe("Vyapar / Marg / Busy item exports (spec v2)", () => {
+  it("maps a Vyapar export with cost, unit, rack, reorder and multiple barcodes", () => {
+    const buffer = createWorkbookBuffer("Export Items", [
+      ["Item Name", "Item Code", "Sale Price", "Purchase Price", "MRP", "Opening Stock", "Unit", "Barcode", "Category", "Minimum Stock Quantity", "Item Location"],
+      ["Aashirvaad Atta 5kg", "0049", "250", "221.5", "270", "12", "Pcs", "8901725181221, 8901725181238", "Grocery", "4", "Rack A2"],
+    ]);
+    const [row] = parsePOSWorkbook(buffer, []).rows;
+    expect(row.errors).toEqual([]);
+    expect(row.name).toBe("Aashirvaad Atta 5kg");
+    expect(row.itemCode).toBe("0049"); // leading zero kept; "Barcode" is the extra-barcodes column here
+    expect(row.pricePaise).toBe(25000);
+    expect(row.mrpPaise).toBe(27000);
+    expect(row.costPaise).toBe(22150);
+    expect(row.stockQty).toBe(12);
+    expect(row.uom).toBe("PCS");
+    expect(row.barcodes).toEqual(["8901725181221", "8901725181238"]);
+    expect(row.categoryName).toBe("Grocery");
+    expect(row.reorderLevelMilli).toBe(4000);
+    expect(row.rack).toBe("Rack A2");
+  });
+
+  it("treats a lone Barcode column as the item code (legacy behaviour)", () => {
+    const buffer = createWorkbookBuffer("Sheet1", [["Item Name", "Barcode", "Sale Price"], ["Soap", "8901", "20"]]);
+    const [row] = parsePOSWorkbook(buffer, []).rows;
+    expect(row.itemCode).toBe("8901");
+    expect(row.barcodes).toBeUndefined();
+  });
+
+  it("maps Marg-style headers and loose kg stock with decimals", () => {
+    const buffer = createWorkbookBuffer("Items", [
+      ["Product Code", "Item Name", "Sale Rate", "Pur Rate", "MRP", "Closing Stock", "Unit", "Loose"],
+      ["P7", "Loose Sugar", "44", "39", "50", "12.5", "Kg", "Yes"],
+    ]);
+    const [row] = parsePOSWorkbook(buffer, []).rows;
+    expect(row.itemCode).toBe("P7");
+    expect(row.costPaise).toBe(3900);
+    expect(row.uom).toBe("KG");
+    expect(row.isLoose).toBe(true);
+    expect(row.stockMilli).toBe(12500);
+  });
+});
+
+describe("Item master export round-trip", () => {
+  it("exports headers that the importer understands", async () => {
+    const { buildItemMasterWorkbook } = await import("@/lib/inventory/export");
+    const buffer = buildItemMasterWorkbook([{
+      name: "Loose Rice", itemCode: "0012", barcode: "0012", category: "Grocery", brand: null, unit: "1 kg", uom: "KG", isLoose: true,
+      mrp: 6000, price: 5500, costPrice: 4800, avgCost: 4900, wholesalePrice: null, wholesaleMinQtyMilli: null, stockMilli: 7500,
+      reorderLevelMilli: 2000, reorderQtyMilli: null, rackLocation: "R1", supplier: null, trackBatch: false, isActive: true,
+      extraBarcodes: ["2000000000008", "2000000000015"],
+    }]);
+    const [row] = parsePOSWorkbook(buffer, []).rows;
+    expect(row).toMatchObject({
+      name: "Loose Rice", itemCode: "0012", mrpPaise: 6000, pricePaise: 5500, costPaise: 4800, uom: "KG", isLoose: true,
+      stockMilli: 7500, reorderLevelMilli: 2000, rack: "R1", categoryName: "Grocery", barcodes: ["2000000000008", "2000000000015"],
+    });
+  });
+});

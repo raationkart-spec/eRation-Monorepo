@@ -117,3 +117,11 @@ When submitting a pull request that introduces changes or fixes, append an entry
 > [!IMPORTANT]
 > **Documentation Maintenance Rule**:
 > Every pull request or commit that modifies application code, configuration, or environment variables MUST include an update to this `docs/CHANGELOG.md` file and any corresponding documentation files in `docs/`.
+
+## Unreleased: parties, purchases, item master
+
+- Parties/khata: `/admin/parties`, payment in/out (party ledger + cash book), statement PDF, WhatsApp reminder, app-user linking by phone.
+- Purchases: draft/post/cancel/return with weighted avgCost (free qty at zero cost), batches, supplier ledger and cash book; fast entry grid at `/admin/purchases`.
+- Item master: cost, wholesale, uom/loose/step, alternate units, multiple barcodes with internal EAN-13 generator, rack, preferred supplier, bulk edit grid with audit log, `.xlsx` export.
+- Excel import spec v2 with Vyapar/Marg/Busy header aliases.
+- Opening stock screen (`OPENING` movement).

@@ -30,3 +30,9 @@ Run `bash scripts/verify-retail-core-migration.sh` from the repository root to r
 ## Legacy Excel imports
 
 Rollback applies the inverse of the import's stored delta. Existing rollback rows and complete older snapshots are converted from whole units when read. Incomplete legacy records return 409.
+
+## Purchases / item master migration
+
+`20261223000000_purchases_item_master` is additive: two `StockMovementType` values (`OPENING`, `PURCHASE_RETURN`), `Product.rackLocation` and `Product.preferredSupplierId` (FK to `Party`, `SET NULL`), plus purchase posting columns on `Purchase`, `PurchaseItem` and `PurchaseReturn`. No data rewrite and no long locks. `ALTER TYPE ... ADD VALUE` cannot be used in the same transaction, which this migration respects.
+
+Opening stock (`/admin/inventory/opening`) is a one-time action per item: it sets stock to the entered quantity and `avgCost`/`costPrice` to the entered cost and writes an `OPENING` movement. Run it on go-live day before the first purchase.

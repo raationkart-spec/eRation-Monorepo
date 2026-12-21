@@ -12,6 +12,24 @@ export const maxDuration = 300;
 
 class ImportConflict extends Error {}
 
+/** Optional v2 columns (cost, uom, loose, reorder, rack) as Prisma product fields. */
+function extraProductData(row: NormalizedPOSRow) {
+  return {
+    ...(row.costPaise !== undefined && { costPrice: row.costPaise }),
+    ...(row.uom && { uom: row.uom as never }),
+    ...(row.isLoose !== undefined && { isLoose: row.isLoose }),
+    ...(row.reorderLevelMilli !== undefined && { reorderLevelMilli: row.reorderLevelMilli }),
+    ...(row.rack && { rackLocation: row.rack }),
+  };
+}
+
+async function addBarcodes(tx: Parameters<Parameters<typeof db.$transaction>[0]>[0], productId: string, row: NormalizedPOSRow) {
+  const codes = (row.barcodes ?? []).filter((c) => c && c !== row.itemCode);
+  if (!codes.length) return;
+  // Codes owned by another product are skipped, not stolen.
+  await tx.productBarcode.createMany({ data: codes.map((code) => ({ productId, code })), skipDuplicates: true });
+}
+
 export async function POST(request: NextRequest) {
   try {
     const session = await auth();
@@ -117,6 +135,12 @@ export async function POST(request: NextRequest) {
     }
 
     const categorySlug = targetCategory.slug;
+    const categories = await db.category.findMany({ select: { slug: true, name: true } });
+    const categoryFor = (row: NormalizedPOSRow) => {
+      const wanted = row.categoryName?.trim().toLowerCase();
+      if (!wanted) return categorySlug;
+      return categories.find((c) => c.slug === wanted || c.name.toLowerCase() === wanted)?.slug ?? categorySlug;
+    };
 
     const orderedRows = (rows as NormalizedPOSRow[]).slice().sort((a, b) =>
       (a.existingProductId ?? "").localeCompare(b.existingProductId ?? "")
@@ -180,6 +204,7 @@ export async function POST(request: NextRequest) {
                   mrp: row.mrpPaise,
                   price: row.pricePaise,
                   unit: existing.unit || row.unit || "1 unit",
+                  ...extraProductData(row),
                   ...(row.itemCode && {
                     itemCode: row.itemCode,
                     barcode: row.itemCode,
@@ -187,8 +212,9 @@ export async function POST(request: NextRequest) {
                   }),
                 },
               });
+              await addBarcodes(tx, existing.id, row);
               await applyProductStockChange(tx, existing.id, {
-                target: row.stockQty * MILLI_PER_UNIT,
+                target: row.stockMilli ?? row.stockQty * MILLI_PER_UNIT,
                 type: "EXCEL_IMPORT",
                 referenceId: importId,
                 reason: "Inventory workbook imported",
@@ -232,8 +258,10 @@ export async function POST(request: NextRequest) {
               data: {
                 name: row.name,
                 slug: finalSlug,
-                categorySlug,
+                categorySlug: categoryFor(row),
                 unit: row.unit || "1 unit",
+                ...extraProductData(row),
+                ...(row.costPaise !== undefined && { avgCost: row.costPaise }),
                 mrp: row.mrpPaise,
                 price: row.pricePaise,
                 lowStockMilli: 5000,
@@ -248,8 +276,9 @@ export async function POST(request: NextRequest) {
               },
             });
 
+            await addBarcodes(tx, createdProduct.id, row);
             await applyProductStockChange(tx, createdProduct.id, {
-              target: row.stockQty * MILLI_PER_UNIT,
+              target: row.stockMilli ?? row.stockQty * MILLI_PER_UNIT,
               type: "EXCEL_IMPORT",
               referenceId: importId,
               reason: "Inventory workbook imported",

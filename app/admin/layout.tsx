@@ -21,6 +21,8 @@ import {
   Boxes,
   BarChart3,
   FileBarChart,
+  Contact,
+  Truck,
 } from "lucide-react";
 import clsx from "clsx";
 import { useSession, signOut } from "next-auth/react";
@@ -46,6 +48,8 @@ const getNavForRole = (userRole?: string) => {
     { href: "/admin/flash-deals", label: "Flash Deals", icon: Zap },
     { href: "/admin/bundles", label: "Bundles", icon: UtensilsCrossed },
     { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
+    { href: "/admin/parties", label: "Parties / Khata", icon: Contact },
+    { href: "/admin/purchases", label: "Purchases", icon: Truck },
     { href: "/admin/banners", label: "Banners", icon: ImageIcon },
     { href: "/admin/reports", label: "Daily Reports", icon: BarChart3, exact: true },
     { href: "/admin/reports/v2", label: "Reports", icon: FileBarChart },
