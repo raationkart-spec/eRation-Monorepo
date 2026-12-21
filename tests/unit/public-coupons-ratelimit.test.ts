@@ -7,6 +7,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded
 
 import { GET } from "@/app/api/coupons/route";
 import { resetRateLimit } from "@/lib/rateLimit";
+import { PUBLIC_CATALOG_LIMIT } from "@/lib/publicRateLimit";
 
 describe("GET /api/coupons (public)", () => {
   beforeEach(() => { findMany.mockReset(); resetRateLimit(); ip = "1.2.3.4"; });
@@ -24,9 +25,9 @@ describe("GET /api/coupons (public)", () => {
     expect(res.headers.get("cache-control")).toContain("s-maxage");
   });
 
-  it("returns 429 (not cacheable) after 120 requests per IP, other IPs unaffected", async () => {
+  it("returns 429 (not cacheable) after PUBLIC_CATALOG_LIMIT requests per IP, other IPs unaffected", async () => {
     findMany.mockResolvedValue([]);
-    for (let i = 0; i < 120; i++) expect((await GET()).status).toBe(200);
+    for (let i = 0; i < PUBLIC_CATALOG_LIMIT; i++) expect((await GET()).status).toBe(200);
     const blocked = await GET();
     expect(blocked.status).toBe(429);
     expect(blocked.headers.get("cache-control")).toBe("no-store");

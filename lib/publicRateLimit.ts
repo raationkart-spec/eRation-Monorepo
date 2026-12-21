@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { getClientIp, rateLimitAsync } from "@/lib/rateLimit";
 
-export const PUBLIC_CATALOG_LIMIT = 120;
+// Generous: mobile carriers (Jio/Airtel CGNAT) put many shoppers behind one IP.
+export const PUBLIC_CATALOG_LIMIT = Number(process.env.PUBLIC_CATALOG_LIMIT) || 600;
 export const PUBLIC_CATALOG_WINDOW_MS = 60_000;
 
 /**
