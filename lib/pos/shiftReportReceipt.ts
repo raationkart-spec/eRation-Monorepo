@@ -9,7 +9,8 @@ export type ShiftReport = {
   topItems: { productId: string; name: string; qtyMilli: number; amount: number }[];
 };
 
-const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
+const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const rupees = (paise: number) => currency.format(paise / 100);
 
 export function buildShiftReportReceipt(report: ShiftReport, terminal: string, cashier: string): ReceiptModelInput {
   return {

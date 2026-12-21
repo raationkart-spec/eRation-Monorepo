@@ -31,7 +31,25 @@ export default async function setup() {
         name: "Anil Kumar", email: marker + "-relief@example.test", role: "CASHIER",
         posPinHash: `scrypt:${marker}:${scryptSync(cashierPin, marker, 64).toString("hex")}`,
       } });
-      await tx.storeConfig.create({ data: { id: marker, legalName: "Semart Market", upiVpa: "semart-test@upi" } });
+      const existing = await tx.storeConfig.findMany({
+        select: { posInvoicePrefix: true, onlineInvoicePrefix: true, returnInvoicePrefix: true },
+      });
+      const prefixes = new Set(existing.flatMap(config => [config.posInvoicePrefix, config.onlineInvoicePrefix, config.returnInvoicePrefix]));
+      let candidate = barcodeBase % 46656;
+      const nextPrefix = () => {
+        for (let attempts = 0; attempts < 46656; attempts++) {
+          const prefix = (candidate++ % 46656).toString(36).toUpperCase().padStart(3, "0");
+          if (!prefixes.has(prefix)) {
+            prefixes.add(prefix);
+            return prefix;
+          }
+        }
+        throw new Error("No unused POS fixture invoice prefix");
+      };
+      await tx.storeConfig.create({ data: {
+        id: marker, legalName: "Semart Market", upiVpa: "semart-test@upi",
+        posInvoicePrefix: nextPrefix(), returnInvoicePrefix: nextPrefix(),
+      } });
       const categories = await Promise.all(["Grains & staples", "Dairy", "Pantry", "Fresh produce"].map((name, index) => tx.category.create({
         data: { name, emoji: "📦", slug: marker + "-" + ["grains", "dairy", "pantry", "produce"][index] },
       })));

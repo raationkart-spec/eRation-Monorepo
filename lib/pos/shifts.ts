@@ -56,7 +56,7 @@ export async function buildShiftReport(tx: Tx, shift: Shift, reportType: "X" | "
   const orders = await tx.order.findMany({
     where: { shiftId: shift.id, channel: "POS" },
     select: {
-      type: true, status: true, discount: true, roundOff: true,
+      type: true, status: true, discount: true, billDiscount: true, roundOff: true,
       payments: { select: { amount: true, method: true, reversalOfId: true } },
       items: { select: { productId: true, name: true, qtyMilli: true, netAtSale: true, subtotal: true } },
     },
@@ -79,7 +79,7 @@ export async function buildShiftReport(tx: Tx, shift: Shift, reportType: "X" | "
     if (isReturn) counts.returns++;
     else {
       counts.sales++;
-      discount.total += order.discount;
+      discount.total += order.discount + order.billDiscount;
       discount.roundOff += order.roundOff;
     }
     const byTender = isReturn ? refundsByTender : salesByTender;
