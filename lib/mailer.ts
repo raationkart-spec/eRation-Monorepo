@@ -106,3 +106,35 @@ export async function sendOtpEmail(email: string, otp: string): Promise<boolean>
     throw error;
   }
 }
+
+export async function sendOwnerDigestEmail(
+  to: string,
+  subject: string,
+  text: string,
+  html: string
+): Promise<boolean> {
+  const user = process.env.APP_EMAIL || process.env.SMTP_USER;
+  const pass = process.env.APP_PASSWORD || process.env.SMTP_PASS;
+  if (!user || !pass) {
+    throw new Error(
+      "Missing email credentials: set APP_EMAIL/APP_PASSWORD or SMTP_USER/SMTP_PASS environment variables."
+    );
+  }
+  const host = process.env.SMTP_HOST || "smtp.gmail.com";
+  const port = Number(process.env.SMTP_PORT || 465);
+  const fromName = process.env.SMTP_FROM_NAME || "Semart Reports";
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+  });
+  await transporter.sendMail({
+    from: `"${fromName}" <${user}>`,
+    to,
+    subject,
+    text,
+    html,
+  });
+  return true;
+}

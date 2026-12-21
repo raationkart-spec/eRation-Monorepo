@@ -6,12 +6,13 @@ import { RANGE_PRESETS, resolvePreset, type RangePreset } from "@/lib/reports/is
 import { formatCell } from "@/lib/reports/format";
 import type { ReportFilterDef, ReportResult } from "@/lib/reports/types";
 import Heatmap from "./Heatmap";
+import StatementView from "./StatementView";
 
 interface Meta {
   id: string;
   title: string;
   description: string;
-  viewer: "table" | "heatmap";
+  viewer: "table" | "heatmap" | "statement";
   filters: ReportFilterDef[];
   columnCount: number;
 }
@@ -99,12 +100,33 @@ export default function ReportViewer({ meta }: { meta: Meta }) {
           <input type="date" aria-label="To" className={field} value={range.to}
             onChange={(e) => { setPreset("custom"); setRange((r) => ({ ...r, to: e.target.value })); }} />
         </div>
-        {meta.filters.map((f) => (
-          <select key={f.key} aria-label={f.label} className={field} value={filters[f.key] ?? ""}
-            onChange={(e) => setFilters((s) => ({ ...s, [f.key]: e.target.value }))}>
-            {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-        ))}
+        {meta.filters.map((f) =>
+          f.type === "text" ? (
+            <input
+              key={f.key}
+              type="text"
+              aria-label={f.label}
+              placeholder={f.placeholder ?? f.label}
+              className={field}
+              value={filters[f.key] ?? ""}
+              onChange={(e) => setFilters((s) => ({ ...s, [f.key]: e.target.value }))}
+            />
+          ) : (
+            <select
+              key={f.key}
+              aria-label={f.label}
+              className={field}
+              value={filters[f.key] ?? ""}
+              onChange={(e) => setFilters((s) => ({ ...s, [f.key]: e.target.value }))}
+            >
+              {(f.options ?? []).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          )
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <button onClick={() => setTick((t) => t + 1)} title="Refresh" aria-label="Refresh"
             className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50">
@@ -139,7 +161,13 @@ export default function ReportViewer({ meta }: { meta: Meta }) {
         </div>
       ) : data ? (
         <div className={loading ? "opacity-60 transition" : "transition"}>
-          {isHeat ? <Heatmap rows={data.rows} /> : <DataTable data={data} />}
+          {isHeat ? (
+            <Heatmap rows={data.rows} />
+          ) : meta.viewer === "statement" ? (
+            <StatementView rows={data.rows} />
+          ) : (
+            <DataTable data={data} />
+          )}
         </div>
       ) : null}
     </div>

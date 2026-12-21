@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { BarChart3, Banknote, Boxes, Users, ChevronRight } from "lucide-react";
 import { listReports } from "@/lib/reports/registry";
+import { istDateStr } from "@/lib/reports/ist";
 import type { ReportGroup } from "@/lib/reports/types";
+import CaPackButton from "@/components/admin/reports/CaPackButton";
 
 const GROUPS: { id: ReportGroup; icon: typeof BarChart3; blurb: string }[] = [
   { id: "Sales", icon: BarChart3, blurb: "What sold, when and where" },
@@ -14,15 +16,19 @@ export const metadata = { title: "Reports" };
 
 export default function ReportsHub() {
   const reports = listReports();
+  const currentMonth = istDateStr(new Date()).slice(0, 7);
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-extrabold text-slate-900">
-          <BarChart3 className="text-orange-500" size={26} /> Reports
-        </h1>
-        <p className="text-sm text-slate-500">
-          All reports use IST dates, exclude cancelled orders and export to Excel, PDF and CSV.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-extrabold text-slate-900">
+            <BarChart3 className="text-orange-500" size={26} /> Reports
+          </h1>
+          <p className="text-sm text-slate-500">
+            All reports use IST dates, exclude cancelled orders and export to Excel, PDF and CSV.
+          </p>
+        </div>
+        <CaPackButton defaultMonth={currentMonth} />
       </div>
       {GROUPS.map((g) => {
         const items = reports.filter((r) => r.group === g.id);
