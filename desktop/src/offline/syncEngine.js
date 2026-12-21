@@ -66,11 +66,14 @@ function createSyncEngine({
     lastGrantRefreshAt = nowFn();
     try {
       const cookie = config.cookie || (typeof getCookie === "function" ? await getCookie() : null);
-      const url = new URL("/api/admin/pos/offline-grant", config.baseUrl);
+      const terminalId = session.terminal?.id || config.terminalId;
+      const shiftId = session.shift?.id;
+      if (!terminalId || !shiftId) return null;
+      const url = new URL("/api/admin/pos/shifts/grant/refresh", config.baseUrl);
       const res = await fetchImpl(url.toString(), {
         method: "POST",
         headers: buildHeaders({ ...config, cookie }, { "Content-Type": "application/json" }),
-        body: JSON.stringify({}),
+        body: JSON.stringify({ terminalId, shiftId }),
       });
       if (res.status === 401 || res.status === 403) {
         flagReauth(res.status);
@@ -80,8 +83,10 @@ function createSyncEngine({
       if (!res.ok) return null;
       const data = await res.json();
       if (!data?.offlineGrant) return null;
-      store.setSetting("offlineSession", { ...session, offlineGrant: data.offlineGrant, grantExpiresAt: data.expiresAt ?? null });
-      emit("grant-refreshed", { expiresAt: data.expiresAt ?? null });
+      const expiresAt = data.expiresAt
+        ?? (typeof data.expiresInMs === "number" ? new Date(nowFn() + data.expiresInMs).toISOString() : null);
+      store.setSetting("offlineSession", { ...session, offlineGrant: data.offlineGrant, grantExpiresAt: expiresAt });
+      emit("grant-refreshed", { expiresAt });
       return data;
     } catch {
       return null;

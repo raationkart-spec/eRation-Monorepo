@@ -51,7 +51,7 @@ async function main() {
   // grant refresh: success, 404 tolerated, 401 flags reauth
   for (const mode of ["ok", "404", "401"]) {
     const store = createOfflineStore({ forceMemory: true });
-    store.setSetting("offlineSession", { cashier: { id: "c" }, offlineGrant: "old" });
+    store.setSetting("offlineSession", { cashier: { id: "c" }, terminal: { id: "t1" }, shift: { id: "s1" }, offlineGrant: "old" });
     const seen = [];
     const engine = createSyncEngine({
       store,
@@ -59,9 +59,9 @@ async function main() {
       getConfig: () => ({ baseUrl: "http://x", terminalId: "t", terminalToken: "tok" }),
       getCookie: async () => "sess=1",
       fetchImpl: async (url, init) => {
-        assert.ok(url.endsWith("/api/admin/pos/offline-grant"));
+        assert.ok(url.endsWith("/api/admin/pos/shifts/grant/refresh"));
         assert.equal(init.headers.Cookie, "sess=1");
-        if (mode === "ok") return { ok: true, status: 200, json: async () => ({ offlineGrant: "new", expiresAt: "2030-01-01" }) };
+        if (mode === "ok") return { ok: true, status: 200, json: async () => ({ offlineGrant: "new", expiresInMs: 86400000 }) };
         return { ok: false, status: Number(mode), json: async () => ({}) };
       },
     });
