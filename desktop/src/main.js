@@ -32,6 +32,7 @@ function getTargetUrl() {
 const {
   ALLOWED_PAPER_WIDTHS,
   DEFAULT_SETTINGS,
+  resolvePrintMode,
   sanitizeSettings,
   safeFormatCurrency,
   safeFormatQuantity,
@@ -39,6 +40,14 @@ const {
 } = require("./validation");
 const { SerializedPrintQueue } = require("./printQueue");
 const { createDesktopUpdater } = require("./updater");
+const { buildReceiptModel } = require("./receipt/receiptModel");
+const { renderHtml } = require("./receipt/renderHtml");
+const { encodeReceipt, encodeDrawerKick } = require("./escpos/encoder");
+const {
+  createSecureTempDir,
+  removeSecureTempDir,
+  sendRawBufferToWindowsPrinter,
+} = require("./escpos/rawPrint");
 
 let desktopUpdater = null;
 
@@ -459,156 +468,7 @@ function buildOnlineOrderSlipHtml(order, rawPaperWidth = "80mm") {
 </html>`;
 }
 
-async function printReceiptDocument(rawReceipt, requestedPrinterName, rawPaperWidth = "80mm") {
-  const receipt = sanitizeReceiptData(rawReceipt);
-  if (!receipt) {
-    return { success: false, error: "Invalid receipt payload" };
-  }
 
-  const paperWidth = ALLOWED_PAPER_WIDTHS.includes(rawPaperWidth) ? rawPaperWidth : "80mm";
-  const is58 = paperWidth === "58mm";
-  const bodyWidth = is58 ? "54mm" : "76mm";
-  const fontSize = is58 ? "10px" : "11px";
-
-  const itemsHtml = (receipt.items || [])
-    .map(
-      (item) => `
-    <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:${fontSize};">
-      <span style="width:48%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${escapeHtml(
-        item.name
-      )}</span>
-      <span style="width:16%; text-align:center;">${escapeHtml(safeFormatQuantity(item.quantity))}</span>
-      <span style="width:16%; text-align:right;">₹${safeFormatCurrency(item.price, 0)}</span>
-      <span style="width:20%; text-align:right; font-weight:bold;">₹${safeFormatCurrency(
-        item.total,
-        0
-      )}</span>
-    </div>`
-    )
-    .join("");
-
-  const dateStr = receipt.createdAt
-    ? new Date(receipt.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
-    : new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-
-  const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>Receipt - ${escapeHtml(receipt.orderNumber)}</title>
-  <style>
-    @page { margin: 0; }
-    body { margin: 0; padding: 6px; font-family: 'Courier New', Courier, monospace; font-size: ${fontSize}; color: #000; background: #fff; width: ${bodyWidth}; }
-    .text-center { text-align: center; }
-    .divider { border-top: 1px dashed #000; margin: 6px 0; }
-    .bold { font-weight: bold; }
-    .flex-between { display: flex; justify-content: space-between; }
-  </style>
-</head>
-<body>
-  <div class="text-center">
-    <h2 style="margin:0; font-size:14px; text-transform:uppercase;">${escapeHtml(receipt.storeName)}</h2>
-    <div style="font-size:10px;">${escapeHtml(receipt.storeAddress)}</div>
-    ${receipt.storePhone ? `<div style="font-size:10px;">Ph: ${escapeHtml(receipt.storePhone)}</div>` : ""}
-  </div>
-  <div class="divider"></div>
-  <div class="flex-between">
-    <span class="bold">ORDER: ${escapeHtml(receipt.orderNumber)}</span>
-    <span>[${escapeHtml(receipt.channel || "POS")}]</span>
-  </div>
-  <div style="font-size:10px; color:#333;">${escapeHtml(dateStr)}</div>
-  ${receipt.cashierName ? `<div style="font-size:10px;">Cashier: ${escapeHtml(receipt.cashierName)}</div>` : ""}
-  ${
-    receipt.customerName && receipt.customerName !== "Walk-in Customer"
-      ? `<div style="font-size:10px;">Customer: ${escapeHtml(receipt.customerName)}</div>`
-      : ""
-  }
-  <div class="divider"></div>
-  <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:10px; margin-bottom:4px;">
-    <span style="width:48%;">ITEM</span>
-    <span style="width:16%; text-align:center;">QTY</span>
-    <span style="width:16%; text-align:right;">RATE</span>
-    <span style="width:20%; text-align:right;">AMT</span>
-  </div>
-  <div class="divider"></div>
-  ${itemsHtml}
-  <div class="divider"></div>
-  <div class="flex-between"><span>Subtotal:</span><span>₹${safeFormatCurrency(receipt.subtotal, 2)}</span></div>
-  ${
-    receipt.discount > 0
-      ? `<div class="flex-between"><span>Discount:</span><span>-₹${safeFormatCurrency(receipt.discount, 2)}</span></div>`
-      : ""
-  }
-  <div class="flex-between bold" style="font-size:13px; border-top:1px solid #000; border-bottom:1px solid #000; padding:3px 0; margin:4px 0;">
-    <span>NET TOTAL:</span><span>₹${safeFormatCurrency(receipt.total, 2)}</span>
-  </div>
-  <div class="flex-between"><span>Payment Method:</span><span class="bold">${escapeHtml(receipt.paymentMethod)}</span></div>
-  ${
-    receipt.paymentMethod === "CASH" && receipt.tendered !== undefined
-      ? `<div class="flex-between"><span>Tendered:</span><span>₹${safeFormatCurrency(receipt.tendered, 2)}</span></div>
-         <div class="flex-between bold"><span>Change Due:</span><span>₹${safeFormatCurrency(receipt.changeDue || 0, 2)}</span></div>`
-      : ""
-  }
-  ${receipt.reference ? `<div style="font-size:10px;">Ref: ${escapeHtml(receipt.reference)}</div>` : ""}
-  <div class="divider"></div>
-  <div class="text-center" style="font-size:10px; margin-top:8px;">
-    <div class="bold">*** THANK YOU ***</div>
-    <div>Please Visit Again!</div>
-  </div>
-  <div style="height: 25px;"></div>
-</body>
-</html>`;
-
-  return await printHtmlSilent(html, requestedPrinterName);
-}
-
-function buildReceiptBlocks(receipt, paperWidth = "80mm") {
-  const dateStr = new Date(receipt.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-  const blocks = [
-    { type: "center", text: String(receipt.storeName || "SEMART SUPERMARKET").toUpperCase(), bold: true },
-    { type: "center", text: String(receipt.storeAddress || ""), bold: false },
-  ];
-  if (receipt.storePhone) {
-    blocks.push({ type: "center", text: `Ph: ${receipt.storePhone}`, bold: false });
-  }
-  blocks.push({ type: "divider" });
-  blocks.push({ type: "pair", left: `ORDER: ${receipt.orderNumber}`, right: `[${receipt.channel}]`, bold: true });
-  blocks.push({ type: "line", text: dateStr, bold: false });
-  if (receipt.cashierName) blocks.push({ type: "line", text: `Cashier: ${receipt.cashierName}`, bold: false });
-  if (receipt.customerName && receipt.customerName !== "Walk-in Customer") {
-    blocks.push({
-      type: "line",
-      text: `Customer: ${receipt.customerName}${receipt.customerPhone ? ` (${receipt.customerPhone})` : ""}`,
-      bold: false,
-    });
-  }
-  blocks.push({ type: "divider" });
-  blocks.push({ type: "pair", left: "ITEM (QTY x RATE)", right: "AMT", bold: true });
-  for (const item of receipt.items || []) {
-    const qty = safeFormatQuantity(item.quantity);
-    const rate = safeFormatCurrency(item.price, 0);
-    const amt = safeFormatCurrency(item.total, 0);
-    blocks.push({ type: "pair", left: `${item.name} (${qty} x Rs.${rate})`, right: `Rs.${amt}`, bold: false });
-  }
-  blocks.push({ type: "divider" });
-  blocks.push({ type: "pair", left: "Subtotal:", right: `Rs.${safeFormatCurrency(receipt.subtotal, 2)}`, bold: false });
-  if (receipt.discount > 0) {
-    blocks.push({ type: "pair", left: "Discount:", right: `-Rs.${safeFormatCurrency(receipt.discount, 2)}`, bold: false });
-  }
-  blocks.push({ type: "pair", left: "NET TOTAL:", right: `Rs.${safeFormatCurrency(receipt.total, 2)}`, bold: true });
-  blocks.push({ type: "pair", left: "Payment:", right: String(receipt.paymentMethod || "CASH"), bold: true });
-  if (receipt.paymentMethod === "CASH" && receipt.tendered !== undefined) {
-    blocks.push({ type: "pair", left: "Tendered:", right: `Rs.${safeFormatCurrency(receipt.tendered, 2)}`, bold: false });
-    blocks.push({ type: "pair", left: "Change Due:", right: `Rs.${safeFormatCurrency(receipt.changeDue || 0, 2)}`, bold: true });
-  }
-  if (receipt.reference) {
-    blocks.push({ type: "line", text: `Ref: ${receipt.reference}`, bold: false });
-  }
-  blocks.push({ type: "divider" });
-  blocks.push({ type: "center", text: "*** THANK YOU ***", bold: true });
-  blocks.push({ type: "center", text: "Please Visit Again!", bold: false });
-  return { orderNumber: receipt.orderNumber, paperWidth, blocks };
-}
 
 function buildOrderSlipBlocks(order, paperWidth = "80mm") {
   const dateStr = new Date(order?.createdAt || Date.now()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
@@ -647,19 +507,16 @@ function buildOrderSlipBlocks(order, paperWidth = "80mm") {
 }
 
 async function printWindowsNative(jobPayload, requestedPrinterName) {
-  let jsonTmpPath = null;
+  let tmpDir = null;
   try {
     const win = getOrCreatePrintWindow();
     const deviceName = await resolveDeviceName(win, requestedPrinterName);
     const psSrc = fs.readFileSync(path.join(__dirname, "winPrint.ps1"), "utf8");
-    const psTmpPath = path.join(os.tmpdir(), "semart-win-print-v2.ps1");
-    fs.writeFileSync(psTmpPath, psSrc, "utf8");
-
-    jsonTmpPath = path.join(
-      os.tmpdir(),
-      `semart-print-job-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.json`
-    );
-    fs.writeFileSync(jsonTmpPath, JSON.stringify(jobPayload), "utf8");
+    tmpDir = createSecureTempDir();
+    const psTmpPath = path.join(tmpDir, "winPrint.ps1");
+    const jsonTmpPath = path.join(tmpDir, "job.json");
+    fs.writeFileSync(psTmpPath, psSrc, { encoding: "utf8", mode: 0o600 });
+    fs.writeFileSync(jsonTmpPath, JSON.stringify(jobPayload), { encoding: "utf8", mode: 0o600 });
 
     return await new Promise((resolve) => {
       execFile(
@@ -678,11 +535,7 @@ async function printWindowsNative(jobPayload, requestedPrinterName) {
         ],
         { timeout: 15000, windowsHide: true },
         (err, _stdout, stderr) => {
-          try {
-            if (jsonTmpPath && fs.existsSync(jsonTmpPath)) fs.unlinkSync(jsonTmpPath);
-          } catch {
-            // ignore cleanup error
-          }
+          removeSecureTempDir(tmpDir);
           if (err) {
             const msg = (stderr || err.message || "Windows print failed").trim();
             console.error("Windows native print failed:", msg);
@@ -694,13 +547,45 @@ async function printWindowsNative(jobPayload, requestedPrinterName) {
       );
     });
   } catch (e) {
-    try {
-      if (jsonTmpPath && fs.existsSync(jsonTmpPath)) fs.unlinkSync(jsonTmpPath);
-    } catch {
-      // ignore
-    }
+    removeSecureTempDir(tmpDir);
     return { success: false, error: e?.message || "Windows print error" };
   }
+}
+
+async function printReceiptViaModel(rawReceipt, requestedPrinterName, paperWidth = "80mm", requestedMode) {
+  const receipt = sanitizeReceiptData(rawReceipt);
+  if (!receipt) {
+    return { success: false, error: "Invalid receipt payload" };
+  }
+  const model = buildReceiptModel({ ...receipt, paperWidth });
+  const settings = readStoredSettings();
+
+  if (process.platform !== "win32" || requestedMode === "html" || settings.printMode === "html") {
+    return await printHtmlSilent(renderHtml(model), requestedPrinterName);
+  }
+
+  const win = getOrCreatePrintWindow();
+  const deviceName = await resolveDeviceName(win, requestedPrinterName);
+  const mode = requestedMode || resolvePrintMode(settings, deviceName);
+
+  if (mode === "html") {
+    return await printHtmlSilent(renderHtml(model), deviceName);
+  }
+
+  if (mode === "escpos") {
+    const rawBuffer = encodeReceipt(model, { openDrawer: Boolean(model.meta?.hasCashPayment) });
+    const rawRes = await sendRawBufferToWindowsPrinter(
+      rawBuffer,
+      deviceName,
+      `Semart - ${model.orderNumber}`
+    );
+    if (rawRes.success) {
+      return { success: true, mode: "escpos" };
+    }
+    console.warn("ESC/POS raw print failed, falling back to GDI:", rawRes.error);
+  }
+
+  return await printWindowsNative(model, deviceName);
 }
 
 let printQueue = null;
@@ -711,25 +596,22 @@ function getPrintQueue() {
       saveFailed: saveFailedPrintJobs,
       executor: async (entry) => {
         const paperWidth = entry.paperWidth || "80mm";
-        if (process.platform === "win32") {
-          if (entry.kind === "order-slip") {
+        if (entry.kind === "order-slip") {
+          if (process.platform === "win32") {
             return await printWindowsNative(
               buildOrderSlipBlocks(entry.payload, paperWidth),
               entry.printerName
             );
           }
-          const receipt = sanitizeReceiptData(entry.payload);
-          if (!receipt) return { success: false, error: "Invalid receipt payload" };
-          return await printWindowsNative(
-            buildReceiptBlocks(receipt, paperWidth),
-            entry.printerName
-          );
-        }
-        if (entry.kind === "order-slip") {
           const html = buildOnlineOrderSlipHtml(entry.payload, paperWidth);
           return await printHtmlSilent(html, entry.printerName);
         }
-        return await printReceiptDocument(entry.payload, entry.printerName, paperWidth);
+        return await printReceiptViaModel(
+          entry.payload,
+          entry.printerName,
+          paperWidth,
+          entry.printMode
+        );
       },
     });
   }
@@ -770,6 +652,7 @@ ipcMain.handle("pos:print-receipt", async (event, receipt, printerName) => {
     payload: receipt,
     printerName: effectivePrinter,
     paperWidth: settings.paperWidth || "80mm",
+    printMode: settings.printMode,
   });
 });
 
@@ -821,19 +704,19 @@ ipcMain.handle("pos:test-print", async (event, printerName) => {
     channel: "POS",
     storeName: "Semart Alignment Check",
     storeAddress: "RETSOL RTP-81 80mm USB Check",
+    fssai: "12345678901234",
     createdAt: new Date().toISOString(),
     cashierName: "Admin",
     customerName: "Calibration Test",
     items: [
-      { name: "80mm Alignment Grid", quantity: 1, price: 100, total: 100 },
-      { name: "Feed Line Calibration", quantity: 1, price: 0, total: 0 },
+      { name: "80mm Alignment Grid", qtyMilli: 1000, uom: "pcs", price: 100, total: 100 },
+      { name: "Loose Dal Calibration", qtyMilli: 375, uom: "kg", price: 12000, total: 4500 },
     ],
-    subtotal: 100,
+    subtotal: 4600,
     discount: 0,
-    total: 100,
-    paymentMethod: "CASH",
-    tendered: 100,
-    changeDue: 0,
+    total: 4600,
+    paymentMethod: "UPI",
+    upiQrPayload: "upi://pay?pa=semart@upi&pn=Semart%20Supermarket&am=46.00&cu=INR&tn=TEST-ALIGN-01",
   };
 
   const settings = readStoredSettings();
@@ -844,7 +727,30 @@ ipcMain.handle("pos:test-print", async (event, printerName) => {
     payload: dummyReceipt,
     printerName: targetPrinter,
     paperWidth: settings.paperWidth || "80mm",
+    printMode: settings.printMode,
   });
+});
+
+// 3b. Manual cash drawer kick (RJ11 via ESC/POS)
+ipcMain.handle("pos:open-drawer", async (event, printerName) => {
+  if (!isSenderAuthorized(event)) {
+    throw new Error("Unauthorized IPC sender origin");
+  }
+  if (process.platform !== "win32") {
+    return { success: false, error: "Cash drawer kick requires Windows ESC/POS spooler" };
+  }
+  try {
+    const settings = readStoredSettings();
+    const win = getOrCreatePrintWindow();
+    const deviceName = await resolveDeviceName(win, printerName || settings.printerName);
+    return await sendRawBufferToWindowsPrinter(
+      encodeDrawerKick(),
+      deviceName,
+      "Semart Drawer Kick"
+    );
+  } catch (err) {
+    return { success: false, error: err?.message || "Failed to open cash drawer" };
+  }
 });
 
 // 4. Settings Management

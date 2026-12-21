@@ -15,8 +15,19 @@ declare global {
       retryFailedPrints?: () => Promise<{ attempted: number; succeeded: number; remaining: number }>;
       clearFailedPrints?: () => Promise<{ success: boolean; remaining: number }>;
       testPrint: (printerName?: string) => Promise<{ success: boolean; error?: string }>;
-      getSettings?: () => Promise<{ printerName?: string; paperWidth?: "58mm" | "80mm"; terminalId?: string }>;
-      setSettings?: (settings: { printerName?: string; paperWidth?: "58mm" | "80mm"; terminalId?: string }) => Promise<{ success: boolean }>;
+      openDrawer?: (printerName?: string) => Promise<{ success: boolean; error?: string }>;
+      getSettings?: () => Promise<{
+        printerName?: string;
+        paperWidth?: "58mm" | "80mm";
+        terminalId?: string;
+        printMode?: "escpos" | "gdi" | "html";
+      }>;
+      setSettings?: (settings: {
+        printerName?: string;
+        paperWidth?: "58mm" | "80mm";
+        terminalId?: string;
+        printMode?: "escpos" | "gdi" | "html";
+      }) => Promise<{ success: boolean }>;
       getVersion?: () => Promise<string>;
       getUpdateStatus?: () => Promise<{ status: string; version?: string | null; error?: string | null }>;
       installUpdateNow?: () => Promise<{ success: boolean; error?: string }>;

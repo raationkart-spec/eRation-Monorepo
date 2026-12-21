@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:desktop": "npm --prefix desktop test",
     "desktop:start": "npm --prefix desktop start",
     "desktop:dev": "npm --prefix desktop run dev",
     "desktop:dist": "npm --prefix desktop run dist",

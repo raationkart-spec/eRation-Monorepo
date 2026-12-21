@@ -4,13 +4,30 @@
  */
 
 const ALLOWED_PAPER_WIDTHS = ["58mm", "80mm"];
-const WHITELISTED_SETTING_KEYS = ["printerName", "paperWidth", "terminalId"];
+const ALLOWED_PRINT_MODES = ["escpos", "gdi", "html"];
+const THERMAL_PRINTER_RE = /retsol|rtp|pos|thermal|epson|tvs|bixolon|star|xprinter/i;
+const WHITELISTED_SETTING_KEYS = ["printerName", "paperWidth", "terminalId", "printMode"];
 
 const DEFAULT_SETTINGS = {
   printerName: "",
   paperWidth: "80mm",
   terminalId: "TERMINAL_01",
 };
+
+/**
+ * Resolves the effective printMode ('escpos' | 'gdi' | 'html').
+ * Defaults to 'escpos' when the printer name matches known thermal printer patterns.
+ */
+function resolvePrintMode(settings, resolvedPrinterName = "") {
+  if (settings && ALLOWED_PRINT_MODES.includes(settings.printMode)) {
+    return settings.printMode;
+  }
+  const targetName = resolvedPrinterName || settings?.printerName || "";
+  if (THERMAL_PRINTER_RE.test(targetName)) {
+    return "escpos";
+  }
+  return "gdi";
+}
 
 /**
  * Validates and sanitizes settings for POS desktop client.
@@ -34,6 +51,9 @@ function sanitizeSettings(input, existing = DEFAULT_SETTINGS) {
     paperWidth: ALLOWED_PAPER_WIDTHS.includes(existing?.paperWidth) ? existing.paperWidth : DEFAULT_SETTINGS.paperWidth,
     terminalId: typeof existing?.terminalId === "string" ? existing.terminalId : DEFAULT_SETTINGS.terminalId,
   };
+  if (existing && ALLOWED_PRINT_MODES.includes(existing.printMode)) {
+    base.printMode = existing.printMode;
+  }
 
   const sanitized = { ...base };
 
@@ -98,6 +118,19 @@ function sanitizeSettings(input, existing = DEFAULT_SETTINGS) {
     sanitized.terminalId = cleanTerminal;
   }
 
+  // 4. printMode check (optional)
+  if ("printMode" in input) {
+    const mode = String(input.printMode || "").trim().toLowerCase();
+    if (!ALLOWED_PRINT_MODES.includes(mode)) {
+      return {
+        valid: false,
+        error: `Invalid printMode "${input.printMode}". Allowed values: ${ALLOWED_PRINT_MODES.join(", ")}`,
+        sanitized: base,
+      };
+    }
+    sanitized.printMode = mode;
+  }
+
   // Any other keys in input are intentionally excluded (dropped)
   return {
     valid: true,
@@ -140,12 +173,25 @@ function sanitizeReceiptData(receipt) {
     ? receipt.items.map((item) => ({
         name: String(item?.name || "Item"),
         unit: String(item?.unit || ""),
+        uom: item?.uom !== undefined ? String(item.uom) : undefined,
+        qtyMilli:
+          item?.qtyMilli !== undefined && Number.isFinite(Number(item.qtyMilli))
+            ? Number(item.qtyMilli)
+            : undefined,
         quantity:
           Number.isFinite(Number(item?.quantity)) && Number(item.quantity) > 0
             ? Number(item.quantity)
             : 1,
         price: Number.isFinite(Number(item?.price)) ? Number(item.price) : 0,
+        rate:
+          item?.rate !== undefined && Number.isFinite(Number(item.rate))
+            ? Number(item.rate)
+            : undefined,
         total: Number.isFinite(Number(item?.total)) ? Number(item.total) : 0,
+        amount:
+          item?.amount !== undefined && Number.isFinite(Number(item.amount))
+            ? Number(item.amount)
+            : undefined,
       }))
     : [];
 
@@ -153,20 +199,34 @@ function sanitizeReceiptData(receipt) {
     ...receipt,
     items,
     subtotal: Number.isFinite(Number(receipt.subtotal)) ? Number(receipt.subtotal) : 0,
+    mrpSavings: Number.isFinite(Number(receipt.mrpSavings)) ? Number(receipt.mrpSavings) : 0,
     discount: Number.isFinite(Number(receipt.discount)) ? Number(receipt.discount) : 0,
+    roundOff: Number.isFinite(Number(receipt.roundOff)) ? Number(receipt.roundOff) : 0,
     total: Number.isFinite(Number(receipt.total)) ? Number(receipt.total) : 0,
     tendered:
       receipt.tendered !== undefined && Number.isFinite(Number(receipt.tendered))
         ? Number(receipt.tendered)
         : undefined,
     changeDue: Number.isFinite(Number(receipt.changeDue)) ? Number(receipt.changeDue) : 0,
+    khataBalance:
+      receipt.khataBalance !== undefined &&
+      receipt.khataBalance !== null &&
+      Number.isFinite(Number(receipt.khataBalance))
+        ? Number(receipt.khataBalance)
+        : undefined,
+    loyaltyTokensEarned: Number.isFinite(Number(receipt.loyaltyTokensEarned))
+      ? Number(receipt.loyaltyTokensEarned)
+      : 0,
   };
 }
 
 module.exports = {
   ALLOWED_PAPER_WIDTHS,
+  ALLOWED_PRINT_MODES,
+  THERMAL_PRINTER_RE,
   WHITELISTED_SETTING_KEYS,
   DEFAULT_SETTINGS,
+  resolvePrintMode,
   sanitizeSettings,
   safeFormatCurrency,
   safeFormatQuantity,

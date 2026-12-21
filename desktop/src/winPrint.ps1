@@ -83,6 +83,50 @@ $doc.add_PrintPage({
       $g.DrawString($lText, $f, $brush, $rectL, $fmtLeft)
       $g.DrawString($rText, $f, $brush, $rectR, $fmtRight)
       $curY = [float]($curY + $rowH + 3)
+    } elseif ($bType -eq "text") {
+      $txt = [string]$block.text
+      if (-not [string]::IsNullOrWhiteSpace($txt)) {
+        $f = if ($block.size -eq "double") { $fontTitle } elseif ($block.bold) { $fontBold } else { $fontReg }
+        $fmt = if ($block.align -eq "center") { $fmtCenter } elseif ($block.align -eq "right") { $fmtRight } else { $fmtLeft }
+        $sz = $g.MeasureString($txt, $f, [int]$boundsW, $fmt)
+        $rect = [System.Drawing.RectangleF]::new([float]$left, [float]$curY, [float]$boundsW, [float]($sz.Height + 6))
+        $g.DrawString($txt, $f, $brush, $rect, $fmt)
+        $curY = [float]($curY + $sz.Height + 2)
+      }
+    } elseif ($bType -eq "row") {
+      $cols = @($block.cols)
+      $f = if ($block.bold) { $fontBold } else { $fontReg }
+      if ($cols.Count -eq 2) {
+        $lText = [string]$cols[0]
+        $rText = [string]$cols[1]
+        $szR = $g.MeasureString($rText, $f)
+        [float]$lWidth = [float][Math]::Max(40.0, [double]($boundsW - $szR.Width - 6))
+        $szL = $g.MeasureString($lText, $f, [int]$lWidth, $fmtLeft)
+        [float]$rowH = [float][Math]::Max([double]$szL.Height, [double]$szR.Height)
+        $rectL = [System.Drawing.RectangleF]::new([float]$left, [float]$curY, [float]$lWidth, [float]($rowH + 6))
+        $rectR = [System.Drawing.RectangleF]::new([float]$left, [float]$curY, [float]$boundsW, [float]($rowH + 6))
+        $g.DrawString($lText, $f, $brush, $rectL, $fmtLeft)
+        $g.DrawString($rText, $f, $brush, $rectR, $fmtRight)
+        $curY = [float]($curY + $rowH + 3)
+      } elseif ($cols.Count -eq 3) {
+        [float]$w0 = [float]($boundsW * 0.44)
+        [float]$w1 = [float]($boundsW * 0.26)
+        [float]$w2 = [float]($boundsW - $w0 - $w1)
+        $sz0 = $g.MeasureString([string]$cols[0], $f, [int]$w0, $fmtLeft)
+        [float]$rowH = [float][Math]::Max([double]$sz0.Height, 12.0)
+        $g.DrawString([string]$cols[0], $f, $brush, [System.Drawing.RectangleF]::new([float]$left, [float]$curY, $w0, [float]($rowH + 4)), $fmtLeft)
+        $g.DrawString([string]$cols[1], $f, $brush, [System.Drawing.RectangleF]::new([float]($left + $w0), [float]$curY, $w1, [float]($rowH + 4)), $fmtRight)
+        $g.DrawString([string]$cols[2], $f, $brush, [System.Drawing.RectangleF]::new([float]($left + $w0 + $w1), [float]$curY, $w2, [float]($rowH + 4)), $fmtRight)
+        $curY = [float]($curY + $rowH + 3)
+      }
+    } elseif ($bType -eq "qr") {
+      $qrTxt = "[UPI QR] " + [string]$block.payload
+      $sz = $g.MeasureString($qrTxt, $fontSmall, [int]$boundsW, $fmtCenter)
+      $rect = [System.Drawing.RectangleF]::new([float]$left, [float]$curY, [float]$boundsW, [float]($sz.Height + 6))
+      $g.DrawString($qrTxt, $fontSmall, $brush, $rect, $fmtCenter)
+      $curY = [float]($curY + $sz.Height + 3)
+    } elseif ($bType -eq "feed") {
+      $curY = [float]($curY + 8)
     } elseif ($bType -eq "divider") {
       $curY = [float]($curY + 3)
       $g.DrawLine($pen, [float]$left, [float]$curY, [float]($left + $boundsW), [float]$curY)

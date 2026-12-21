@@ -1,4 +1,7 @@
 import type { ReceiptData, ReceiptItem } from "@/lib/types";
+import { buildReceiptModel, escapeHtml, renderHtml } from "@/lib/pos/receiptModel";
+
+export { escapeHtml };
 
 export interface FormatReceiptOptions {
   order: any;
@@ -11,17 +14,15 @@ export interface FormatReceiptOptions {
   storePhone?: string;
 }
 
-/**
- * Escapes characters with special meaning in HTML to prevent XSS / markup injection.
- */
-export function escapeHtml(str: string | null | undefined): string {
-  if (str === null || str === undefined) return "";
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+export function generateThermalReceiptHtml(
+  receipt: ReceiptData,
+  paperWidth: "58mm" | "80mm" = "80mm"
+): string {
+  const model = buildReceiptModel({
+    ...receipt,
+    paperWidth: paperWidth === "58mm" ? "58mm" : "80mm",
+  });
+  return renderHtml(model);
 }
 
 export function formatReceipt(options: FormatReceiptOptions): ReceiptData {
@@ -98,131 +99,6 @@ function formatPaise(paise: number | undefined | null, decimals = 2): string {
   const num = Number(paise);
   if (!Number.isFinite(num)) return (0).toFixed(decimals);
   return (num / 100).toFixed(decimals);
-}
-
-/**
- * Generates secure, injection-safe HTML representation for 80mm or 58mm thermal receipts.
- * Strictly escapes all dynamic strings and sanitizes numbers before interpolating.
- */
-export function generateThermalReceiptHtml(
-  receipt: ReceiptData,
-  paperWidth: "58mm" | "80mm" = "80mm"
-): string {
-  const safePaperWidth = paperWidth === "58mm" ? "58mm" : "80mm";
-  const is58 = safePaperWidth === "58mm";
-  const bodyWidth = is58 ? "54mm" : "76mm";
-  const fontSize = is58 ? "10px" : "11px";
-
-  const itemsHtml = (receipt.items || [])
-    .map(
-      (item) => `
-    <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:${fontSize};">
-      <span style="width:48%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${escapeHtml(
-        item.name
-      )}</span>
-      <span style="width:16%; text-align:center;">${escapeHtml(String(item.quantity ?? 1))}</span>
-      <span style="width:16%; text-align:right;">₹${formatPaise(item.price, 0)}</span>
-      <span style="width:20%; text-align:right; font-weight:bold;">₹${formatPaise(item.total, 0)}</span>
-    </div>`
-    )
-    .join("");
-
-  const dateStr = new Date(receipt.createdAt).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-  });
-
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>Receipt - ${escapeHtml(receipt.orderNumber)}</title>
-  <style>
-    @page {
-      size: ${safePaperWidth} auto;
-      margin: 0;
-    }
-    body {
-      margin: 0;
-      padding: 6px;
-      font-family: 'Courier New', Courier, monospace;
-      font-size: ${fontSize};
-      color: #000;
-      background: #fff;
-      width: ${bodyWidth};
-    }
-    .text-center { text-align: center; }
-    .divider { border-top: 1px dashed #000; margin: 6px 0; }
-    .bold { font-weight: bold; }
-    .flex-between { display: flex; justify-content: space-between; }
-  </style>
-</head>
-<body>
-  <div class="text-center">
-    <h2 style="margin:0; font-size:14px; text-transform:uppercase;">${escapeHtml(receipt.storeName)}</h2>
-    <div style="font-size:10px;">${escapeHtml(receipt.storeAddress)}</div>
-    ${receipt.storePhone ? `<div style="font-size:10px;">Ph: ${escapeHtml(receipt.storePhone)}</div>` : ""}
-  </div>
-
-  <div class="divider"></div>
-
-  <div class="flex-between">
-    <span class="bold">ORDER: ${escapeHtml(receipt.orderNumber)}</span>
-    <span>[${escapeHtml(receipt.channel)}]</span>
-  </div>
-  <div style="font-size:10px; color:#333;">${escapeHtml(dateStr)}</div>
-  ${receipt.cashierName ? `<div style="font-size:10px;">Cashier: ${escapeHtml(receipt.cashierName)}</div>` : ""}
-  ${
-    receipt.customerName && receipt.customerName !== "Walk-in Customer"
-      ? `<div style="font-size:10px;">Customer: ${escapeHtml(receipt.customerName)}</div>`
-      : ""
-  }
-
-  <div class="divider"></div>
-
-  <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:10px; margin-bottom:4px;">
-    <span style="width:48%;">ITEM</span>
-    <span style="width:16%; text-align:center;">QTY</span>
-    <span style="width:16%; text-align:right;">RATE</span>
-    <span style="width:20%; text-align:right;">AMT</span>
-  </div>
-  <div class="divider"></div>
-
-  ${itemsHtml}
-
-  <div class="divider"></div>
-
-  <div class="flex-between"><span>Subtotal:</span><span>₹${formatPaise(receipt.subtotal, 2)}</span></div>
-  ${
-    (receipt.discount || 0) > 0
-      ? `<div class="flex-between"><span>Discount:</span><span>-₹${formatPaise(receipt.discount, 2)}</span></div>`
-      : ""
-  }
-  <div class="flex-between bold" style="font-size:13px; border-top:1px solid #000; border-bottom:1px solid #000; padding:3px 0; margin:4px 0;">
-    <span>NET TOTAL:</span><span>₹${formatPaise(receipt.total, 2)}</span>
-  </div>
-
-  <div class="flex-between"><span>Payment Method:</span><span class="bold">${escapeHtml(
-    receipt.paymentMethod
-  )}</span></div>
-  ${
-    receipt.paymentMethod === "CASH" && receipt.tendered !== undefined
-      ? `<div class="flex-between"><span>Tendered:</span><span>₹${formatPaise(receipt.tendered, 2)}</span></div>
-         <div class="flex-between bold"><span>Change Due:</span><span>₹${formatPaise(
-           receipt.changeDue || 0,
-           2
-         )}</span></div>`
-      : ""
-  }
-  ${receipt.reference ? `<div style="font-size:10px;">Ref: ${escapeHtml(receipt.reference)}</div>` : ""}
-
-  <div class="divider"></div>
-  <div class="text-center" style="font-size:10px; margin-top:8px;">
-    <div class="bold">*** THANK YOU ***</div>
-    <div>Please Visit Again!</div>
-  </div>
-  <div style="height: 25px;"></div>
-</body>
-</html>`;
 }
 
 export interface OnlineOrderSlipData {
