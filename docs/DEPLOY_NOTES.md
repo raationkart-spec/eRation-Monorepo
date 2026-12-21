@@ -9,7 +9,24 @@ npx prisma migrate resolve --applied 20260920000000_initial_schema
 npx prisma migrate deploy
 ```
 
-Run this against a Neon branch of production first and check that `prisma migrate diff --from-url $DATABASE_URL --to-schema-datamodel prisma/schema.prisma` is empty.
+Rehearse on a Neon branch of production first. Use `prisma migrate diff --from-url "$DIRECT_URL" --to-schema-datamodel prisma/schema.prisma` to compare Prisma-managed objects. The retail migration also creates SQL triggers and checks.
+
+## Retail core migration
+
+`20261222000000_retail_core` renames the product stock and stock movement quantity columns in place and multiplies historical quantities by 1,000. It also backfills `OrderItem.qtyMilli`, the inventory opening baseline, the primary barcode rows and available historical cash tender and change. Historical invoices and cashbook entries begin at cutover. Earlier collected orders without payment rows can appear in reconciliation.
+
+This migration takes write locks and rewrites inventory history, order lines, and product rows. It also builds the product-name trigram index. Deploy during a short maintenance window and drain old web workers, POS traffic, and inventory jobs. The prior app version expects the old database columns. Apply the migration, deploy the matching app and Prisma Client, and then re-enable writers. Installed clients continue to receive whole-unit `stockQty` from the new API.
+
+Before production cutover:
+
+1. Take a backup or snapshot. Rehearse `prisma migrate deploy` using the intended direct connection on a populated staging database.
+2. Confirm the migration role can create the `pg_trgm` extension and the operator class is available on its search path.
+3. Check the legacy quantity columns for values outside −2,147,483 through 2,147,483 whole units. An out-of-range value aborts the transaction on integer overflow.
+4. Review duplicate trimmed product barcodes. The backfill retains one lookup row per code, preferring a matching item code, then an active product, then the earliest product. Every source mirror is retained.
+5. Run `npx tsx scripts/reconcile.ts` after the migration and investigate any drift before resuming writes. Legacy history gaps can surface here. Restoring the pre-cutover snapshot after accepting new sales would discard those sales, so keep a recovery copy of the new data before attempting a rollback.
+
+Run `bash scripts/verify-retail-core-migration.sh` from the repository root to rehearse on a throwaway local PostgreSQL database. The script applies the previous migrations, inserts signed stock, a movement, an order item, and a barcode, then applies this migration and asserts the conversions. It repeats `migrate deploy` to verify that migration tracking prevents a second scaling pass.
 
 ## Legacy Excel imports
-Imports committed before the ledger-based rollback have only absolute stock snapshots. Rolling one back now returns 409 instead of overwriting stock, because the old behaviour wiped sales made after the import.
+
+Rollback applies the inverse of the import's stored delta. Existing rollback rows and complete older snapshots are converted from whole units when read. Incomplete legacy records return 409.

@@ -1,16 +1,13 @@
 import { z } from "zod";
+import { hasOrderQuantity, orderQuantityFields } from "./quantity";
 
 const trimmed = (max: number, msg: string) => z.string({ error: msg }).trim().min(1, msg).max(max);
 
 export const orderItemSchema = z.object({
   productId: trimmed(64, "Invalid product ID"),
-  quantity: z
-    .number({ error: "Quantity must be a positive integer" })
-    .int("Quantity must be a positive integer")
-    .positive("Quantity must be a positive integer")
-    .max(10_000, "Quantity exceeds maximum allowed limit (10000)"),
+  ...orderQuantityFields,
   dealId: z.string().trim().max(64).optional().nullable(),
-});
+}).refine(hasOrderQuantity, "Quantity must be a positive integer");
 // name/unit/emoji/price/etc. sent by clients are stripped (zod object default) and read from DB.
 
 export const orderAddressSchema = z.object({

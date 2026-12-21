@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { readLegacyRollbackRows, rollbackImportStock } from "@/lib/inventory/importRollback";
+import { MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import type { ImportRollbackRow } from "@/lib/inventory/types";
 
 export const maxDuration = 300;
@@ -45,7 +46,13 @@ export async function POST(
       );
     }
 
-    const rows = (importRecord.rollbackRows as ImportRollbackRow[] | null) ??
+    const storedRows = importRecord.rollbackRows as
+      (ImportRollbackRow | (Omit<ImportRollbackRow, "deltaMilli"> & { delta: number }))[] | null;
+    const rows = storedRows?.map((row) => {
+      if ("deltaMilli" in row) return row;
+      const { delta, ...rest } = row;
+      return { ...rest, deltaMilli: delta * MILLI_PER_UNIT };
+    }) ??
       readLegacyRollbackRows(
         importRecord.summary,
         importRecord.createdCount + importRecord.updatedCount

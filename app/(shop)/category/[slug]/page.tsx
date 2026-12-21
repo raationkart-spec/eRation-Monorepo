@@ -1,4 +1,5 @@
 "use client";
+import { hasWholeUnitStock } from "@/lib/inventory/quantity";
 import { use, useState } from "react";
 import { useCatalog } from "@/lib/store";
 import { ProductCard } from "@/components/ProductCard";
@@ -39,7 +40,7 @@ export default function CategoryPage({
   let list: Product[] = products.filter(
     (p) => p.categorySlug === slug && p.isActive
   );
-  if (inStockOnly) list = list.filter((p) => p.stockQty > 0);
+  if (inStockOnly) list = list.filter((p) => hasWholeUnitStock(p));
   if (under99) list = list.filter((p) => p.price < 9900);
   if (discountedOnly) list = list.filter((p) => p.mrp > p.price);
 

@@ -132,7 +132,7 @@ export interface ProductSnapshot {
 
 export type ImportRollbackRow = {
   productId: string;
-  delta: number;
+  deltaMilli: number;
   previous: {
     name: string;
     mrp: number;

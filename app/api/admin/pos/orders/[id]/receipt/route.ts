@@ -1,3 +1,4 @@
+import { withReceiptQuantities } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
@@ -18,11 +19,11 @@ export async function GET(
       return NextResponse.json({ error: "Order ID is required" }, { status: 400 });
     }
 
-    // Lookup order by either cuid id or unique orderNumber
+    // Look up receipts by ID, tracking number, or invoice number.
     const order = await db.order.findFirst({
       where: {
         ...(authCheck.user?.role === "CASHIER" && { channel: "POS" }),
-        OR: [{ id }, { orderNumber: id }],
+        OR: [{ id }, { orderNumber: id }, { invoiceNumber: id }],
       },
       include: {
         items: true,
@@ -44,7 +45,7 @@ export async function GET(
     }
 
     const receipt = formatReceipt({
-      order,
+      order: withReceiptQuantities(order),
       payment: order.payments?.[0],
       cashierName: order.payments?.[0]?.recordedBy?.name || order.user?.name || "Cashier",
     });

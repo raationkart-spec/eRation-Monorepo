@@ -1,3 +1,4 @@
+import { MILLI_PER_UNIT, publicProductOmit, withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
@@ -23,7 +24,10 @@ export async function GET(request: NextRequest) {
     }
 
     if (inStock === "true") {
-      where.stockQty = { gt: 0 };
+      where.AND = { OR: [
+        { isLoose: false, stockMilli: { gte: MILLI_PER_UNIT } },
+        { isLoose: true, stockMilli: { gte: db.product.fields.qtyStepMilli } },
+      ] };
     }
 
     if (search) {
@@ -42,9 +46,10 @@ export async function GET(request: NextRequest) {
     const products = await db.product.findMany({
       where,
       orderBy,
+      omit: publicProductOmit,
     });
 
-    return NextResponse.json({ products });
+    return NextResponse.json({ products: products.map(withLegacyStockThreshold) });
   } catch (error) {
     console.error("GET /api/products error:", error);
     return NextResponse.json(

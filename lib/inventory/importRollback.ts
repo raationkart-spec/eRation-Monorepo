@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { MILLI_PER_UNIT } from "./quantity";
 import { reverseImportStockBatch } from "./ledger";
 import type { ImportRollbackRow, ProductSnapshot } from "./types";
 
@@ -21,7 +22,7 @@ export function readLegacyRollbackRows(
 
     rows.push({
       productId,
-      delta: snapshot.newStockQty - before,
+      deltaMilli: (snapshot.newStockQty - before) * MILLI_PER_UNIT,
       previous: snapshot.action === "CREATED" ? null : {
         name: snapshot.previousName || snapshot.name || snapshot.slug,
         mrp: snapshot.previousMrp ?? snapshot.mrp ?? 0,

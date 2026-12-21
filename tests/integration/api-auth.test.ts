@@ -237,7 +237,11 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
         unit: "1L",
         mrp: 14500,
         price: 13850,
-        stockQty: 24, // Internal warehouse count
+        stockMilli: 24500,
+        qtyStepMilli: 500,
+        isLoose: true,
+        uom: "L",
+        costPrice: 12000,
         itemCode: "00491823", // Admin POS code
         barcode: "00491823",
         barcodeSymbology: "CODE128",
@@ -274,7 +278,12 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       expect(data.product.isAvailable).toBe(true);
 
       // Sensitive internal & audit fields strictly withheld from customer
-      expect(data.product.stockQty).toBeUndefined();
+      expect(data.product.stockQty).toBe(24);
+      expect(data.product.stockMilli).toBe(24500);
+      expect(data.product.qtyStepMilli).toBe(500);
+      expect(data.product.isLoose).toBe(true);
+      expect(data.product.uom).toBe("L");
+      expect(data.product.costPrice).toBeUndefined();
       expect(data.product.itemCode).toBeUndefined();
       expect(data.product.barcode).toBeUndefined();
       expect(data.product.barcodeSymbology).toBeUndefined();
@@ -297,7 +306,8 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
         barcodeSymbology: "CODE128",
         mrp: 14500,
         price: 13850,
-        stockQty: -4, // Physical dark-store shortage visible to admin
+        stockMilli: -4000,
+        lowStockMilli: 5000, // Physical dark-store shortage visible to admin
         isActive: true,
         category: { id: "cat_oils", name: "Oils", slug: "oils" },
       };
@@ -312,7 +322,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
 
       expect(res.status).toBe(200);
       const data = await res.json();
-      expect(data.product).toEqual(mockProduct);
+      expect(data.product).toMatchObject(mockProduct);
       expect(data.product.stockQty).toBe(-4);
       expect(data.product.itemCode).toBe("00491823");
     });

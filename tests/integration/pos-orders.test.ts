@@ -22,6 +22,7 @@ vi.mock("@/lib/db", () => {
   const mockDb: any = {
     product: {
       findUnique: vi.fn(async ({ where }) => mockProducts[where.id] || null),
+      findUniqueOrThrow: vi.fn(async ({ where }) => mockProducts[where.id]),
       findMany: vi.fn(async ({ where }) => {
         if (where?.id?.in) {
           return where.id.in.map((id: string) => mockProducts[id]).filter(Boolean);
@@ -31,18 +32,18 @@ vi.mock("@/lib/db", () => {
       updateMany: vi.fn(async ({ where, data }) => {
         const prod = mockProducts[where.id];
         if (!prod) return { count: 0 };
-        if (where.stockQty?.gte !== undefined && prod.stockQty < where.stockQty.gte) {
+        if (where.stockMilli?.gte !== undefined && prod.stockMilli < where.stockMilli.gte) {
           return { count: 0 };
         }
-        if (data.stockQty?.decrement) {
-          prod.stockQty -= data.stockQty.decrement;
+        if (data.stockMilli?.decrement) {
+          prod.stockMilli -= data.stockMilli.decrement;
         }
         return { count: 1 };
       }),
       update: vi.fn(async ({ where, data }) => {
         const prod = mockProducts[where.id];
-        if (prod && data.stockQty?.increment) {
-          prod.stockQty += data.stockQty.increment;
+        if (prod && data.stockMilli?.increment) {
+          prod.stockMilli += data.stockMilli.increment;
         }
         return prod;
       }),
@@ -163,6 +164,9 @@ vi.mock("@/lib/db", () => {
         return data;
       }),
     },
+    storeConfig: { findUnique: vi.fn(async () => null) },
+    cashbookEntry: { create: vi.fn(async ({ data }) => data) },
+    $queryRaw: vi.fn(async () => [{ prefix: "SM", start: 1, end: 1 }]),
     orderSequence: {
       upsert: vi.fn(async ({ where }) => {
         const current = (mockOrderSequences[where.prefix] || 0) + 1;
@@ -184,12 +188,12 @@ vi.mock("@/lib/db", () => {
           updateMany: vi.fn(async ({ where, data }) => {
             const prod = mockProducts[where.id];
             if (!prod) return { count: 0 };
-            if (where.stockQty?.gte !== undefined && prod.stockQty < where.stockQty.gte) {
+            if (where.stockMilli?.gte !== undefined && prod.stockMilli < where.stockMilli.gte) {
               return { count: 0 };
             }
-            if (data.stockQty?.decrement) {
-              prod.stockQty -= data.stockQty.decrement;
-              txDecrements.push({ id: where.id, qty: data.stockQty.decrement });
+            if (data.stockMilli?.decrement) {
+              prod.stockMilli -= data.stockMilli.decrement;
+              txDecrements.push({ id: where.id, qty: data.stockMilli.decrement });
             }
             return { count: 1 };
           }),
@@ -202,7 +206,7 @@ vi.mock("@/lib/db", () => {
         // Rollback decrements
         for (const item of txDecrements) {
           if (mockProducts[item.id]) {
-            mockProducts[item.id].stockQty += item.qty;
+            mockProducts[item.id].stockMilli += item.qty;
           }
         }
         throw err;
@@ -224,7 +228,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
         name: "Shimla Apples",
         price: 12000, // ₹120.00
         mrp: 15000,
-        stockQty: 5,
+        stockMilli: 5000,
         isActive: true,
         unit: "1 kg",
         emoji: "🍎",
@@ -234,7 +238,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
         name: "Amul Milk",
         price: 3000, // ₹30.00
         mrp: 3000,
-        stockQty: 1, // Limited stock for race test
+        stockMilli: 1000, // Limited stock for race test
         isActive: true,
         unit: "500 ml",
         emoji: "🥛",
@@ -345,7 +349,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       expect(data.payment.changeDue).toBe(6000);
 
       // Stock was decremented from 5 to 3
-      expect(mockProducts["prod_apple"].stockQty).toBe(3);
+      expect(mockProducts["prod_apple"].stockMilli).toBe(3000);
 
       // Receipt data contains escaped orderNumber and changeDue
       expect(data.receipt.orderNumber).toBe(data.order.orderNumber);
@@ -375,7 +379,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       expect(res.status).toBe(400);
       const data = await res.json();
       expect(data.error).toContain("CASH payment requires tendered amount");
-      expect(mockProducts["prod_apple"].stockQty).toBe(5); // Stock untouched
+      expect(mockProducts["prod_apple"].stockMilli).toBe(5000); // Stock untouched
     });
 
     it("enforces idempotency: same key + same payload replays cached order without double decrementing", async () => {
@@ -396,7 +400,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       });
       const res1 = await createPosOrderHandler(req1);
       expect(res1.status).toBe(201);
-      expect(mockProducts["prod_apple"].stockQty).toBe(4);
+      expect(mockProducts["prod_apple"].stockMilli).toBe(4000);
 
       // Second duplicate request with identical key and payload
       const req2 = new NextRequest("http://localhost:3000/api/admin/pos/orders", {
@@ -408,7 +412,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       expect(res2.headers.get("X-Idempotent-Replay")).toBe("true");
 
       // Verify stock was NOT decremented again!
-      expect(mockProducts["prod_apple"].stockQty).toBe(4);
+      expect(mockProducts["prod_apple"].stockMilli).toBe(4000);
     });
 
     it("enforces idempotency conflict: same key + different payload returns 409 Conflict", async () => {
@@ -454,7 +458,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
         user: { id: "cashier_1", name: "Cashier Bob", role: "CASHIER" },
       } as any);
 
-      // prod_milk has stockQty = 1
+      // prod_milk has stockMilli = 1
       const payload1 = {
         idempotencyKey: "race_user_1",
         items: [{ productId: "prod_milk", quantity: 1 }],
@@ -485,7 +489,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       expect(statuses).toContain(409); // Exactly one was rejected due to lack of stock
 
       // Remaining stock must be exactly 0
-      expect(mockProducts["prod_milk"].stockQty).toBe(0);
+      expect(mockProducts["prod_milk"].stockMilli).toBe(0);
     });
 
     it("aggregates duplicate lines so duplicate lines and one aggregated line hash equivalently and replay", async () => {
@@ -768,7 +772,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
         paymentStatus: "COLLECTED",
         userId: "user_owner",
         customerPhone: "9876543210",
-        items: [{ productId: "prod_apple", quantity: 2 }],
+        items: [{ productId: "prod_apple", qtyMilli: 2000, quantity: 2 }],
         tokensEarned: 0,
         tokensRedeemed: 0,
         couponCode: null,
@@ -780,7 +784,7 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       };
 
       // Set initial stock = 3
-      mockProducts["prod_apple"].stockQty = 3;
+      mockProducts["prod_apple"].stockMilli = 3000;
 
       vi.mocked(auth).mockResolvedValue({
         user: { id: "user_owner", role: "CUSTOMER" },
@@ -799,14 +803,14 @@ describe("POS Orders Backend API & Cross-Channel Invariants", () => {
       expect(mockOrders["ord_to_cancel"].paymentStatus).toBe("REFUNDED");
       expect(mockPayments["pay_to_cancel"].status).toBe("REFUNDED");
       // Stock restored: 3 + 2 = 5
-      expect(mockProducts["prod_apple"].stockQty).toBe(5);
+      expect(mockProducts["prod_apple"].stockMilli).toBe(5000);
 
       // Calling cancel AGAIN on the already cancelled order should fail and NOT double-restore stock!
       const res2 = await cancelCustomerOrderHandler(req, {
         params: Promise.resolve({ id: "ord_to_cancel" }),
       });
       expect(res2.status).toBe(400);
-      expect(mockProducts["prod_apple"].stockQty).toBe(5); // Remained 5, did not become 7!
+      expect(mockProducts["prod_apple"].stockMilli).toBe(5000); // Remained 5, did not become 7!
     });
 
     it("rejects CASHIER from updating order status via admin status route", async () => {

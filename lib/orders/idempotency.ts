@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { aggregateItemRequests, type InventoryItemRequest } from "@/lib/inventory/concurrency";
+import { canonicalOrderQuantities, type InventoryItemRequest } from "@/lib/inventory/concurrency";
 import { validateIdempotencyKey } from "@/lib/pos/payload";
 
 export { validateIdempotencyKey };
@@ -20,7 +20,7 @@ export interface OnlineOrderHashInput {
  * for safe idempotent replay detection.
  */
 export function computeOnlineOrderRequestHash(input: OnlineOrderHashInput): string {
-  const normalizedItems = aggregateItemRequests(input.items);
+  const normalizedItems = canonicalOrderQuantities(input.items);
   const canonical = {
     items: normalizedItems,
     customerPhone: String(input.customerPhone || "").replace(/\D/g, "").slice(-10),

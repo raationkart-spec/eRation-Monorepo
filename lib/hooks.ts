@@ -1,4 +1,5 @@
 "use client";
+import { hasWholeUnitStock } from "@/lib/inventory/quantity";
 import { useCart, useCatalog } from "./store";
 import type { Product } from "./types";
 
@@ -66,7 +67,7 @@ export function useCartComputed(): CartComputed {
   const platformFee = subtotal === 0 ? 0 : config.platform_fee ?? 0;
   const total = subtotal + deliveryFee + platformFee;
   const hasIssues = lines.some(
-    (l) => !l.product.isActive || l.product.stockQty < l.quantity
+    (l) => !l.product.isActive || !hasWholeUnitStock(l.product, l.quantity)
   );
 
   return {

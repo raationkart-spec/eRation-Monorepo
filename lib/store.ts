@@ -1,4 +1,5 @@
 "use client";
+import { availableStockMilli, withLegacyStock, MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
@@ -209,7 +210,7 @@ export const useCatalog = create<CatalogState>()(
         set((s) => ({
           products: s.products.map((x) =>
             x.id === id
-              ? { ...x, stockQty: Math.max(0, x.stockQty + changeQty) }
+              ? withLegacyStock({ ...x, stockMilli: Math.max(0, availableStockMilli(x) + changeQty * MILLI_PER_UNIT) })
               : x
           ),
         })),

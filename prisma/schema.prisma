@@ -37,6 +37,8 @@ enum PaymentMethod {
   CASH
   CARD
   OTHER
+  CREDIT
+  WALLET
 }
 
 enum OrderChannel {
@@ -51,25 +53,34 @@ enum DiscountType {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  name          String?
-  email         String?   @unique
-  emailVerified DateTime?
-  image         String?
-  phone         String?   @unique
-  role          Role      @default(CUSTOMER)
-  passwordHash  String?
-  isActive      Boolean   @default(true)
-  tokenBalance  Int       @default(0)
-  accounts      Account[]
-  sessions      Session[]
-  addresses     Address[]
-  orders        Order[]
-  paymentsRecorded Payment[]
-  stockMovements StockMovement[]
+  id                 String               @id @default(cuid())
+  name               String?
+  email              String?              @unique
+  emailVerified      DateTime?
+  image              String?
+  phone              String?              @unique
+  role               Role                 @default(CUSTOMER)
+  passwordHash       String?
+  isActive           Boolean              @default(true)
+  permissions        String[]             @default([])
+  posPinHash         String?
+  party              Party?
+  cashierOrders      Order[]              @relation("OrderCashier")
+  shifts             Shift[]
+  partyLedgerEntries PartyLedgerEntry[]
+  cashbookEntries    CashbookEntry[]      @relation("CashbookActor")
+  cashbookApprovals  CashbookEntry[]      @relation("CashbookApprover")
+  auditLogs          AuditLog[]
+  tokenBalance       Int                  @default(0)
+  accounts           Account[]
+  sessions           Session[]
+  addresses          Address[]
+  orders             Order[]
+  paymentsRecorded   Payment[]
+  stockMovements     StockMovement[]
   orderStatusHistory OrderStatusHistory[]
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
 }
 
 model Account {
@@ -121,35 +132,52 @@ model Category {
 }
 
 model Product {
-  id                String      @id @default(cuid())
-  name              String
-  slug              String      @unique
-  description       String?
-  categorySlug      String
-  category          Category    @relation(fields: [categorySlug], references: [slug])
-  brand             String?
-  unit              String
-  mrp               Int
-  price             Int
-  stockQty          Int         @default(0)
-  lowStockThreshold Int         @default(5)
-  emoji             String
-  imageUrl          String?
-  imageUrls         String[]    @default([])
-  tags              String[]
-  isActive          Boolean     @default(true)
-  isFeatured        Boolean     @default(false)
-  sortOrder         Int         @default(0)
-  itemCode          String?     @unique
-  barcode           String?
-  barcodeSymbology  String?
-  orderItems        OrderItem[]
-  flashDeals        FlashDeal[]
-  bundleItems       BundleItem[]
-  stockMovements    StockMovement[]
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
+  id                   String           @id @default(cuid())
+  name                 String
+  slug                 String           @unique
+  description          String?
+  categorySlug         String
+  category             Category         @relation(fields: [categorySlug], references: [slug])
+  brand                String?
+  unit                 String
+  mrp                  Int
+  price                Int
+  costPrice            Int?
+  avgCost              Int?
+  uom                  UnitOfMeasure    @default(PCS)
+  isLoose              Boolean          @default(false)
+  qtyStepMilli         Int              @default(1000)
+  stockMilli           Int              @default(0)
+  openingStockMilli    Int              @default(0)
+  lowStockMilli        Int              @default(5000)
+  reorderLevelMilli    Int?
+  reorderQtyMilli      Int?
+  trackBatch           Boolean          @default(false)
+  wholesalePrice       Int?
+  wholesaleMinQtyMilli Int?
+  alternateUnits       Json?
+  storeId              String           @default("main")
+  barcodes             ProductBarcode[]
+  batches              Batch[]
+  purchaseItems        PurchaseItem[]
+  emoji                String
+  imageUrl             String?
+  imageUrls            String[]         @default([])
+  tags                 String[]
+  isActive             Boolean          @default(true)
+  isFeatured           Boolean          @default(false)
+  sortOrder            Int              @default(0)
+  itemCode             String?          @unique
+  barcode              String?
+  barcodeSymbology     String?
+  orderItems           OrderItem[]
+  flashDeals           FlashDeal[]
+  bundleItems          BundleItem[]
+  stockMovements       StockMovement[]
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
   @@index([barcode])
   @@index([isActive, sortOrder, name])
   @@index([categorySlug, isActive])
@@ -223,62 +251,93 @@ model Address {
 }
 
 model Order {
-  id            String             @id @default(cuid())
-  orderNumber   String             @unique
-  channel       OrderChannel       @default(ONLINE_WEB)
-  userId        String?
-  user          User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
-  customerName  String
-  customerPhone String
-  addressId     String?
-  address       Address?           @relation(fields: [addressId], references: [id], onDelete: SetNull)
-  addressLine   String
-  status        OrderStatus        @default(PLACED)
-  paymentMethod PaymentMethod      @default(COD)
-  paymentStatus PaymentStatus      @default(PENDING)
-  subtotal      Int
-  deliveryFee   Int
-  platformFee   Int                @default(0)
-  discount      Int                @default(0)
-  couponCode    String?
-  tokenDiscount Int                @default(0)
-  tokensEarned  Int                @default(0)
-  tokensRedeemed Int               @default(0)
-  total         Int
-  notes         String?
-  accessToken   String?
-  items         OrderItem[]
-  statusHistory OrderStatusHistory[]
-  payments      Payment[]
-  idempotency   IdempotencyKey?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  deliveredAt   DateTime?
-  printedAt     DateTime?
+  id              String               @id @default(cuid())
+  orderNumber     String               @unique
+  invoiceNumber   String?              @unique
+  storeId         String               @default("main")
+  partyId         String?
+  party           Party?               @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  roundOff        Int                  @default(0)
+  billDiscount    Int                  @default(0)
+  shiftId         String?
+  shift           Shift?               @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  terminalId      String?
+  terminal        Terminal?            @relation(fields: [terminalId], references: [id], onDelete: SetNull)
+  cashierId       String?
+  cashier         User?                @relation("OrderCashier", fields: [cashierId], references: [id], onDelete: SetNull)
+  cashTendered    Int?
+  changeGiven     Int?
+  dueAmount       Int                  @default(0)
+  originalOrderId String?
+  originalOrder   Order?               @relation("OrderReturns", fields: [originalOrderId], references: [id], onDelete: SetNull)
+  returns         Order[]              @relation("OrderReturns")
+  type            OrderType            @default(SALE)
+  channel         OrderChannel         @default(ONLINE_WEB)
+  userId          String?
+  user            User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  customerName    String
+  customerPhone   String
+  addressId       String?
+  address         Address?             @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  addressLine     String
+  status          OrderStatus          @default(PLACED)
+  paymentMethod   PaymentMethod        @default(COD)
+  paymentStatus   PaymentStatus        @default(PENDING)
+  subtotal        Int
+  deliveryFee     Int
+  platformFee     Int                  @default(0)
+  discount        Int                  @default(0)
+  couponCode      String?
+  tokenDiscount   Int                  @default(0)
+  tokensEarned    Int                  @default(0)
+  tokensRedeemed  Int                  @default(0)
+  total           Int
+  notes           String?
+  accessToken     String?
+  items           OrderItem[]
+  statusHistory   OrderStatusHistory[]
+  payments        Payment[]
+  idempotency     IdempotencyKey?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  deliveredAt     DateTime?
+  printedAt       DateTime?
 
   @@index([createdAt])
   @@index([status, createdAt])
   @@index([channel, status, createdAt])
   @@index([userId, createdAt])
   @@index([customerPhone])
+  @@index([partyId, createdAt])
+  @@index([shiftId])
+  @@index([terminalId])
+  @@index([cashierId])
+  @@index([originalOrderId])
 }
 
 model OrderItem {
-  id        String   @id @default(cuid())
-  orderId   String
-  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId String?
-  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  name      String
-  unit      String
-  emoji     String
-  price     Int
-  mrp       Int
-  quantity  Int
-  subtotal  Int
+  id               String   @id @default(cuid())
+  orderId          String
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId        String?
+  product          Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  name             String
+  unit             String
+  emoji            String
+  price            Int
+  mrp              Int
+  quantity         Int
+  qtyMilli         Int
+  discount         Int      @default(0)
+  costAtSale       Int?
+  batchId          String?
+  batch            Batch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  returnedQtyMilli Int      @default(0)
+  subtotal         Int
 
   @@index([orderId])
   @@index([productId])
+  @@index([batchId])
 }
 
 model OrderStatusHistory {
@@ -295,14 +354,31 @@ model OrderStatusHistory {
 }
 
 model StoreConfig {
-  id                   String   @id @default("default")
-  deliveryFee          Int      @default(3900)
-  freeDeliveryThreshold Int     @default(39900)
-  minOrderValue        Int      @default(9900)
-  platformFee          Int      @default(200)
-  storeName            String   @default("QuickCart")
-  isStoreOpen          Boolean  @default(true)
-  updatedAt            DateTime @updatedAt
+  id                            String       @id @default("default")
+  deliveryFee                   Int          @default(3900)
+  freeDeliveryThreshold         Int          @default(39900)
+  minOrderValue                 Int          @default(9900)
+  platformFee                   Int          @default(200)
+  storeName                     String       @default("QuickCart")
+  isStoreOpen                   Boolean      @default(true)
+  legalName                     String?
+  address                       String?
+  phone                         String?
+  fssaiNumber                   String?
+  receiptFooter                 String?
+  receiptTerms                  String?
+  upiVpa                        String?
+  roundOffMode                  RoundOffMode @default(NONE)
+  allowNegativeStock            Boolean      @default(false)
+  printerSettings               Json?
+  pettyPayoutMaxWithoutApproval Int          @default(5000)
+  pettyCategories               String[]     @default(["tea", "transport", "labour", "cleaning", "loading/unloading", "donation", "misc"])
+  cashDenominations             Int[]        @default([2000, 500, 200, 100, 50, 20, 10, 5, 2, 1])
+  posInvoicePrefix              String       @default("SM")
+  onlineInvoicePrefix           String       @default("SO")
+  returnInvoicePrefix           String       @default("SR")
+  purchaseInvoicePrefix         String       @default("PU")
+  updatedAt                     DateTime     @updatedAt
 }
 
 model Coupon {
@@ -425,9 +501,12 @@ model StockMovement {
   id          String            @id @default(cuid())
   productId   String
   product     Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
-  delta       Int
-  beforeQty   Int
-  afterQty    Int
+  deltaMilli  Int
+  beforeMilli Int
+  afterMilli  Int
+  storeId     String            @default("main")
+  batchId     String?
+  batch       Batch?            @relation(fields: [batchId], references: [id], onDelete: SetNull)
   type        StockMovementType
   referenceId String?
   reason      String?
@@ -437,6 +516,311 @@ model StockMovement {
 
   @@index([productId, createdAt])
   @@index([referenceId])
+  @@index([batchId])
   @@index([type, createdAt])
 }
 
+
+enum UnitOfMeasure {
+  PCS
+  KG
+  G
+  L
+  ML
+  PACK
+  BOX
+  DOZEN
+}
+
+enum PartyType {
+  CUSTOMER
+  SUPPLIER
+  BOTH
+}
+
+enum PartyLedgerEntryType {
+  SALE
+  PAYMENT_IN
+  PAYMENT_OUT
+  PURCHASE
+  SALE_RETURN
+  PURCHASE_RETURN
+  OPENING
+  ADJUSTMENT
+}
+
+enum PurchaseStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+}
+
+enum OrderType {
+  SALE
+  SALE_RETURN
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum CashbookAccount {
+  CASH_DRAWER
+  UPI
+  BANK
+  OWNER
+}
+
+enum CashbookDirection {
+  IN
+  OUT
+}
+
+enum CashbookEntryType {
+  SALE
+  SALE_REFUND
+  PETTY_PAYOUT
+  EXPENSE
+  PURCHASE_PAYMENT
+  SUPPLIER_PAYMENT
+  KHATA_COLLECTION
+  RIDER_COD_DEPOSIT
+  CASH_IN
+  OWNER_WITHDRAWAL
+  BANK_DEPOSIT
+  OPENING
+  ADJUSTMENT
+}
+
+enum RoundOffMode {
+  NEAREST_RUPEE
+  NONE
+  DOWN_RUPEE
+}
+
+model ProductBarcode {
+  id                  String  @id @default(cuid())
+  productId           String
+  product             Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  code                String  @unique
+  unitMultiplierMilli Int     @default(1000)
+  priceOverride       Int?
+
+  @@index([productId])
+}
+
+model Batch {
+  id            String          @id @default(cuid())
+  productId     String
+  product       Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  batchNo       String
+  mfgDate       DateTime?       @db.Date
+  expiryDate    DateTime?       @db.Date
+  mrp           Int
+  costPrice     Int
+  qtyMilli      Int
+  orderItems    OrderItem[]
+  movements     StockMovement[]
+  purchaseItems PurchaseItem[]
+
+  @@index([productId, expiryDate])
+}
+
+model Party {
+  id             String             @id @default(cuid())
+  type           PartyType
+  name           String
+  phone          String?            @unique
+  address        String?
+  creditLimit    Int?
+  openingBalance Int                @default(0)
+  balance        Int                @default(0)
+  userId         String?            @unique
+  user           User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ledgerEntries  PartyLedgerEntry[]
+  orders         Order[]
+  purchases      Purchase[]
+}
+
+model PartyLedgerEntry {
+  id           String               @id @default(cuid())
+  partyId      String
+  party        Party                @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  type         PartyLedgerEntryType
+  debit        Int                  @default(0)
+  credit       Int                  @default(0)
+  balanceAfter Int
+  refType      String?
+  refId        String?
+  note         String?
+  actorId      String?
+  actor        User?                @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt    DateTime             @default(now())
+
+  @@index([partyId, createdAt])
+  @@index([actorId])
+}
+
+model Purchase {
+  id           String           @id @default(cuid())
+  supplierId   String
+  supplier     Party            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  billNo       String
+  billDate     DateTime         @db.Date
+  docNumber    String?          @unique
+  subtotal     Int
+  discount     Int              @default(0)
+  otherCharges Int              @default(0)
+  total        Int
+  paid         Int              @default(0)
+  status       PurchaseStatus   @default(DRAFT)
+  items        PurchaseItem[]
+  returns      PurchaseReturn[]
+  createdAt    DateTime         @default(now())
+
+  @@index([supplierId, billDate])
+}
+
+model PurchaseItem {
+  id           String               @id @default(cuid())
+  purchaseId   String
+  purchase     Purchase             @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  qtyMilli     Int
+  freeQtyMilli Int                  @default(0)
+  rate         Int
+  mrp          Int?
+  batchId      String?
+  batch        Batch?               @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batchNo      String?
+  mfgDate      DateTime?            @db.Date
+  expiryDate   DateTime?            @db.Date
+  returnItems  PurchaseReturnItem[]
+
+  @@index([purchaseId])
+  @@index([productId])
+  @@index([batchId])
+}
+
+model PurchaseReturn {
+  id         String               @id @default(cuid())
+  purchaseId String
+  purchase   Purchase             @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  docNumber  String?              @unique
+  total      Int
+  status     PurchaseStatus       @default(DRAFT)
+  note       String?
+  items      PurchaseReturnItem[]
+  createdAt  DateTime             @default(now())
+
+  @@index([purchaseId])
+}
+
+model PurchaseReturnItem {
+  id               String         @id @default(cuid())
+  purchaseReturnId String
+  purchaseReturn   PurchaseReturn @relation(fields: [purchaseReturnId], references: [id], onDelete: Cascade)
+  purchaseItemId   String
+  purchaseItem     PurchaseItem   @relation(fields: [purchaseItemId], references: [id], onDelete: Restrict)
+  qtyMilli         Int
+  freeQtyMilli     Int            @default(0)
+  rate             Int
+
+  @@index([purchaseReturnId])
+  @@index([purchaseItemId])
+}
+
+model Shift {
+  id              String          @id @default(cuid())
+  storeId         String          @default("main")
+  terminalId      String
+  terminal        Terminal        @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  cashierId       String
+  cashier         User            @relation(fields: [cashierId], references: [id], onDelete: Restrict)
+  openedAt        DateTime        @default(now())
+  closedAt        DateTime?
+  openingFloat    Int             @default(0)
+  expectedCash    Int             @default(0)
+  countedCash     Int?
+  variance        Int?
+  denominations   Json?
+  status          ShiftStatus     @default(OPEN)
+  orders          Order[]
+  cashbookEntries CashbookEntry[]
+
+  @@index([terminalId, status])
+  @@index([cashierId])
+}
+
+model CashbookEntry {
+  id            String            @id @default(cuid())
+  storeId       String            @default("main")
+  account       CashbookAccount
+  direction     CashbookDirection
+  amount        Int
+  type          CashbookEntryType
+  category      String?
+  paidTo        String?
+  note          String?
+  refType       String?
+  refId         String?
+  shiftId       String?
+  shift         Shift?            @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  terminalId    String?
+  terminal      Terminal?         @relation(fields: [terminalId], references: [id], onDelete: SetNull)
+  actorId       String?
+  actor         User?             @relation("CashbookActor", fields: [actorId], references: [id], onDelete: SetNull)
+  approvedById  String?
+  approvedBy    User?             @relation("CashbookApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  attachmentUrl String?
+  createdAt     DateTime          @default(now())
+
+  @@index([account, createdAt])
+  @@index([type, createdAt])
+  @@index([shiftId])
+  @@index([storeId, createdAt])
+  @@index([terminalId])
+  @@index([actorId])
+  @@index([approvedById])
+}
+
+model Terminal {
+  id                String          @id @default(cuid())
+  name              String
+  storeId           String          @default("main")
+  deviceFingerprint String          @unique
+  lastSeenAt        DateTime?
+  offlineBlockStart Int?
+  offlineBlockEnd   Int?
+  shifts            Shift[]
+  orders            Order[]
+  cashbookEntries   CashbookEntry[]
+}
+
+model DocumentSeries {
+  key     String
+  fy      String
+  prefix  String
+  next    Int    @default(1)
+  storeId String @default("main")
+
+  @@id([key, fy])
+}
+
+model AuditLog {
+  id       String   @id @default(cuid())
+  actorId  String?
+  actor    User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action   String
+  entity   String
+  entityId String
+  before   Json?
+  after    Json?
+  ip       String?
+  at       DateTime @default(now())
+
+  @@index([entity, entityId, at])
+  @@index([actorId])
+}

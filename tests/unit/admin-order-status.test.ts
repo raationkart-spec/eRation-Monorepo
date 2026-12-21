@@ -54,7 +54,7 @@ describe("admin order status route", () => {
             id: "order-1",
             orderNumber: "QC-1",
             status,
-            items: [{ productId: "product-1", quantity: 2 }],
+            items: [{ productId: "product-1", quantity: 2, qtyMilli: 2000 }],
             paymentStatus: "PENDING",
             userId: "customer-1",
             tokensRedeemed: 5,
@@ -81,7 +81,7 @@ describe("admin order status route", () => {
     expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
     expect(tx.order.updateMany).toHaveBeenCalledTimes(2);
     expect(restore).toHaveBeenCalledExactlyOnceWith(tx, [
-      { productId: "product-1", quantity: 2 },
+      { productId: "product-1", qtyMilli: 2000 },
     ], expect.objectContaining({ actorId: "manager-1" }));
     expect(tx.user.update).toHaveBeenCalledExactlyOnceWith({
       where: { id: "customer-1" },

@@ -1,3 +1,4 @@
+import { withLegacyStock } from "@/lib/inventory/quantity";
 import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
@@ -9,7 +10,11 @@ const POS_PRODUCT_SELECT = {
   slug: true,
   price: true,
   mrp: true,
-  stockQty: true,
+  stockMilli: true,
+  qtyStepMilli: true,
+  uom: true,
+  isLoose: true,
+  barcodes: { select: { code: true, unitMultiplierMilli: true, priceOverride: true } },
   unit: true,
   emoji: true,
   imageUrl: true,
@@ -42,7 +47,7 @@ export async function GET(request: NextRequest) {
         orderBy: { id: "asc" },
         take: pageSize + 1,
       });
-      const products = rows.slice(0, pageSize);
+      const products = rows.slice(0, pageSize).map(withLegacyStock);
       return NextResponse.json({
         products,
         nextCursor: rows.length > pageSize ? products[pageSize - 1].id : null,
@@ -52,19 +57,18 @@ export async function GET(request: NextRequest) {
 
     const limit = Math.min(100, Math.max(1, (parseInt(searchParams.get("limit") || "", 10) || 60)));
 
-    // Fast indexed exact-match path for USB barcode / itemCode scans (<20ms via @@index([barcode]) / @unique itemCode)
+    // Fast indexed exact-match path for USB barcode and item code scans.
     if (query) {
-      const exactMatches = await db.product.findMany({
-        where: {
-          isActive: true,
-          OR: [{ barcode: query }, { itemCode: query }],
-        },
+      const match = await db.product.findFirst({
+        where: { isActive: true, barcodes: { some: { code: query } } },
         select: POS_PRODUCT_SELECT,
-        take: 5,
+      }) ?? await db.product.findUnique({
+        where: { itemCode: query, isActive: true },
+        select: POS_PRODUCT_SELECT,
       });
 
-      if (exactMatches.length > 0) {
-        return NextResponse.json({ products: exactMatches, exact: true });
+      if (match) {
+        return NextResponse.json({ products: [withLegacyStock(match)], exact: true });
       }
     }
 
@@ -77,7 +81,7 @@ export async function GET(request: NextRequest) {
         isActive: true,
         OR: [
           { name: { contains: query, mode: "insensitive" } },
-          { barcode: { contains: query } },
+          { barcodes: { some: { code: { contains: query } } } },
           { itemCode: { contains: query, mode: "insensitive" } },
           { slug: { contains: query.toLowerCase() } },
           { brand: { contains: query, mode: "insensitive" } },
@@ -92,7 +96,7 @@ export async function GET(request: NextRequest) {
       take: limit,
     });
 
-    return NextResponse.json({ products });
+    return NextResponse.json({ products: products.map(withLegacyStock) });
   } catch (error) {
     console.error("GET /api/admin/pos/products error:", error);
     return NextResponse.json(

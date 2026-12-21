@@ -106,8 +106,9 @@ export function ProductForm({ existing }: { existing?: Product }) {
       imageUrls,
       mrp,
       price,
-      stockQty: parseInt(f.stockQty) || 0,
-      lowStockThreshold: parseInt(f.lowStockThreshold) || 5,
+      stockQty: existing && f.stockQty === String(existing.stockQty) ? undefined : Number(f.stockQty),
+      lowStockThreshold: existing && f.lowStockThreshold === String(existing.lowStockThreshold)
+        ? undefined : Number(f.lowStockThreshold || "5"),
       description: f.description.trim() || undefined,
       tags: f.tags
         .split(",")

@@ -1,3 +1,4 @@
+import { publicProductOmit, withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
@@ -11,11 +12,11 @@ export async function GET() {
         endsAt: { gt: now },
         product: { isActive: true },
       },
-      include: { product: true },
+      include: { product: { omit: publicProductOmit } },
       orderBy: { endsAt: "asc" },
     });
 
-    return NextResponse.json({ deals });
+    return NextResponse.json({ deals: deals.map((deal) => ({ ...deal, product: withLegacyStockThreshold(deal.product) })) });
   } catch (error) {
     console.error("GET /api/flash-deals error:", error);
     return NextResponse.json({ error: "Failed to fetch flash deals" }, { status: 500 });

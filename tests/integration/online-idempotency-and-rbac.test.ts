@@ -44,19 +44,20 @@ vi.mock("@/lib/db", () => {
         return ids.map((id) => mockState.products[id]).filter(Boolean);
       }),
       findUnique: vi.fn(async ({ where }: any) => mockState.products[where.id] || null),
+      findUniqueOrThrow: vi.fn(async ({ where }: any) => mockState.products[where.id]),
       updateMany: vi.fn(async ({ where, data }: any) => {
         const p = mockState.products[where.id];
         if (!p) return { count: 0 };
-        const dec = data.stockQty?.decrement || 0;
-        if (p.stockQty >= (where.stockQty?.gte ?? 0)) {
-          p.stockQty -= dec;
+        const dec = data.stockMilli?.decrement || 0;
+        if (p.stockMilli >= (where.stockMilli?.gte ?? 0)) {
+          p.stockMilli -= dec;
           return { count: 1 };
         }
         return { count: 0 };
       }),
       update: vi.fn(async ({ where, data }: any) => {
         const p = mockState.products[where.id];
-        if (p && data.stockQty?.increment) p.stockQty += data.stockQty.increment;
+        if (p && data.stockMilli?.increment) p.stockMilli += data.stockMilli.increment;
         return p;
       }),
     },
@@ -132,7 +133,7 @@ describe("Online Order Idempotency, Ledger & RBAC Integration", () => {
         imageUrl: null,
         price: 12000,
         mrp: 14000,
-        stockQty: 10,
+        stockMilli: 10000,
         isActive: true,
         categorySlug: "staples",
         itemCode: "RICE1KG",
@@ -175,7 +176,7 @@ describe("Online Order Idempotency, Ledger & RBAC Integration", () => {
     });
     const res1 = await createOnlineOrder(req1);
     expect(res1.status).toBe(201);
-    expect(mockState.products.prod_rice.stockQty).toBe(8);
+    expect(mockState.products.prod_rice.stockMilli).toBe(8000);
     expect(mockState.movements).toHaveLength(1);
     expect(mockState.movements[0].type).toBe("SALE_ONLINE");
 
@@ -189,7 +190,7 @@ describe("Online Order Idempotency, Ledger & RBAC Integration", () => {
     expect(res2.status).toBe(201);
     expect(res2.headers.get("X-Idempotent-Replay")).toBe("true");
     // Stock was NOT deducted twice and no second order was created!
-    expect(mockState.products.prod_rice.stockQty).toBe(8);
+    expect(mockState.products.prod_rice.stockMilli).toBe(8000);
     expect(mockState.orders).toHaveLength(1);
   });
 
@@ -239,7 +240,7 @@ describe("Online Order Idempotency, Ledger & RBAC Integration", () => {
     });
     const mgrRes = await adjustInventory(mgrReq);
     expect(mgrRes.status).toBe(200);
-    expect(mockState.products.prod_rice.stockQty).toBe(20);
+    expect(mockState.products.prod_rice.stockMilli).toBe(20000);
   });
 
   it("returns canAcceptAndPrint=false for CASHIER and true for MANAGER on online queue", async () => {

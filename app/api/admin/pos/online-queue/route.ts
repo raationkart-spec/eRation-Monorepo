@@ -1,3 +1,4 @@
+import { wholeUnits } from "@/lib/inventory/quantity";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
@@ -24,7 +25,7 @@ export async function GET() {
             product: {
               select: {
                 itemCode: true,
-                stockQty: true,
+                stockMilli: true,
               },
             },
           },
@@ -64,10 +65,12 @@ export async function GET() {
           name: i.name,
           unit: i.unit,
           quantity: i.quantity,
+          qtyMilli: i.qtyMilli,
           price: i.price,
           subtotal: i.subtotal,
           itemCode: i.product?.itemCode || null,
-          currentStock: i.product?.stockQty ?? null,
+          currentStock: i.product ? wholeUnits(i.product.stockMilli) : null,
+          currentStockMilli: i.product?.stockMilli ?? null,
         })),
       })),
     });

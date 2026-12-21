@@ -1,3 +1,4 @@
+import { MILLI_PER_UNIT } from "../lib/inventory/quantity";
 import { PrismaClient } from "@prisma/client";
 import {
   BANNERS,
@@ -79,8 +80,7 @@ async function main() {
         unit: prod.unit,
         mrp: prod.mrp,
         price: prod.price,
-        stockQty: prod.stockQty,
-        lowStockThreshold: prod.lowStockThreshold,
+        lowStockMilli: prod.lowStockThreshold * MILLI_PER_UNIT,
         emoji: prod.emoji,
         imageUrl: prod.imageUrl,
         tags: prod.tags,
@@ -90,6 +90,8 @@ async function main() {
       },
       create: {
         id: prod.id,
+        stockMilli: prod.stockQty * MILLI_PER_UNIT,
+        openingStockMilli: prod.stockQty * MILLI_PER_UNIT,
         name: prod.name,
         slug: prod.slug,
         description: prod.description ?? null,
@@ -98,8 +100,7 @@ async function main() {
         unit: prod.unit,
         mrp: prod.mrp,
         price: prod.price,
-        stockQty: prod.stockQty,
-        lowStockThreshold: prod.lowStockThreshold,
+        lowStockMilli: prod.lowStockThreshold * MILLI_PER_UNIT,
         emoji: prod.emoji,
         imageUrl: prod.imageUrl,
         tags: prod.tags,

@@ -1,9 +1,14 @@
+import { postCash } from "@/lib/accounts/cashbook";
+import { nextNumber } from "@/lib/docs/series";
+import { computeLine } from "@/lib/billing/totals";
+import { MILLI_PER_UNIT, withReceiptQuantities } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import {
   deductInventoryAtomic,
   InsufficientStockError,
+  InvalidSaleQuantityError,
   runWithTransactionRetry,
 } from "@/lib/inventory/concurrency";
 import { recordStockMovements } from "@/lib/inventory/ledger";
@@ -150,7 +155,7 @@ export async function POST(request: NextRequest) {
             const product = products.get(item.productId)!;
             const itemPrice = product.price;
             const itemMrp = product.mrp;
-            const lineTotal = itemPrice * item.quantity;
+            const lineTotal = computeLine({ unitPrice: itemPrice, qtyMilli: item.qtyMilli }).gross;
             subtotal += lineTotal;
 
             orderItemsData.push({
@@ -160,7 +165,9 @@ export async function POST(request: NextRequest) {
               emoji: product.emoji || "📦",
               price: itemPrice,
               mrp: itemMrp,
-              quantity: item.quantity,
+              quantity: Math.ceil(item.qtyMilli / MILLI_PER_UNIT),
+              qtyMilli: item.qtyMilli,
+              costAtSale: product.avgCost ?? product.costPrice,
               subtotal: lineTotal,
             });
           }
@@ -191,11 +198,16 @@ export async function POST(request: NextRequest) {
 
           // Step D: Race-free sequential order number (Asia/Kolkata date, fails closed)
           const orderNumber = await generateOrderNumber(tx, "POS");
+          const invoiceNumber = await nextNumber(tx, "POS");
 
           // Step E: Create Order record
           const newOrder = await tx.order.create({
             data: {
               orderNumber,
+              invoiceNumber,
+              cashierId,
+              cashTendered: method === "CASH" ? tenderedAmount : null,
+              changeGiven: method === "CASH" ? changeDue : null,
               channel: "POS",
               customerName,
               customerPhone,
@@ -236,9 +248,10 @@ export async function POST(request: NextRequest) {
               const product = products.get(item.productId)!;
               return {
                 productId: item.productId,
-                delta: -item.quantity,
-                beforeQty: product.stockQty,
-                afterQty: product.stockQty - item.quantity,
+                deltaMilli: -item.qtyMilli,
+                storeId: product.storeId,
+                beforeMilli: product.stockMilli,
+                afterMilli: product.stockMilli - item.qtyMilli,
                 type: "SALE_POS",
                 referenceId: newOrder.id,
                 reason: `POS sale ${orderNumber}`,
@@ -263,9 +276,20 @@ export async function POST(request: NextRequest) {
             },
           });
 
+          if (serverTotal > 0 && (method === "CASH" || method === "UPI" || method === "CARD")) {
+            await postCash(tx, {
+              account: method === "CASH" ? "CASH_DRAWER" : "UPI",
+              direction: "IN",
+              type: "SALE",
+              amount: serverTotal,
+              ref: { type: "Order", id: newOrder.id },
+              actorId: cashierId,
+            });
+          }
+
           // Step G: Format receipt data
           const receipt = formatReceipt({
-            order: newOrder,
+            order: withReceiptQuantities(newOrder),
             payment: newPayment,
             cashierName: authCheck.user?.name || "Cashier",
             tendered: tenderedAmount,
@@ -277,6 +301,7 @@ export async function POST(request: NextRequest) {
             order: {
               id: newOrder.id,
               orderNumber: newOrder.orderNumber,
+              invoiceNumber: newOrder.invoiceNumber,
               channel: newOrder.channel,
               status: newOrder.status,
               paymentMethod: newOrder.paymentMethod,
@@ -405,6 +430,10 @@ export async function POST(request: NextRequest) {
         },
         { status: 409 }
       );
+    }
+
+    if (error instanceof InvalidSaleQuantityError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
     const errMsg = String(error?.message || "");

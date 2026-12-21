@@ -1,3 +1,5 @@
+import { computeLine } from "@/lib/billing/totals";
+import { MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { generateOrderNumber } from "@/lib/orderNumber";
@@ -8,6 +10,7 @@ import { generateOrderAccessToken, resolveRequester } from "@/lib/orders/access"
 import {
   deductInventoryAtomic,
   InsufficientStockError,
+  InvalidSaleQuantityError,
   runWithTransactionRetry,
 } from "@/lib/inventory/concurrency";
 import { recordStockMovements } from "@/lib/inventory/ledger";
@@ -124,6 +127,7 @@ export async function POST(request: NextRequest) {
         items: items.map((i) => ({
           productId: i.productId,
           quantity: i.quantity,
+          qtyMilli: i.qtyMilli,
         })),
         customerPhone,
         pincode: userPincode,
@@ -212,6 +216,7 @@ export async function POST(request: NextRequest) {
             items.map((i) => ({
               productId: i.productId,
               quantity: i.quantity,
+              qtyMilli: i.qtyMilli,
             }))
           );
 
@@ -231,6 +236,7 @@ export async function POST(request: NextRequest) {
                 deal &&
                 deal.productId === product.id &&
                 deal.isActive &&
+                deal.salePrice <= product.mrp &&
                 deal.startsAt <= now &&
                 deal.endsAt > now
               ) {
@@ -239,7 +245,7 @@ export async function POST(request: NextRequest) {
             }
 
             const itemMrp = product.mrp;
-            const itemSubtotal = itemPrice * item.quantity;
+            const itemSubtotal = computeLine({ unitPrice: itemPrice, qtyMilli: item.qtyMilli }).gross;
             subtotal += itemSubtotal;
 
             orderItemsData.push({
@@ -249,7 +255,9 @@ export async function POST(request: NextRequest) {
               emoji: product.emoji ?? "🛒",
               price: itemPrice,
               mrp: itemMrp,
-              quantity: item.quantity,
+              quantity: Math.ceil(item.qtyMilli / MILLI_PER_UNIT),
+              qtyMilli: item.qtyMilli,
+              costAtSale: product.avgCost ?? product.costPrice,
               subtotal: itemSubtotal,
             });
           }
@@ -362,9 +370,10 @@ export async function POST(request: NextRequest) {
                 const product = inventoryResult.products.get(item.productId)!;
                 return {
                   productId: item.productId,
-                  delta: -item.quantity,
-                  beforeQty: product.stockQty,
-                  afterQty: product.stockQty - item.quantity,
+                  deltaMilli: -item.qtyMilli,
+                  storeId: product.storeId,
+                  beforeMilli: product.stockMilli,
+                  afterMilli: product.stockMilli - item.qtyMilli,
                   type: "SALE_ONLINE",
                   referenceId: newOrder.id,
                   reason: `Online order ${orderNumber} (${customerChannel})`,
@@ -450,6 +459,10 @@ export async function POST(request: NextRequest) {
         { error: error.message, productId: error.productId, available: error.available },
         { status: 409 }
       );
+    }
+
+    if (error instanceof InvalidSaleQuantityError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
     const errMsg = String(error?.message || "");

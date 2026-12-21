@@ -51,9 +51,9 @@ export async function PATCH(
       const isCancelled = status === "CANCELLED";
       const deliveredAt = isDelivered ? new Date() : undefined;
 
-      if (isDelivered && order.paymentMethod === "COD") {
+      if (isDelivered && order.paymentStatus !== "COLLECTED") {
         const collectedPayment = await tx.payment.findFirst({
-          where: { orderId: id, method: "COD", status: "COLLECTED" },
+          where: { orderId: id, status: "COLLECTED" },
           select: { id: true },
         });
         if (!collectedPayment) {
@@ -61,7 +61,7 @@ export async function PATCH(
             data: {
               orderId: id,
               amount: order.total,
-              method: "COD",
+              method: order.paymentMethod,
               status: "COLLECTED",
               recordedById: actorId,
               paidAt: deliveredAt,
@@ -74,7 +74,7 @@ export async function PATCH(
         // 1. Restore product stock atomically
         const validItems = order.items
           .filter((item) => Boolean(item.productId))
-          .map((item) => ({ productId: item.productId!, quantity: item.quantity }));
+          .map((item) => ({ productId: item.productId!, qtyMilli: item.qtyMilli }));
         if (validItems.length > 0) {
           await restoreInventoryAtomic(tx, validItems, {
             referenceId: order.id,
