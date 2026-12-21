@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
 import { canTransitionOrder, isOrderStatus } from "@/lib/orders/stateMachine";
 import { releaseDeliverySlotAtomic } from "@/lib/deliverySlots";
+import { sendOrderStatusPush } from "@/lib/push/expoPush";
+import { logger } from "@/lib/logger";
 
 export const maxDuration = 30;
 
@@ -164,6 +166,23 @@ export async function PATCH(
     });
 
     if (result.error) return NextResponse.json({ error: result.error }, { status: result.status });
+
+    if (
+      status &&
+      result.order &&
+      result.order.channel !== "POS" &&
+      result.order.userId
+    ) {
+      void sendOrderStatusPush({
+        orderId: result.order.id,
+        orderNumber: result.order.orderNumber,
+        userId: result.order.userId,
+        status,
+      }).catch((err) => {
+        logger.error({ err, orderId: result.order.id }, "Order status push failed");
+      });
+    }
+
     return NextResponse.json({ order: result.order });
   } catch (error) {
     console.error("PATCH /api/admin/orders/[id]/status error:", error);

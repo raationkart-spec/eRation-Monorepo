@@ -14,10 +14,16 @@ Operational guide for the owner/on-call. Every external service below is optiona
 | `SENTRY_TRACES_SAMPLE_RATE` | optional | Default `0.05`. |
 | `LOG_LEVEL` | optional | pino level, default `info`. |
 | `SENTRY_DSN` (desktop) | POS terminal environment | Enables `@sentry/electron` crash reports. |
+| `EXPO_PUBLIC_SENTRY_DSN` | GitHub Actions (`build-apk.yml`, `mobile-ota.yml`) | Enables `@sentry/react-native` crash reports with PII scrubbing in the mobile app. Source map upload in Gradle is disabled automatically when `SENTRY_AUTH_TOKEN` is unset. |
+| `EXPO_ACCESS_TOKEN` | Vercel (optional) | Expo Push API bearer token for enhanced push security. Push notifications still work via Expo Push API without it. |
+| `MIN_APP_VERSION` | Vercel (optional) | Semver floor (e.g. `1.1.0`) returned by `GET /api/config` as `minAppVersion` to trigger the mobile force-update gate. |
 
 GitHub Actions secrets for backups: `DIRECT_URL`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BACKUP_BUCKET`.
 
-Mobile Sentry is not wired yet (see section 6).
+### Mobile Push Notifications (Expo + FCM v1)
+- Mobile push uses `expo-notifications` + `https://exp.host/--/api/v2/push/send`.
+- Upload your Firebase Cloud Messaging (FCM v1) service account credentials to the Expo project (`eas credentials` / Expo dashboard) so Expo's push service can deliver to Android devices.
+- `google-services.json` is injected in CI from the `GOOGLE_SERVICES_JSON_B64` GitHub secret.
 
 ### Neon pooling notes
 - The app talks to Neon through PgBouncer, so serverless functions don't exhaust connections: `connection_limit=1` per instance.
@@ -84,4 +90,4 @@ POS terminals keep working offline (desktop queue); verify they sync after recov
 
 ## 6. Known gaps
 
-- Mobile app (`Mobile-app`) has no Sentry yet. `@sentry/react-native` is a native module; the app ships JS over-the-air via `expo-updates` with `runtimeVersion: appVersion`, so adding it requires a new binary build and an app version bump. Do it with the next store release (`EXPO_PUBLIC_SENTRY_DSN` is reserved for it).
+- None currently blocking store release; mobile Sentry (`@sentry/react-native`) and push notifications (`expo-notifications`) are wired in `Mobile-app` (v1.1.0+, `versionCode` 9+).

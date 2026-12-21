@@ -23,6 +23,7 @@ import { useCatalogStore } from "../store/useCatalogStore";
 import { BillSummary } from "../components/BillSummary";
 import { Toast } from "../components/Toast";
 import { api } from "../lib/api";
+import { registerForPushNotificationsAsync } from "../lib/notifications";
 import { formatMoney } from "../lib/format";
 import { SEMART_COLORS, TABULAR_NUMS, SHADOWS } from "../lib/theme";
 import type { Product, PaymentMethod, Order, Address, DeliverySlot } from "../lib/types";
@@ -354,6 +355,7 @@ export default function CheckoutScreen() {
       clearCart();
       setAppliedCoupon(null);
       useCatalogStore.getState().refreshCatalog(true).catch(() => {});
+      void registerForPushNotificationsAsync(authToken).catch(() => {});
 
       router.replace(`/order-details/${finalizedOrder.id}`);
     } catch (e: any) {

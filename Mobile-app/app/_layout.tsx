@@ -4,18 +4,26 @@ import { View, StyleSheet, ActivityIndicator } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import * as Notifications from "expo-notifications";
 import { useAuthStore } from "../store/useAuthStore";
 import { FloatingCartBar } from "../components/FloatingCartBar";
 import { OtaUpdateBanner } from "../components/OtaUpdateBanner";
 import { AnimatedSplash } from "../components/AnimatedSplash";
+import { ForceUpdateGate } from "../components/ForceUpdateGate";
+import { initMobileSentry, Sentry } from "../lib/sentry";
+import { ensureOrderNotificationChannel } from "../lib/notifications";
+
+initMobileSentry();
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const segments = useSegments();
   const user = useAuthStore((s) => s.user);
+  const authTokenHydrated = useAuthStore((s) => s.authTokenHydrated);
   const [isHydrated, setIsHydrated] = useState(false);
 
   useEffect(() => {
+    void useAuthStore.getState().hydrateAuthToken();
     // Check if store is already hydrated
     if (useAuthStore.persist.hasHydrated()) {
       setIsHydrated(true);
@@ -27,7 +35,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!isHydrated) return;
+    if (!isHydrated || !authTokenHydrated) return;
 
     const inAuthGroup =
       segments[0] === "login" ||
@@ -41,9 +49,9 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
       // User is logged in -> Redirect to storefront
       router.replace("/(tabs)");
     }
-  }, [user, segments, isHydrated]);
+  }, [user, segments, isHydrated, authTokenHydrated]);
 
-  if (!isHydrated) {
+  if (!isHydrated || !authTokenHydrated) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#f65a0a" />
@@ -54,13 +62,51 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-export default function RootLayout() {
+function RootLayout() {
+  const router = useRouter();
   const [showSplash, setShowSplash] = useState(true);
+  const lastNotificationResponse = Notifications.useLastNotificationResponse();
+
+  useEffect(() => {
+    void ensureOrderNotificationChannel();
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data as
+        | { orderId?: string; url?: string }
+        | undefined;
+      const target =
+        typeof data?.url === "string" && data.url.startsWith("/")
+          ? data.url
+          : data?.orderId
+            ? `/order-details/${data.orderId}`
+            : null;
+      if (target) {
+        router.push(target as any);
+      }
+    });
+    return () => sub.remove();
+  }, [router]);
+
+  useEffect(() => {
+    if (!lastNotificationResponse) return;
+    const data = lastNotificationResponse.notification.request.content.data as
+      | { orderId?: string; url?: string }
+      | undefined;
+    const target =
+      typeof data?.url === "string" && data.url.startsWith("/")
+        ? data.url
+        : data?.orderId
+          ? `/order-details/${data.orderId}`
+          : null;
+    if (target) {
+      router.push(target as any);
+    }
+  }, [lastNotificationResponse, router]);
 
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <AuthGuard>
+      <ForceUpdateGate>
+        <AuthGuard>
         <View style={styles.container}>
           <Stack
             screenOptions={{
@@ -86,10 +132,13 @@ export default function RootLayout() {
           <OtaUpdateBanner />
           {showSplash ? <AnimatedSplash onFinish={() => setShowSplash(false)} /> : null}
         </View>
-      </AuthGuard>
+        </AuthGuard>
+      </ForceUpdateGate>
     </SafeAreaProvider>
   );
 }
+
+export default Sentry.wrap(RootLayout);
 
 const styles = StyleSheet.create({
   container: {

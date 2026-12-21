@@ -2,11 +2,18 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { User } from "../lib/types";
+import {
+  deleteSecureAuthToken,
+  migrateAndLoadAuthToken,
+  setSecureAuthToken,
+} from "../lib/secureAuthToken";
 
 interface AuthState {
   user: User | null;
   authToken: string | null;
+  authTokenHydrated: boolean;
   tokenBalance: number;
+  hydrateAuthToken: () => Promise<void>;
   setTokenBalance: (tokenBalance: number) => void;
   setUser: (user: User | null) => void;
   loginWithBackend: (user: Partial<User>, token?: string | null) => void;
@@ -18,13 +25,25 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       user: null,
       authToken: null,
+      authTokenHydrated: false,
       tokenBalance: 0,
+      hydrateAuthToken: async () => {
+        if (get().authTokenHydrated) return;
+        const token = await migrateAndLoadAuthToken();
+        set((state) => ({
+          authToken: state.authToken || token,
+          authTokenHydrated: true,
+        }));
+      },
       setTokenBalance: (tokenBalance) => set({ tokenBalance }),
       setUser: (user) => set({ user }),
-      loginWithBackend: (userData, token) =>
+      loginWithBackend: (userData, token) => {
+        if (token) {
+          void setSecureAuthToken(token);
+        }
         set((state) => ({
           user: {
             id: userData.id || state.user?.id || "u_" + Date.now(),
@@ -36,7 +55,8 @@ export const useAuthStore = create<AuthState>()(
           },
           ...(token ? { authToken: token } : {}),
           ...(typeof userData.tokenBalance === "number" ? { tokenBalance: userData.tokenBalance } : {}),
-        })),
+        }));
+      },
       loginWithPhone: (phone, name) =>
         set({
           user: {
@@ -56,13 +76,21 @@ export const useAuthStore = create<AuthState>()(
             role: "CUSTOMER",
           },
         }),
-      logout: () => set({ user: null, authToken: null, tokenBalance: 0 }),
+      logout: () => {
+        void deleteSecureAuthToken();
+        set({ user: null, authToken: null, tokenBalance: 0 });
+      },
       updateName: (name) =>
         set((s) => (s.user ? { user: { ...s.user, name } } : s)),
     }),
     {
       name: "qc-auth-mobile",
       storage: createJSONStorage(() => AsyncStorage),
+      // Never persist authToken in AsyncStorage; it lives in expo-secure-store.
+      partialize: (state) => ({
+        user: state.user,
+        tokenBalance: state.tokenBalance,
+      }),
     }
   )
 );

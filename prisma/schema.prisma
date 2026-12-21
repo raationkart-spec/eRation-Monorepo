@@ -88,6 +88,8 @@ model User {
   stockAuditsApplied StockAudit[]         @relation("StockAuditAppliedBy")
   stockAuditLines    StockAuditLine[]     @relation("StockAuditLineCountedBy")
   shoppingLists      ShoppingList[]
+  marketingOptIn     Boolean              @default(false)
+  deviceTokens       DeviceToken[]
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 }
@@ -1046,4 +1048,17 @@ model DeliverySlot {
 
   @@unique([date, startTime, endTime])
   @@index([date, isActive])
+}
+
+model DeviceToken {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expoPushToken String   @unique
+  platform      String
+  lastSeenAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId])
 }

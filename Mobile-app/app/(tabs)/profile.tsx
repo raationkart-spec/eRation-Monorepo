@@ -10,6 +10,7 @@ import {
   TextInput,
   Platform,
   StatusBar,
+  Switch,
 } from "react-native";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -20,6 +21,7 @@ import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useShopStore } from "../../store/useShopStore";
 import { api, API_BASE_URL } from "../../lib/api";
+import { unregisterPushToken } from "../../lib/notifications";
 import { Toast } from "../../components/Toast";
 
 const WEB_BASE_URL = API_BASE_URL;
@@ -56,6 +58,25 @@ export default function ProfileScreen() {
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
   const [deleteText, setDeleteText] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
+
+  React.useEffect(() => {
+    if (!authToken) return;
+    api.getProfile(authToken).then((p) => {
+      if (p && typeof p.marketingOptIn === "boolean") {
+        setMarketingOptIn(p.marketingOptIn);
+      }
+    }).catch(() => {});
+  }, [authToken]);
+
+  const handleToggleMarketing = async (val: boolean) => {
+    setMarketingOptIn(val);
+    const ok = await api.updateMarketingOptIn(val, authToken);
+    if (!ok) {
+      setMarketingOptIn(!val);
+      setToastMessage("Could not update notification preference");
+    }
+  };
 
   const handleDeleteAccount = async () => {
     if (deleteText !== "DELETE" || !authToken) return;
@@ -72,6 +93,7 @@ export default function ProfileScreen() {
       // ignore
     }
     setDeleteModalVisible(false);
+    await unregisterPushToken(authToken);
     logout();
     router.replace("/login");
   };
@@ -319,6 +341,26 @@ export default function ProfileScreen() {
         {/* Legal & Support */}
         <View style={styles.sectionCard}>
           <View style={[styles.sectionHeaderLeft, { marginBottom: 6 }]}>
+            <Text style={styles.sectionTitle}>Notifications</Text>
+          </View>
+          <View style={[styles.linkRow, { justifyContent: "space-between" }]}>
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={styles.linkText}>Promotional Offers & Alerts</Text>
+              <Text style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                Receive deals & discount notifications
+              </Text>
+            </View>
+            <Switch
+              value={marketingOptIn}
+              onValueChange={handleToggleMarketing}
+              trackColor={{ false: "#cbd5e1", true: "#fdba74" }}
+              thumbColor={marketingOptIn ? "#f65a0a" : "#f8fafc"}
+            />
+          </View>
+        </View>
+
+        <View style={styles.sectionCard}>
+          <View style={[styles.sectionHeaderLeft, { marginBottom: 6 }]}>
             <Text style={styles.sectionTitle}>Legal & Support</Text>
           </View>
           {LEGAL_LINKS.map((item, i) => (
@@ -344,6 +386,7 @@ export default function ProfileScreen() {
             } catch {
               // Ignore if no active Google session exists
             }
+            await unregisterPushToken(authToken);
             logout();
             router.replace("/login");
           }}

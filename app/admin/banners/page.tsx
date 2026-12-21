@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Plus, Trash2, Loader2, Image as ImageIcon } from "lucide-react";
+import { Plus, Trash2, Loader2, Image as ImageIcon, Bell } from "lucide-react";
 import clsx from "clsx";
 import { useCatalog } from "@/lib/store";
 import { useToast } from "@/components/toast";
@@ -28,6 +28,9 @@ export default function AdminBanners() {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<Banner | null>(null);
+  const [promoTitle, setPromoTitle] = useState("");
+  const [promoBody, setPromoBody] = useState("");
+  const [sendingPromo, setSendingPromo] = useState(false);
   const [f, setF] = useState({
     title: "",
     subtitle: "",
@@ -36,6 +39,35 @@ export default function AdminBanners() {
     bg: BGS[0].value,
     linkUrl: "",
   });
+
+  const sendPromo = async () => {
+    const title = promoTitle.trim();
+    const body = promoBody.trim();
+    if (title.length < 2 || body.length < 2) {
+      show("Enter title and message (min 2 chars)");
+      return;
+    }
+    setSendingPromo(true);
+    try {
+      const res = await fetch("/api/admin/push/promo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, body }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        show(data.error || "Failed to send promo push");
+      } else {
+        show(`Promo push sent to ${data.sent ?? 0} device(s)`);
+        setPromoTitle("");
+        setPromoBody("");
+      }
+    } catch {
+      show("Network error sending promo push");
+    } finally {
+      setSendingPromo(false);
+    }
+  };
 
   if (!hydrated) return <AdminTableSkeleton />;
 
@@ -305,6 +337,43 @@ export default function AdminBanners() {
           </div>
         </div>
       )}
+
+      {/* Promo Push Notifications (Opt-in users only) */}
+      <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <Bell size={18} className="text-brand" />
+          <h2 className="text-base font-bold text-slate-900">Send Promo Push Notification</h2>
+        </div>
+        <p className="mb-4 text-xs text-slate-500">
+          Sent only to mobile customers who have opted in to promotional alerts (rate-limited to 5/hour).
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <input
+            value={promoTitle}
+            onChange={(e) => setPromoTitle(e.target.value)}
+            placeholder="Title (e.g. Weekend Sabzi Sale! 🥬)"
+            maxLength={80}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-brand"
+          />
+          <input
+            value={promoBody}
+            onChange={(e) => setPromoBody(e.target.value)}
+            placeholder="Message (e.g. Fresh aloo-pyaaz par aaj 20% off!)"
+            maxLength={240}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-brand"
+          />
+        </div>
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            onClick={sendPromo}
+            disabled={sendingPromo || promoTitle.trim().length < 2 || promoBody.trim().length < 2}
+            className="btn-primary disabled:opacity-50"
+          >
+            {sendingPromo ? "Sending..." : "Send Promo Push"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
