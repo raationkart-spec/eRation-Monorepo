@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
-import type { OrderStatus } from "@prisma/client";
+import { canTransitionOrder, isOrderStatus } from "@/lib/orders/stateMachine";
 
 export const maxDuration = 30;
 
@@ -17,36 +17,60 @@ export async function PATCH(
     const actorId = authCheck.user!.id;
 
     const { id } = await params;
-    const body = await request.json();
-    const {
-      status,
-      note,
-      markPrinted,
-    }: { status?: OrderStatus; note?: string; markPrinted?: boolean } = body;
+    const body = await request.json().catch(() => null);
+    const { status, note, markPrinted } = body ?? {};
 
-    if (!status && !markPrinted) {
+    if ((status === undefined && markPrinted !== true) ||
+        (status !== undefined && !isOrderStatus(status)) ||
+        (note != null && typeof note !== "string")) {
       return NextResponse.json(
-        { error: "Status or markPrinted is required" },
+        { error: "A valid status or markPrinted is required" },
         { status: 400 }
       );
     }
 
-    const order = await db.order.findUnique({
-      where: { id },
-      include: { items: true },
-    });
+    const result = await db.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id },
+        include: { items: true },
+      });
+      if (!order) return { error: "Order not found", status: 404 };
 
-    if (!order) {
-      return NextResponse.json({ error: "Order not found" }, { status: 404 });
-    }
+      if (status !== undefined) {
+        if (!canTransitionOrder(order.status, status)) {
+          return { error: `Cannot move order from ${order.status} to ${status}`, status: 409 };
+        }
+        const { count } = await tx.order.updateMany({
+          where: { id, status: order.status },
+          data: { status },
+        });
+        if (count === 0) return { error: "Order status changed concurrently", status: 409 };
+      }
 
-    const isDelivered = status === "DELIVERED";
-    const isCancelled = status === "CANCELLED";
+      const isDelivered = status === "DELIVERED";
+      const isCancelled = status === "CANCELLED";
+      const deliveredAt = isDelivered ? new Date() : undefined;
 
-    const updatedOrder = await db.$transaction(async (tx) => {
-      // If order is cancelled, restore product stock, refund/reverse tokens, and revert coupon
-      // Strictly idempotent: only restores stock if the order was not already cancelled!
-      if (isCancelled && order.status !== "CANCELLED") {
+      if (isDelivered && order.paymentMethod === "COD") {
+        const collectedPayment = await tx.payment.findFirst({
+          where: { orderId: id, method: "COD", status: "COLLECTED" },
+          select: { id: true },
+        });
+        if (!collectedPayment) {
+          await tx.payment.create({
+            data: {
+              orderId: id,
+              amount: order.total,
+              method: "COD",
+              status: "COLLECTED",
+              recordedById: actorId,
+              paidAt: deliveredAt,
+            },
+          });
+        }
+      }
+
+      if (isCancelled) {
         // 1. Restore product stock atomically
         const validItems = order.items
           .filter((item) => Boolean(item.productId))
@@ -96,13 +120,12 @@ export async function PATCH(
         }
       }
 
-      return await tx.order.update({
+      const updatedOrder = await tx.order.update({
         where: { id },
         data: {
-          ...(status && { status }),
-          ...(markPrinted && { printedAt: new Date() }),
+          ...(markPrinted === true && { printedAt: new Date() }),
           ...(isDelivered && {
-            deliveredAt: new Date(),
+            deliveredAt,
             paymentStatus: "COLLECTED",
           }),
           ...(isCancelled && {
@@ -112,6 +135,7 @@ export async function PATCH(
             statusHistory: {
               create: {
                 status,
+                actorId,
                 note: note || `Status updated to ${status} by ${userRole.toLowerCase()}`,
               },
             },
@@ -122,9 +146,11 @@ export async function PATCH(
           statusHistory: { orderBy: { at: "asc" } },
         },
       });
+      return { order: updatedOrder };
     });
 
-    return NextResponse.json({ order: updatedOrder });
+    if (result.error) return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json({ order: result.order });
   } catch (error) {
     console.error("PATCH /api/admin/orders/[id]/status error:", error);
     return NextResponse.json(

@@ -106,15 +106,23 @@ export default function POSPage() {
   const syncCatalogCache = useCallback(async () => {
     setIsSearching(true);
     try {
-      const res = await fetch("/api/admin/pos/products?all=true");
-      if (res.ok) {
-        const data = await res.json();
-        const list: Product[] = data.products || [];
-        catalogCacheRef.current = list;
-        rebuildBarcodeIndex(list);
-        setCacheReady(true);
-        setProducts(list.slice(0, 60));
-      }
+      const list: Array<Product & { sortOrder: number }> = [];
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({ all: "true" });
+        if (cursor) params.set("cursor", cursor);
+        const res = await fetch(`/api/admin/pos/products?${params}`);
+        if (!res.ok) throw new Error(`Catalog sync failed (HTTP ${res.status})`);
+        const page = await res.json();
+        list.push(...page.products);
+        cursor = page.nextCursor;
+      } while (cursor);
+
+      list.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+      catalogCacheRef.current = list;
+      rebuildBarcodeIndex(list);
+      setCacheReady(true);
+      setProducts(list.slice(0, 60));
     } catch (e: any) {
       console.error("Failed to sync POS catalog cache:", e);
     } finally {

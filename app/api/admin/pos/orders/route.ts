@@ -1,20 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
 import { db } from "@/lib/db";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import {
   deductInventoryAtomic,
   InsufficientStockError,
   runWithTransactionRetry,
-  aggregateItemRequests,
 } from "@/lib/inventory/concurrency";
 import { recordStockMovements } from "@/lib/inventory/ledger";
 import { generateOrderNumber } from "@/lib/orderNumber";
 import { formatReceipt } from "@/lib/pos/receiptFormatter";
 import { rateLimit } from "@/lib/rateLimit";
-import type { PaymentMethod } from "@/lib/types";
+import { posOrderSchema } from "@/lib/schemas/pos";
 
-import { computePosRequestHash } from "@/lib/pos/idempotency";
+import { computePosRequestHash, getPosIdempotencyExpiry } from "@/lib/pos/idempotency";
 import {
   validateIdempotencyKey,
   sanitizeCustomerName,
@@ -23,7 +21,6 @@ import {
   sanitizeNotes,
 } from "@/lib/pos/payload";
 
-const ALLOWED_PAYMENT_METHODS: PaymentMethod[] = ["CASH", "UPI", "CARD", "OTHER"];
 export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
@@ -42,14 +39,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json().catch(() => ({}));
-    const {
-      idempotencyKey: bodyKey,
-      items,
-      payment,
-      customer,
-      notes,
-    } = body;
+    const body = posOrderSchema.safeParse(await request.json().catch(() => null));
+    if (!body.success) {
+      return NextResponse.json({ error: body.error.issues[0].message }, { status: 400 });
+    }
+    const { idempotencyKey: bodyKey, items, payment, customer, notes } = body.data;
 
     const rawIdempotencyKey =
       request.headers.get("Idempotency-Key") ||
@@ -66,37 +60,7 @@ export async function POST(request: NextRequest) {
 
     const cleanKey = keyValidation.cleanKey!;
 
-    // ─── 1. Payload Validation ───
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      return NextResponse.json(
-        { error: "Order must contain at least one item" },
-        { status: 400 }
-      );
-    }
-
-    if (items.length > 100) {
-      return NextResponse.json(
-        { error: "Order cannot exceed 100 cart lines" },
-        { status: 400 }
-      );
-    }
-
-    if (!payment || typeof payment !== "object") {
-      return NextResponse.json(
-        { error: "Payment information is required" },
-        { status: 400 }
-      );
-    }
-
-    const method = String(payment.method || "CASH").toUpperCase() as PaymentMethod;
-    if (!ALLOWED_PAYMENT_METHODS.includes(method)) {
-      return NextResponse.json(
-        {
-          error: `Invalid payment method. Allowed methods: ${ALLOWED_PAYMENT_METHODS.join(", ")}`,
-        },
-        { status: 400 }
-      );
-    }
+    const { method } = payment;
 
     // Sanitize and bound payload fields consistently before hashing and DB persistence
     const cleanCustomerName = sanitizeCustomerName(customer?.name);
@@ -208,8 +172,8 @@ export async function POST(request: NextRequest) {
           let sanitizedReference: string | null = null;
 
           if (method === "CASH") {
-            const tenderedRaw = Number(payment.tendered);
-            if (!Number.isFinite(tenderedRaw) || !Number.isInteger(tenderedRaw) || tenderedRaw < serverTotal) {
+            const tenderedRaw = payment.tendered;
+            if (tenderedRaw === undefined || tenderedRaw < serverTotal) {
               throw new Error(
                 `CASH payment requires tendered amount in paise >= order total (₹${(
                   serverTotal / 100
@@ -253,6 +217,7 @@ export async function POST(request: NextRequest) {
                 create: [
                   {
                     status: "DELIVERED",
+                    actorId: cashierId,
                     note: `Walk-in POS checkout completed by ${authCheck.user?.name || "cashier"}`,
                   },
                 ],
@@ -343,6 +308,7 @@ export async function POST(request: NextRequest) {
               requestHash: currentHash,
               response: responsePayload as any,
               statusCode: 201,
+              expiresAt: getPosIdempotencyExpiry(),
             },
           });
 

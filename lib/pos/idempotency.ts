@@ -7,6 +7,12 @@ import {
   sanitizeNotes,
 } from "./payload";
 
+const POS_IDEMPOTENCY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function getPosIdempotencyExpiry(): Date {
+  return new Date(Date.now() + POS_IDEMPOTENCY_TTL_MS);
+}
+
 /**
  * Computes a canonical SHA-256 hash of the checkout request payload.
  * Normalizes item quantities by aggregating duplicate lines and sorting deterministically by productId.

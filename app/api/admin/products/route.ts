@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
+import { applyProductStockChange } from "@/lib/inventory/ledger";
 import { resolveSymbology } from "@/lib/inventory/barcode";
 
 function isSafeImageUrl(url: string): boolean {
@@ -172,29 +173,37 @@ export async function POST(request: NextRequest) {
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/(^-|-$)+/g, "");
 
-    const product = await db.product.create({
-      data: {
-        name,
-        slug: generatedSlug,
-        description: description || null,
-        categorySlug,
-        brand: brand || null,
-        unit,
-        mrp: Number(mrp),
-        price: Number(price),
-        stockQty: Number(stockQty || 0),
-        lowStockThreshold: Number(lowStockThreshold),
-        emoji,
-        imageUrl: mediaData.imageUrl,
-        imageUrls: mediaData.imageUrls,
-        itemCode: codeData.itemCode,
-        barcode: codeData.barcode,
-        barcodeSymbology: codeData.barcodeSymbology,
-        tags: Array.isArray(tags) ? tags : [],
-        isActive: Boolean(isActive),
-        isFeatured: Boolean(isFeatured),
-        sortOrder: Number(sortOrder),
-      },
+    const product = await db.$transaction(async (tx) => {
+      const created = await tx.product.create({
+        data: {
+          name,
+          slug: generatedSlug,
+          description: description || null,
+          categorySlug,
+          brand: brand || null,
+          unit,
+          mrp: Number(mrp),
+          price: Number(price),
+          lowStockThreshold: Number(lowStockThreshold),
+          emoji,
+          imageUrl: mediaData.imageUrl,
+          imageUrls: mediaData.imageUrls,
+          itemCode: codeData.itemCode,
+          barcode: codeData.barcode,
+          barcodeSymbology: codeData.barcodeSymbology,
+          tags: Array.isArray(tags) ? tags : [],
+          isActive: Boolean(isActive),
+          isFeatured: Boolean(isFeatured),
+          sortOrder: Number(sortOrder),
+        },
+      });
+      const quantity = await applyProductStockChange(tx, created.id, {
+        target: Number(stockQty || 0),
+        type: "MANUAL_ADJUSTMENT",
+        reason: "Initial product stock",
+        actorId: authCheck.user?.id,
+      });
+      return { ...created, stockQty: quantity };
     });
 
     return NextResponse.json({ product }, { status: 201 });
@@ -226,7 +235,7 @@ export async function PUT(request: NextRequest) {
     if (!authCheck.authorized) return authCheck.response!;
 
     const body = await request.json();
-    const { id, ...data } = body;
+    const { id, stockQty, ...data } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -240,7 +249,6 @@ export async function PUT(request: NextRequest) {
     // Numerical and type conversions
     if (data.mrp !== undefined) updateData.mrp = Number(data.mrp);
     if (data.price !== undefined) updateData.price = Number(data.price);
-    if (data.stockQty !== undefined) updateData.stockQty = Number(data.stockQty);
     if (data.lowStockThreshold !== undefined)
       updateData.lowStockThreshold = Number(data.lowStockThreshold);
     if (data.sortOrder !== undefined) updateData.sortOrder = Number(data.sortOrder);
@@ -291,9 +299,17 @@ export async function PUT(request: NextRequest) {
       updateData.imageUrl = mediaData.imageUrl;
     }
 
-    const product = await db.product.update({
-      where: { id },
-      data: updateData,
+    const product = await db.$transaction(async (tx) => {
+      const updated = await tx.product.update({ where: { id }, data: updateData });
+      if (stockQty === undefined) return updated;
+
+      const quantity = await applyProductStockChange(tx, id, {
+        target: Number(stockQty),
+        type: "MANUAL_ADJUSTMENT",
+        reason: "Product edited",
+        actorId: authCheck.user?.id,
+      });
+      return { ...updated, stockQty: quantity };
     });
 
     return NextResponse.json({ product });
