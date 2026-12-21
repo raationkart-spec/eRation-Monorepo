@@ -262,18 +262,18 @@ async function removeStock(
 /** Cancels a posted purchase with reversal entries, only if every received unit is still in stock. */
 export async function cancelPurchase(id: string, actorId?: string | null) {
   return db.$transaction(async (tx) => {
-    const claimed = await tx.$queryRaw<{ id: string }[]>`
-      UPDATE "Purchase" SET "status" = 'CANCELLED', "cancelledAt" = now()
-      WHERE "id" = ${id} AND "status" = 'POSTED' RETURNING "id"`;
-    const purchase = await tx.purchase.findUnique({ where: { id }, include: { items: true, returns: true } });
-    if (!purchase) throw new PurchaseError("Purchase not found", 404);
-    if (!claimed.length) {
-      if (purchase.status === "CANCELLED") return { purchase, alreadyCancelled: true };
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "Purchase" WHERE "id" = ${id} FOR UPDATE`;
+    if (!locked) throw new PurchaseError("Purchase not found", 404);
+    const purchase = await tx.purchase.findUniqueOrThrow({ where: { id }, include: { items: true, returns: true } });
+    if (purchase.status === "CANCELLED") return { purchase, alreadyCancelled: true };
+    if (purchase.status !== "POSTED") {
       throw new PurchaseError("Only posted purchases can be cancelled", 409);
     }
     if (purchase.returns.some((r) => r.status === "POSTED")) {
       throw new PurchaseError("This purchase has returns; cancel is not possible", 409);
     }
+    await tx.purchase.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
     const movements: StockMovementEntry[] = [];
     const reason = `Purchase ${purchase.docNumber} cancelled`;
     const items = [...purchase.items].sort((a, b) => (a.productId < b.productId ? -1 : 1));
@@ -314,16 +314,19 @@ export interface PurchaseReturnInput {
 /** Debit note: stock out, supplier ledger debit, optional refund received. */
 export async function postPurchaseReturn(input: PurchaseReturnInput, actorId?: string | null) {
   return db.$transaction(async (tx) => {
-    const purchase = await tx.purchase.findUnique({ where: { id: input.purchaseId }, include: { items: true } });
-    if (!purchase) throw new PurchaseError("Purchase not found", 404);
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "Purchase" WHERE "id" = ${input.purchaseId} FOR UPDATE`;
+    if (!locked) throw new PurchaseError("Purchase not found", 404);
+    const purchase = await tx.purchase.findUniqueOrThrow({ where: { id: input.purchaseId }, include: { items: true } });
     if (purchase.status !== "POSTED") throw new PurchaseError("Only posted purchases can be returned", 409);
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`purchase-return:${purchase.id}`}))`;
 
     const prior = await tx.purchaseReturnItem.groupBy({
       by: ["purchaseItemId"], where: { purchaseReturn: { purchaseId: purchase.id, status: "POSTED" } },
       _sum: { qtyMilli: true, freeQtyMilli: true },
     });
-    const priorMap = new Map(prior.map((p) => [p.purchaseItemId, p._sum]));
+    const claimedMap = new Map(
+      prior.map((p) => [p.purchaseItemId, { qtyMilli: p._sum.qtyMilli ?? 0, freeQtyMilli: p._sum.freeQtyMilli ?? 0 }]),
+    );
     const byId = new Map(purchase.items.map((i) => [i.id, i]));
 
     let total = 0;
@@ -333,10 +336,13 @@ export async function postPurchaseReturn(input: PurchaseReturnInput, actorId?: s
       const item = byId.get(line.purchaseItemId);
       if (!item) throw new PurchaseError("Return line does not belong to this purchase");
       const free = line.freeQtyMilli ?? 0;
-      const done = priorMap.get(item.id);
-      if (line.qtyMilli + (done?.qtyMilli ?? 0) > item.qtyMilli || free + (done?.freeQtyMilli ?? 0) > item.freeQtyMilli) {
+      const done = claimedMap.get(item.id) ?? { qtyMilli: 0, freeQtyMilli: 0 };
+      const nextQty = done.qtyMilli + line.qtyMilli;
+      const nextFree = done.freeQtyMilli + free;
+      if (nextQty > item.qtyMilli || nextFree > item.freeQtyMilli) {
         throw new PurchaseError("Return quantity exceeds what was purchased");
       }
+      claimedMap.set(item.id, { qtyMilli: nextQty, freeQtyMilli: nextFree });
       const rate = line.rate ?? netUnitRate(item.lineTotal, item.qtyMilli) ?? 0;
       total += Number(divRound(BigInt(rate) * BigInt(line.qtyMilli), 1000n));
       rows.push({ purchaseItemId: item.id, qtyMilli: line.qtyMilli, freeQtyMilli: free, rate });

@@ -41,8 +41,8 @@ export const monthlyPnl: ReportDefinition<Record<string, never>> = {
           (COUNT(*) FILTER (WHERE o.type = 'SALE'))::int AS bills,
           COALESCE(SUM(
             CASE WHEN o.type = 'SALE'
-              THEN (o.subtotal - o.discount - o."tokenDiscount" - o."billDiscount")
-              ELSE -(o.subtotal - o.discount - o."tokenDiscount" - o."billDiscount")
+              THEN (o.subtotal - o.discount - o."tokenDiscount")
+              ELSE -(o.subtotal - o.discount - o."tokenDiscount")
             END
           ), 0)::float8 AS "netSales"
         FROM "Order" o
@@ -68,10 +68,9 @@ export const monthlyPnl: ReportDefinition<Record<string, never>> = {
       db.$queryRaw<{ month: string; expenses: number }[]>(Prisma.sql`
         SELECT
           to_char(${istCol('c."createdAt"')}, 'YYYY-MM') AS month,
-          COALESCE(SUM(c.amount), 0)::float8 AS expenses
+          COALESCE(SUM(CASE WHEN c.direction = 'OUT' THEN c.amount ELSE -c.amount END), 0)::float8 AS expenses
         FROM "CashbookEntry" c
         WHERE c."storeId" = 'main'
-          AND c.direction = 'OUT'
           AND c.type IN ('EXPENSE', 'PETTY_PAYOUT')
           AND c."createdAt" >= ${ts(p.start)} AND c."createdAt" < ${ts(p.endExclusive)}
         GROUP BY 1

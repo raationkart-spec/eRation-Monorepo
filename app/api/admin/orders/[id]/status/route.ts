@@ -1,5 +1,7 @@
+import type { CodMethod } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
+import { postCash } from "@/lib/accounts/cashbook";
 import { db } from "@/lib/db";
 import { restoreInventoryAtomic } from "@/lib/inventory/concurrency";
 import { canTransitionOrder, isOrderStatus } from "@/lib/orders/stateMachine";
@@ -62,22 +64,106 @@ export async function PATCH(
       const isCancelled = status === "CANCELLED";
       const deliveredAt = isDelivered ? new Date() : undefined;
 
-      if (isDelivered && order.paymentStatus !== "COLLECTED") {
-        const collectedPayment = await tx.payment.findFirst({
-          where: { orderId: id, status: "COLLECTED" },
-          select: { id: true },
-        });
-        if (!collectedPayment) {
-          await tx.payment.create({
-            data: {
-              orderId: id,
+      if (isDelivered) {
+        const assignment = await tx.deliveryAssignment.findUnique({ where: { orderId: id } });
+        const uncollected = order.paymentStatus !== "COLLECTED" && order.total > 0;
+        const collectedPayment = uncollected
+          ? await tx.payment.findFirst({ where: { orderId: id, status: "COLLECTED" }, select: { id: true } })
+          : null;
+
+        if (assignment) {
+          if (!assignment.deliveredAt) {
+            const amount = uncollected ? order.total : 0;
+            const codMethod: CodMethod = order.paymentMethod === "UPI" ? "UPI" : "CASH";
+            if (amount > 0 && !collectedPayment) {
+              await tx.payment.create({
+                data: {
+                  orderId: id,
+                  amount,
+                  method: codMethod,
+                  status: "COLLECTED",
+                  tenderedAmount: codMethod === "CASH" ? amount : null,
+                  changeAmount: codMethod === "CASH" ? 0 : null,
+                  notes: "Delivered; marked by admin",
+                  recordedById: actorId,
+                  paidAt: deliveredAt,
+                },
+              });
+              if (codMethod === "UPI") {
+                await postCash(tx, {
+                  account: "UPI",
+                  direction: "IN",
+                  type: "SALE",
+                  amount,
+                  category: "online-cod",
+                  note: `UPI COD ${order.orderNumber}`,
+                  ref: { type: "ORDER", id },
+                  actorId,
+                });
+              }
+            }
+            // Cash stays on the rider's COD tally until counter records the deposit.
+            await tx.deliveryAssignment.update({
+              where: { orderId: id },
+              data: {
+                deliveredAt,
+                codCollected: amount,
+                codMethod: amount > 0 ? codMethod : null,
+                pickedUpAt: assignment.pickedUpAt ?? deliveredAt,
+              },
+            });
+          }
+        } else if (uncollected) {
+          // Counter pickup (no DeliveryAssignment): record Payment + CashbookEntry.
+          // Posts to CASH_DRAWER on the actor's/any open shift if one exists, otherwise CASH_DRAWER without a shift.
+          if (!collectedPayment) {
+            await tx.payment.create({
+              data: {
+                orderId: id,
+                amount: order.total,
+                method: order.paymentMethod,
+                status: "COLLECTED",
+                recordedById: actorId,
+                paidAt: deliveredAt,
+              },
+            });
+          }
+          if (order.paymentMethod === "UPI") {
+            await postCash(tx, {
+              account: "UPI",
+              direction: "IN",
+              type: "SALE",
               amount: order.total,
-              method: order.paymentMethod,
-              status: "COLLECTED",
-              recordedById: actorId,
-              paidAt: deliveredAt,
-            },
-          });
+              category: "online-cod",
+              note: `Counter UPI ${order.orderNumber}`,
+              ref: { type: "ORDER", id },
+              actorId,
+            });
+          } else {
+            let openShift = await tx.shift.findFirst({
+              where: { status: "OPEN", cashierId: actorId },
+              orderBy: { openedAt: "desc" },
+              select: { id: true },
+            });
+            if (!openShift) {
+              openShift = await tx.shift.findFirst({
+                where: { status: "OPEN" },
+                orderBy: { openedAt: "desc" },
+                select: { id: true },
+              });
+            }
+            await postCash(tx, {
+              account: "CASH_DRAWER",
+              direction: "IN",
+              type: "SALE",
+              amount: order.total,
+              category: "online-cod",
+              note: `Counter COD ${order.orderNumber}`,
+              ref: { type: "ORDER", id },
+              shiftId: openShift?.id,
+              actorId,
+            });
+          }
         }
       }
 

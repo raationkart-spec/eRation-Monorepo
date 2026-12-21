@@ -20,6 +20,7 @@ export const salesSummary: ReportDefinition<ChannelParams> = {
   columns: [
     { key: "date", label: "Date", type: "date" },
     { key: "bills", label: "Bills", type: "int", total: "sum" },
+    { key: "returns", label: "Returns", type: "int", total: "sum" },
     { key: "gross", label: "Gross sales", type: "money", total: "sum" },
     { key: "discounts", label: "Discounts", type: "money", total: "sum" },
     { key: "net", label: "Net sales", type: "money", total: "sum" },
@@ -36,18 +37,19 @@ export const salesSummary: ReportDefinition<ChannelParams> = {
   async run(db, p) {
     const rows = await db.$queryRaw<any[]>(Prisma.sql`
       SELECT to_char(${istCol('o."createdAt"')}, 'YYYY-MM-DD') AS date,
-        COUNT(*)::int AS bills,
-        COALESCE(SUM(o.subtotal), 0)::float8 AS gross,
-        COALESCE(SUM(o.discount + o."tokenDiscount"), 0)::float8 AS discounts,
-        COALESCE(SUM(o.subtotal - o.discount - o."tokenDiscount"), 0)::float8 AS net,
-        COALESCE(SUM(o."deliveryFee" + o."platformFee"), 0)::float8 AS fees,
-        COALESCE(SUM(o.total), 0)::float8 AS total,
-        (COUNT(*) FILTER (WHERE o.channel = 'POS'))::int AS "posBills",
-        COALESCE(SUM(o.total) FILTER (WHERE o.channel = 'POS'), 0)::float8 AS "posTotal",
-        (COUNT(*) FILTER (WHERE o.channel = 'ONLINE_WEB'))::int AS "webBills",
-        COALESCE(SUM(o.total) FILTER (WHERE o.channel = 'ONLINE_WEB'), 0)::float8 AS "webTotal",
-        (COUNT(*) FILTER (WHERE o.channel = 'ONLINE_MOBILE'))::int AS "mobileBills",
-        COALESCE(SUM(o.total) FILTER (WHERE o.channel = 'ONLINE_MOBILE'), 0)::float8 AS "mobileTotal"
+        (COUNT(*) FILTER (WHERE o.type = 'SALE'))::int AS bills,
+        (COUNT(*) FILTER (WHERE o.type = 'SALE_RETURN'))::int AS returns,
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN o.subtotal ELSE -o.subtotal END), 0)::float8 AS gross,
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN (o.discount + o."tokenDiscount") ELSE -(o.discount + o."tokenDiscount") END), 0)::float8 AS discounts,
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN (o.subtotal - o.discount - o."tokenDiscount") ELSE -(o.subtotal - o.discount - o."tokenDiscount") END), 0)::float8 AS net,
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN (o."deliveryFee" + o."platformFee") ELSE -(o."deliveryFee" + o."platformFee") END), 0)::float8 AS fees,
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN o.total ELSE -o.total END), 0)::float8 AS total,
+        (COUNT(*) FILTER (WHERE o.channel = 'POS' AND o.type = 'SALE'))::int AS "posBills",
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN o.total ELSE -o.total END) FILTER (WHERE o.channel = 'POS'), 0)::float8 AS "posTotal",
+        (COUNT(*) FILTER (WHERE o.channel = 'ONLINE_WEB' AND o.type = 'SALE'))::int AS "webBills",
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN o.total ELSE -o.total END) FILTER (WHERE o.channel = 'ONLINE_WEB'), 0)::float8 AS "webTotal",
+        (COUNT(*) FILTER (WHERE o.channel = 'ONLINE_MOBILE' AND o.type = 'SALE'))::int AS "mobileBills",
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN o.total ELSE -o.total END) FILTER (WHERE o.channel = 'ONLINE_MOBILE'), 0)::float8 AS "mobileTotal"
       FROM "Order" o
       WHERE o."createdAt" >= ${ts(p.start)} AND o."createdAt" < ${ts(p.endExclusive)}
         AND o.status <> 'CANCELLED'

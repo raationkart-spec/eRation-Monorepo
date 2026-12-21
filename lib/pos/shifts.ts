@@ -62,7 +62,21 @@ export async function buildShiftReport(tx: Tx, shift: Shift, reportType: "X" | "
     },
   });
   const cashbook = await tx.cashbookEntry.findMany({
-    where: { shiftId: shift.id, type: { in: ["PETTY_PAYOUT", "KHATA_COLLECTION"] } },
+    where: {
+      shiftId: shift.id,
+      account: "CASH_DRAWER",
+      type: {
+        in: [
+          "PETTY_PAYOUT",
+          "KHATA_COLLECTION",
+          "CASH_IN",
+          "BANK_DEPOSIT",
+          "OWNER_WITHDRAWAL",
+          "EXPENSE",
+          "RIDER_COD_DEPOSIT",
+        ],
+      },
+    },
     select: { type: true, category: true, direction: true, amount: true },
   });
   const counts = { sales: 0, returns: 0, voids: 0 };
@@ -99,9 +113,19 @@ export async function buildShiftReport(tx: Tx, shift: Shift, reportType: "X" | "
   }
   const pettyByCategory = new Map<string, number>();
   let khataCollected = 0;
+  let cashIn = 0;
+  let bankDeposits = 0;
+  let ownerWithdrawals = 0;
+  let expenses = 0;
+  let riderCodDeposits = 0;
   for (const entry of cashbook) {
     const signed = entry.direction === "IN" ? entry.amount : -entry.amount;
     if (entry.type === "KHATA_COLLECTION") khataCollected += signed;
+    else if (entry.type === "CASH_IN") cashIn += signed;
+    else if (entry.type === "BANK_DEPOSIT") bankDeposits -= signed;
+    else if (entry.type === "OWNER_WITHDRAWAL") ownerWithdrawals -= signed;
+    else if (entry.type === "EXPENSE") expenses -= signed;
+    else if (entry.type === "RIDER_COD_DEPOSIT") riderCodDeposits += signed;
     else {
       const category = entry.category ?? "misc";
       pettyByCategory.set(category, (pettyByCategory.get(category) ?? 0) - signed);
@@ -118,7 +142,8 @@ export async function buildShiftReport(tx: Tx, shift: Shift, reportType: "X" | "
       OTHER: salesByTender.OTHER - refundsByTender.OTHER,
     },
     discountTotal: discount.total, roundOffTotal: discount.roundOff,
-    pettyByCategory: Object.fromEntries([...pettyByCategory].filter(([, amount]) => amount !== 0)), khataCollected,
+    pettyByCategory: Object.fromEntries([...pettyByCategory].filter(([, amount]) => amount !== 0)),
+    khataCollected, cashIn, bankDeposits, ownerWithdrawals, expenses, riderCodDeposits,
     topItems: [...items.values()].filter(item => item.qtyMilli > 0)
       .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)).slice(0, 10),
   };

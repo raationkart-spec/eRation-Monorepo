@@ -21,6 +21,7 @@ export const itemSales: ReportDefinition<ChannelParams> = {
     { key: "unit", label: "Unit", type: "text" },
     { key: "qty", label: "Qty sold", type: "qty" },
     { key: "bills", label: "Bills", type: "int" },
+    { key: "returns", label: "Returns", type: "int" },
     { key: "revenue", label: "Revenue", type: "money", total: "sum" },
     { key: "cost", label: "Cost", type: "money", total: "sum" },
     { key: "profit", label: "Gross profit", type: "money", total: "sum" },
@@ -38,18 +39,46 @@ export const itemSales: ReportDefinition<ChannelParams> = {
   async run(db, p) {
     return db.$queryRaw<any[]>(Prisma.sql`
       SELECT MAX(oi.name) AS item, MAX(oi.unit) AS unit,
-        COALESCE(SUM(oi."qtyMilli"), 0)::float8 AS qty,
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN oi."qtyMilli" ELSE -oi."qtyMilli" END), 0)::float8 AS qty,
         LOWER(MAX(p.uom::text)) AS "qtyUom",
-        COUNT(DISTINCT oi."orderId")::int AS bills,
-        COALESCE(SUM(oi.subtotal), 0)::float8 AS revenue,
-        ROUND(SUM(oi."costAtSale"::numeric * oi."qtyMilli" / 1000))::float8 AS cost,
-        SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL)::float8 AS "costedRevenue",
-        (SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL)
-          - ROUND(SUM(oi."costAtSale"::numeric * oi."qtyMilli" / 1000)))::float8 AS profit,
-        CASE WHEN SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL) > 0 THEN
-          ((SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL)
-            - SUM(oi."costAtSale"::numeric * oi."qtyMilli" / 1000)) * 100.0
-            / SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL))::float8
+        (COUNT(DISTINCT oi."orderId") FILTER (WHERE o.type = 'SALE'))::int AS bills,
+        (COUNT(DISTINCT oi."orderId") FILTER (WHERE o.type = 'SALE_RETURN'))::int AS returns,
+        COALESCE(SUM(
+          (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+          * COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")
+        ), 0)::float8 AS revenue,
+        ROUND(SUM(
+          (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+          * oi."costAtSale"::numeric * oi."qtyMilli" / 1000
+        ))::float8 AS cost,
+        SUM(
+          (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+          * COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")
+        ) FILTER (WHERE oi."costAtSale" IS NOT NULL)::float8 AS "costedRevenue",
+        (SUM(
+          (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+          * COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")
+        ) FILTER (WHERE oi."costAtSale" IS NOT NULL)
+          - ROUND(SUM(
+            (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+            * oi."costAtSale"::numeric * oi."qtyMilli" / 1000
+          )))::float8 AS profit,
+        CASE WHEN SUM(
+          (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+          * COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")
+        ) FILTER (WHERE oi."costAtSale" IS NOT NULL) > 0 THEN
+          ((SUM(
+            (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+            * COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")
+          ) FILTER (WHERE oi."costAtSale" IS NOT NULL)
+            - SUM(
+              (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+              * oi."costAtSale"::numeric * oi."qtyMilli" / 1000
+            )) * 100.0
+            / SUM(
+              (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+              * COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")
+            ) FILTER (WHERE oi."costAtSale" IS NOT NULL))::float8
         END AS margin
       FROM "OrderItem" oi
       JOIN "Order" o ON o.id = oi."orderId"

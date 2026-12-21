@@ -67,12 +67,11 @@ export const expensePetty: ReportDefinition<ExpensePettyParams> = {
       SELECT
         COALESCE(NULLIF(TRIM(c.category), ''), 'uncategorized') AS category,
         COUNT(*)::int AS entries,
-        COALESCE(SUM(c.amount) FILTER (WHERE c.type = 'EXPENSE'), 0)::float8 AS "expenseAmount",
-        COALESCE(SUM(c.amount) FILTER (WHERE c.type = 'PETTY_PAYOUT'), 0)::float8 AS "pettyAmount",
-        COALESCE(SUM(c.amount), 0)::float8 AS total
+        COALESCE(SUM(CASE WHEN c.direction = 'OUT' THEN c.amount ELSE -c.amount END) FILTER (WHERE c.type = 'EXPENSE'), 0)::float8 AS "expenseAmount",
+        COALESCE(SUM(CASE WHEN c.direction = 'OUT' THEN c.amount ELSE -c.amount END) FILTER (WHERE c.type = 'PETTY_PAYOUT'), 0)::float8 AS "pettyAmount",
+        COALESCE(SUM(CASE WHEN c.direction = 'OUT' THEN c.amount ELSE -c.amount END), 0)::float8 AS total
       FROM "CashbookEntry" c
       WHERE c."storeId" = 'main'
-        AND c.direction = 'OUT'
         AND c."createdAt" >= ${ts(p.start)}
         AND c."createdAt" < ${ts(p.endExclusive)}
         ${typeFilter}

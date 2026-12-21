@@ -23,9 +23,12 @@ export const categorySales: ReportDefinition<ChannelParams> = {
     const rows = await db.$queryRaw<any[]>(Prisma.sql`
       SELECT COALESCE(c.name, 'Uncategorised') AS category,
         COUNT(DISTINCT COALESCE(oi."productId", oi.name))::int AS items,
-        COALESCE(SUM(oi.quantity), 0)::float8 AS qty,
-        COUNT(DISTINCT oi."orderId")::int AS bills,
-        COALESCE(SUM(oi.subtotal), 0)::float8 AS revenue
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN oi.quantity ELSE -oi.quantity END), 0)::float8 AS qty,
+        (COUNT(DISTINCT oi."orderId") FILTER (WHERE o.type = 'SALE'))::int AS bills,
+        COALESCE(SUM(
+          (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
+          * COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")
+        ), 0)::float8 AS revenue
       FROM "OrderItem" oi
       JOIN "Order" o ON o.id = oi."orderId"
       LEFT JOIN "Product" pr ON pr.id = oi."productId"
