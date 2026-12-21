@@ -100,6 +100,19 @@ vi.mock("@/lib/db", () => {
         return null;
       }),
       findMany: vi.fn(async () => Object.values(mockOrders)),
+      // Conditional status claim used by cancel routes (atomic transition).
+      updateMany: vi.fn(async ({ where, data }) => {
+        const existing = mockOrders[where.id];
+        if (!existing) return { count: 0 };
+        const statusFilter = where.status;
+        const allowed =
+          statusFilter === undefined ||
+          (typeof statusFilter === "string" && existing.status === statusFilter) ||
+          (statusFilter?.in && statusFilter.in.includes(existing.status));
+        if (!allowed) return { count: 0 };
+        mockOrders[where.id] = { ...existing, ...data, updatedAt: new Date() };
+        return { count: 1 };
+      }),
       update: vi.fn(async ({ where, data }) => {
         const existing = mockOrders[where.id];
         if (!existing) throw new Error("Order not found");

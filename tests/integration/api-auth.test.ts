@@ -180,27 +180,23 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       expect(data.error).toContain("Forbidden");
     });
 
-    it("executes snapshot rollback successfully for authorized admin", async () => {
+    it("refuses legacy snapshot-only imports instead of overwriting stock (409)", async () => {
       vi.mocked(auth).mockResolvedValue({
         user: { id: "u_admin", email: "admin@quickcart.com", role: "ADMIN" },
       } as any);
 
+      // Legacy imports stored absolute "previousStockQty" snapshots with no
+      // post-import quantity, so an inverse delta can't be computed. Restoring
+      // the absolute value would wipe sales made after the import (bug D3).
       vi.mocked(db.inventoryImport.findUnique).mockResolvedValue({
         id: "imp_123",
         status: "COMMITTED",
+        createdCount: 0,
+        updatedCount: 1,
+        rollbackRows: null,
         summary: {
           snapshots: [
-            {
-              productId: "prod_1",
-              action: "UPDATED",
-              previousName: "Old Name",
-              previousMrp: 15000,
-              previousPrice: 14000,
-              previousStockQty: 10,
-              previousItemCode: "001122",
-              previousBarcode: "001122",
-              previousIsActive: true,
-            },
+            { productId: "prod_1", action: "UPDATED", previousStockQty: 10 },
           ],
         },
       } as any);
@@ -208,26 +204,10 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       const req = new NextRequest("http://localhost:3000/api/admin/inventory/import/imp_123/rollback", {
         method: "POST",
       });
+      const res = await rollbackHandler(req, { params: Promise.resolve({ id: "imp_123" }) });
 
-      const res = await rollbackHandler(req, {
-        params: Promise.resolve({ id: "imp_123" }),
-      });
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.revertedCount).toBe(1);
-      expect(db.product.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "prod_1" },
-          data: expect.objectContaining({
-            mrp: 15000,
-            price: 14000,
-            stockQty: 10,
-            itemCode: "001122",
-          }),
-        })
-      );
+      expect(res.status).toBe(409);
+      expect(db.product.update).not.toHaveBeenCalled();
     });
   });
 
