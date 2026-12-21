@@ -44,6 +44,11 @@ export const pinSchema = z.string().regex(/^\d{4,6}$/, "PIN must contain 4–6 d
 const approval = z.object({ approverId: id, pin: pinSchema });
 export const shiftRef = z.object({ shiftId: id, terminalId: id });
 
+export const offlineIdentity = z.object({
+  cashierId: id,
+  offlineGrant: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+
 export const posSaleSchema = shiftRef.extend({
   idempotencyKey: z.string().optional(),
   partyId: id.optional(),
@@ -66,6 +71,8 @@ export const posSaleSchema = shiftRef.extend({
     "Only CASH requires a tenderedAmount")).max(20),
   notes: note.optional(),
   shortChangeWriteOff: paise.optional(),
+  cashierId: offlineIdentity.shape.cashierId.optional(),
+  offlineGrant: offlineIdentity.shape.offlineGrant.optional(),
   isOffline: z.boolean().optional(),
   offlineInvoiceNumber: z.string().trim().min(1).max(64).optional(),
   createdAtClient: z

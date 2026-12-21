@@ -863,6 +863,18 @@ model Terminal {
   shifts            Shift[]
   orders            Order[]
   cashbookEntries   CashbookEntry[]
+  invoiceBlocks     TerminalInvoiceBlock[]
+}
+
+model TerminalInvoiceBlock {
+  terminalId String
+  terminal   Terminal @relation(fields: [terminalId], references: [id], onDelete: Cascade)
+  prefix     String
+  fy         String
+  start      Int
+  end        Int
+
+  @@id([terminalId, prefix, fy, start])
 }
 
 model DocumentSeries {

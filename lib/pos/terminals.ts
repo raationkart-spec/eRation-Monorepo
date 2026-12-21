@@ -125,6 +125,9 @@ export function reserveTerminalInvoiceBlock(terminalId: string, size = 200) {
     });
     if (!terminal) throw new PosError(404, "Terminal not found");
     const block = await reserveBlock(tx, "POS", size, { storeId: terminal.storeId });
+    await tx.terminalInvoiceBlock.create({
+      data: { terminalId, prefix: block.prefix, fy: block.fy, start: block.start, end: block.end },
+    });
     await tx.terminal.update({
       where: { id: terminalId },
       data: {
