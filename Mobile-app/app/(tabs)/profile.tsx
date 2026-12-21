@@ -14,7 +14,7 @@ import {
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { User, MapPin, Package, PhoneCall, LogOut, ShieldCheck, FileText, RotateCcw, Store, Plus, Check, Trash2, Pencil, ClipboardCheck } from "lucide-react-native";
+import { User, MapPin, Package, PhoneCall, LogOut, ShieldCheck, FileText, RotateCcw, Store, Plus, Check, Trash2, Pencil, ClipboardCheck, ListChecks } from "lucide-react-native";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 
 import { useAuthStore } from "../../store/useAuthStore";
@@ -268,6 +268,16 @@ export default function ProfileScreen() {
           >
             <Package size={18} color="#0f172a" />
             <Text style={styles.linkText}>Order History & Live Tracking</Text>
+          </TouchableOpacity>
+
+          <View style={styles.divider} />
+
+          <TouchableOpacity
+            style={styles.linkRow}
+            onPress={() => router.push("/lists" as any)}
+          >
+            <ListChecks size={18} color="#0f172a" />
+            <Text style={styles.linkText}>My Kirana Lists</Text>
           </TouchableOpacity>
 
           {user?.role === "RIDER" ? (

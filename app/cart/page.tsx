@@ -1,13 +1,13 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { availableStockMilli, MILLI_PER_UNIT } from "@/lib/inventory/quantity";
 import Link from "next/link";
-import { Minus, Plus, Trash2, MapPin, Receipt, Tag, ArrowRight, Truck } from "lucide-react";
+import { Minus, Plus, Trash2, MapPin, Receipt, Tag, ArrowRight, Truck, BookmarkPlus } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { ProductImage } from "@/components/ProductImage";
 import { EmptyState } from "@/components/misc";
-import { ToastHost } from "@/components/toast";
-import { useCart, useCatalog, useShop } from "@/lib/store";
+import { ToastHost, useToast } from "@/components/toast";
+import { useAuth, useCart, useCatalog, useShop } from "@/lib/store";
 import { useCartComputed } from "@/lib/hooks";
 import { formatLooseQty, formatMoney, formatProductUnit } from "@/lib/format";
 import { CartSkeleton } from "@/components/skeletons";
@@ -15,6 +15,9 @@ import { useHydrated } from "@/lib/useHydrated";
 
 export default function CartPage() {
   const hydrated = useHydrated();
+  const user = useAuth((s) => s.user);
+  const showToast = useToast((s) => s.show);
+  const [savingList, setSavingList] = useState(false);
   const rawItems = useCart((s) => s.items);
   const setQty = useCart((s) => s.setQty);
   const refreshSnapshots = useCart((s) => s.refreshSnapshots);
@@ -108,7 +111,45 @@ export default function CartPage() {
 
       <div className="space-y-4 p-4">
         <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm space-y-4">
-          <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Order Items</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Order Items</h2>
+            <button
+              type="button"
+              disabled={savingList}
+              onClick={async () => {
+                if (!user) {
+                  showToast("Sign in to save your cart as a Kirana List");
+                  return;
+                }
+                const listName = window.prompt("Name this Kirana list:", "Monthly Kirana");
+                if (!listName || !listName.trim()) return;
+                setSavingList(true);
+                try {
+                  const res = await fetch("/api/user/lists", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      name: listName.trim(),
+                      items: lines.map((l) => ({
+                        productId: l.product.id,
+                        qtyMilli: l.qtyMilli,
+                      })),
+                    }),
+                  });
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(data.error || "Could not save list");
+                  showToast(`Saved "${data.list.name}" to My Lists`);
+                } catch (err: any) {
+                  showToast(err.message || "Could not save list");
+                } finally {
+                  setSavingList(false);
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1 text-2xs font-extrabold text-orange-700 hover:bg-orange-100 disabled:opacity-50"
+            >
+              <BookmarkPlus size={13} /> {savingList ? "Saving..." : "Save as List"}
+            </button>
+          </div>
           <div className="divide-y divide-slate-100 space-y-3">
             {lines.map((line) => {
               const availMilli = availableStockMilli(line.product);

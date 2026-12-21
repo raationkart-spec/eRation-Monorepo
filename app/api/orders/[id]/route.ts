@@ -21,6 +21,7 @@ export async function GET(
       include: {
         items: true,
         statusHistory: { orderBy: { at: "asc" } },
+        deliverySlot: { select: { id: true, date: true, startTime: true, endTime: true } },
         user: {
           select: {
             id: true,

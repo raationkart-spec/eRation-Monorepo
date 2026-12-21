@@ -20,6 +20,11 @@ import {
   computeOnlineOrderRequestHash,
   validateIdempotencyKey,
 } from "@/lib/orders/idempotency";
+import {
+  bookDeliverySlotAtomic,
+  DeliverySlotFullError,
+  DeliverySlotUnavailableError,
+} from "@/lib/deliverySlots";
 
 export const maxDuration = 30;
 
@@ -47,6 +52,7 @@ export async function GET(request: NextRequest) {
       include: {
         items: true,
         statusHistory: { orderBy: { at: "asc" } },
+        deliverySlot: { select: { id: true, date: true, startTime: true, endTime: true } },
       },
       orderBy: { createdAt: "desc" },
       take: limit + 1,
@@ -94,7 +100,9 @@ export async function POST(request: NextRequest) {
       customerPhone,
       notes,
       couponCode,
+      slotId: rawSlotId,
     } = parsed.data;
+    const slotId = rawSlotId ? rawSlotId.trim() || null : null;
     const tokensToRedeem: number = Math.max(0, Math.floor(parsed.data.tokensToRedeem || 0));
     const normalizedPaymentMethod = normalizePaymentMethod(parsed.data.paymentMethod);
     const paymentMethod = normalizedPaymentMethod ?? "COD";
@@ -141,6 +149,7 @@ export async function POST(request: NextRequest) {
         channel: customerChannel,
         couponCode: couponCode ? String(couponCode) : null,
         tokensToRedeem,
+        slotId,
       });
     }
 
@@ -214,6 +223,11 @@ export async function POST(request: NextRequest) {
                 expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
               },
             });
+          }
+
+          // Book delivery slot atomically inside the order transaction if requested
+          if (slotId) {
+            await bookDeliverySlotAtomic(tx, slotId);
           }
 
           // Deduct inventory atomically using shared inventory engine (batches fetch, normalizes items, sorts IDs)
@@ -346,6 +360,7 @@ export async function POST(request: NextRequest) {
               total,
               notes,
               accessToken: guestAccessToken,
+              deliverySlotId: slotId,
               items: {
                 create: orderItemsData,
               },
@@ -361,6 +376,7 @@ export async function POST(request: NextRequest) {
             include: {
               items: true,
               statusHistory: { orderBy: { at: "asc" } },
+              deliverySlot: { select: { id: true, date: true, startTime: true, endTime: true } },
             },
           });
 
@@ -465,6 +481,10 @@ export async function POST(request: NextRequest) {
         { error: error.message, productId: error.productId, available: error.available },
         { status: 409 }
       );
+    }
+
+    if (error instanceof DeliverySlotFullError || error instanceof DeliverySlotUnavailableError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
 
     if (error instanceof InvalidSaleQuantityError) {

@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BANNERS, CATEGORIES, DEFAULT_CONFIG, INITIAL_COUPONS, PRODUCTS, SERVICEABLE_PINCODES } from "./data";
-import type { Banner, Bundle, Category, Coupon, FlashDeal, Order, Product, StoreConfig } from "./types";
+import type { Banner, Bundle, Category, Coupon, DeliverySlot, FlashDeal, Order, Product, SavedList, StoreConfig } from "./types";
 
 const CACHE_PREFIX = "qc_api_swr_v1:";
 
@@ -332,7 +332,7 @@ export const api = {
    * Create an order
    */
   async createOrder(
-    orderPayload: Partial<Order> & { tokensToRedeem?: number; idempotencyKey?: string },
+    orderPayload: Partial<Order> & { tokensToRedeem?: number; idempotencyKey?: string; slotId?: string | null },
     authToken?: string | null
   ): Promise<{ success: boolean; status?: number; orderId?: string; orderNumber?: string; tokensEarned?: number; error?: string }> {
     try {
@@ -536,6 +536,154 @@ export const api = {
       return { success: false, error: data.error || "Failed to update name" };
     } catch (e: any) {
       return { success: false, error: e.message || "Network error updating name" };
+    }
+  },
+
+  /**
+   * Fetch next 3 days of available delivery slots
+   */
+  async getDeliverySlots(): Promise<DeliverySlot[]> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/delivery-slots`);
+      if (res.ok) {
+        const data = await res.json();
+        return Array.isArray(data.slots) ? data.slots : [];
+      }
+    } catch (e) {
+      console.log("API getDeliverySlots fallback:", e);
+    }
+    return [];
+  },
+
+  async getLists(authToken?: string | null): Promise<SavedList[]> {
+    if (!authToken) return [];
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return Array.isArray(data.lists) ? data.lists : [];
+      }
+    } catch (e) {
+      console.log("API getLists fallback:", e);
+    }
+    return [];
+  },
+
+  async createList(
+    payload: { name?: string; orderId?: string; items?: { productId: string; qtyMilli: number }[]; isDefault?: boolean },
+    authToken?: string | null
+  ): Promise<{ success: boolean; list?: SavedList; error?: string }> {
+    if (!authToken) return { success: false, error: "Sign in required" };
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return { success: true, list: data.list };
+      return { success: false, error: data.error || "Failed to create list" };
+    } catch (e: any) {
+      return { success: false, error: e.message || "Network error" };
+    }
+  },
+
+  async renameList(
+    listId: string,
+    name: string,
+    authToken?: string | null
+  ): Promise<{ success: boolean; list?: SavedList; error?: string }> {
+    if (!authToken) return { success: false, error: "Sign in required" };
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists/${listId}`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return { success: true, list: data.list };
+      return { success: false, error: data.error || "Failed to rename list" };
+    } catch (e: any) {
+      return { success: false, error: e.message || "Network error" };
+    }
+  },
+
+  async deleteList(listId: string, authToken?: string | null): Promise<boolean> {
+    if (!authToken) return false;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists/${listId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async upsertListItem(
+    listId: string,
+    productId: string,
+    qtyMilli: number,
+    authToken?: string | null
+  ): Promise<boolean> {
+    if (!authToken) return false;
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists/${listId}/items`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ productId, qtyMilli }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async removeListItem(
+    listId: string,
+    productId: string,
+    authToken?: string | null
+  ): Promise<boolean> {
+    if (!authToken) return false;
+    try {
+      const res = await fetchWithTimeout(
+        `${API_BASE_URL}/api/user/lists/${listId}/items?productId=${encodeURIComponent(productId)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${authToken}` },
+        }
+      );
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async addListToCart(
+    listId: string,
+    authToken?: string | null
+  ): Promise<{
+    success: boolean;
+    added: Array<{ product: Product; qtyMilli: number; quantity: number }>;
+    skipped: Array<{ productId: string; name: string; reason: string }>;
+    error?: string;
+  }> {
+    if (!authToken) return { success: false, added: [], skipped: [], error: "Sign in required" };
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/lists/${listId}/to-cart`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        return { success: true, added: data.added ?? [], skipped: data.skipped ?? [] };
+      }
+      return { success: false, added: [], skipped: [], error: data.error || "Failed to add list" };
+    } catch (e: any) {
+      return { success: false, added: [], skipped: [], error: e.message || "Network error" };
     }
   },
 

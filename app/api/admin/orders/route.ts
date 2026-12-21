@@ -30,6 +30,7 @@ export async function GET(request: NextRequest) {
       include: {
         items: true,
         statusHistory: { orderBy: { at: "asc" } },
+        deliverySlot: { select: { id: true, date: true, startTime: true, endTime: true } },
       },
       orderBy: { createdAt: "desc" },
       take: limit + 1,
@@ -68,6 +69,15 @@ export async function GET(request: NextRequest) {
         createdAt: o.createdAt.toISOString(),
         deliveredAt: o.deliveredAt ? o.deliveredAt.toISOString() : undefined,
         printedAt: o.printedAt ? o.printedAt.toISOString() : undefined,
+        deliverySlotId: o.deliverySlotId ?? null,
+        deliverySlot: o.deliverySlot
+          ? {
+              id: o.deliverySlot.id,
+              date: o.deliverySlot.date.toISOString().slice(0, 10),
+              startTime: o.deliverySlot.startTime,
+              endTime: o.deliverySlot.endTime,
+            }
+          : null,
         items: o.items.map((i) => ({
           productId: i.productId || i.id,
           name: i.name,

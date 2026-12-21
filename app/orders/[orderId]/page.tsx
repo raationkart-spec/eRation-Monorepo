@@ -14,7 +14,7 @@ import {
 import { useHydrated } from "@/lib/useHydrated";
 import { Skel } from "@/components/skeletons";
 import type { OrderStatus } from "@/lib/types";
-import { Check, Phone, XCircle } from "lucide-react";
+import { Check, Phone, XCircle, Share2, BookmarkPlus } from "lucide-react";
 
 const TIMELINE: OrderStatus[] = [
   "PLACED",
@@ -332,6 +332,44 @@ function OrderDetail({ orderId }: { orderId: string }) {
             </div>
           </div>
         </section>
+
+        {/* Share on WhatsApp & Save as List */}
+        <div className="flex flex-wrap gap-2.5 pt-1">
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(
+              `Order #${order.orderNumber} (${ORDER_STATUS_LABEL[order.status]})\n` +
+                order.items
+                  .map((i) => `• ${i.name} × ${i.quantity} = ${formatMoney(i.subtotal)}`)
+                  .join("\n") +
+                `\nTotal: ${formatMoney(order.total)}`
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 py-3 text-xs font-extrabold text-emerald-700 shadow-xs hover:bg-emerald-100"
+          >
+            <Share2 size={15} /> Share on WhatsApp
+          </a>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const res = await fetch("/api/user/lists", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ orderId: order.id }),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || "Sign in to save as list");
+                show(`Saved "${data.list.name}" to My Lists`);
+              } catch (err: any) {
+                show(err.message || "Could not save list");
+              }
+            }}
+            className="flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-full border border-orange-200 bg-orange-50 py-3 text-xs font-extrabold text-orange-700 shadow-xs hover:bg-orange-100"
+          >
+            <BookmarkPlus size={15} /> Save as Kirana List
+          </button>
+        </div>
 
         {/* Cancel Order Action Button - Properly Padded & Prominent */}
         {order.status === "PLACED" && (

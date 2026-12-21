@@ -1,7 +1,8 @@
 import React from "react";
-import { View, Text, StyleSheet, FlatList } from "react-native";
+import { View, Text, StyleSheet, FlatList, TouchableOpacity } from "react-native";
+import { useRouter } from "expo-router";
 import { Image } from "expo-image";
-import { RotateCcw, ShoppingBag } from "lucide-react-native";
+import { RotateCcw, ShoppingBag, ListChecks } from "lucide-react-native";
 import type { Product } from "../lib/types";
 import { formatMoney } from "../lib/format";
 import { SEMART_COLORS, RADII, SPACING, SHADOWS, TABULAR_NUMS } from "../lib/theme";
@@ -12,6 +13,7 @@ interface BuyItAgainProps {
 }
 
 export function BuyItAgain({ products }: BuyItAgainProps) {
+  const router = useRouter();
   if (!products || products.length === 0) return null;
 
   return (
@@ -21,7 +23,13 @@ export function BuyItAgain({ products }: BuyItAgainProps) {
           <RotateCcw size={16} color={SEMART_COLORS.orange} />
           <Text style={styles.title}>Buy It Again</Text>
         </View>
-        <Text style={styles.subtitle}>Daily Essentials</Text>
+        <TouchableOpacity
+          onPress={() => router.push("/lists" as any)}
+          style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+        >
+          <ListChecks size={13} color={SEMART_COLORS.orangeDark} />
+          <Text style={styles.subtitle}>My Lists →</Text>
+        </TouchableOpacity>
       </View>
 
       <FlatList

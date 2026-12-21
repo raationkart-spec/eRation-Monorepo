@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, MapPin, CreditCard, Ban, RotateCcw, Phone } from "lucide-react-native";
+import { ArrowLeft, MapPin, CreditCard, Ban, RotateCcw, Phone, Share2, ListChecks } from "lucide-react-native";
 
 import { useShopStore } from "../../store/useShopStore";
 import { useAuthStore } from "../../store/useAuthStore";
@@ -338,6 +338,45 @@ export default function OrderDetailsScreen() {
           >
             <Phone size={16} color={SEMART_COLORS.orange} />
             <Text style={styles.callStoreBtnText}>CALL STORE</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Share on WhatsApp & Save as List */}
+        <View style={styles.actionRow}>
+          <TouchableOpacity
+            style={styles.callStoreBtn}
+            onPress={() => {
+              const summary =
+                `Order #${order.orderNumber} (${statusConfig.label})\n` +
+                (order.items || [])
+                  .map((i) => `• ${i.name} × ${i.quantity} = ${formatMoney(i.subtotal)}`)
+                  .join("\n") +
+                `\nTotal: ${formatMoney(order.total)}`;
+              Linking.openURL(`https://wa.me/?text=${encodeURIComponent(summary)}`).catch(() =>
+                setToastMessage("Could not open WhatsApp")
+              );
+            }}
+            activeOpacity={0.85}
+          >
+            <Share2 size={15} color={SEMART_COLORS.orange} />
+            <Text style={styles.callStoreBtnText}>SHARE ON WHATSAPP</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.callStoreBtn}
+            onPress={async () => {
+              const res = await api.createList({ orderId: order.id }, authToken);
+              if (res.success) {
+                setToastMessage(`Saved "${res.list?.name}" to My Lists`);
+                router.push("/lists" as any);
+              } else {
+                setToastMessage(res.error || "Could not save list");
+              }
+            }}
+            activeOpacity={0.85}
+          >
+            <ListChecks size={15} color={SEMART_COLORS.orange} />
+            <Text style={styles.callStoreBtnText}>SAVE AS LIST</Text>
           </TouchableOpacity>
         </View>
 

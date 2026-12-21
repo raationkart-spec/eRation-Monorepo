@@ -153,6 +153,7 @@ export default function AdminOrders() {
                   <th className="px-4 py-3">Total Amount</th>
                   <th className="px-4 py-3">Payment</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Slot</th>
                   <th className="px-4 py-3">Order Date</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
@@ -189,6 +190,11 @@ export default function AdminOrders() {
                     </td>
                     <td className="px-4 py-3">
                       <OrderStatusBadge status={o.status} />
+                    </td>
+                    <td className="px-4 py-3 text-2xs text-slate-600 font-semibold tabular-nums">
+                      {o.deliverySlot
+                        ? `${String(o.deliverySlot.date).slice(0, 10)} ${o.deliverySlot.startTime}–${o.deliverySlot.endTime}`
+                        : "ASAP"}
                     </td>
                     <td className="px-4 py-3 text-2xs text-slate-500 font-semibold">
                       {formatDate(o.createdAt)}

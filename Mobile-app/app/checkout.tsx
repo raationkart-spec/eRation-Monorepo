@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, MapPin, CreditCard, ShieldCheck, Check, Plus } from "lucide-react-native";
+import { ArrowLeft, MapPin, CreditCard, ShieldCheck, Check, Plus, Clock } from "lucide-react-native";
 
 import { useCartStore } from "../store/useCartStore";
 import { useShopStore } from "../store/useShopStore";
@@ -25,7 +25,7 @@ import { Toast } from "../components/Toast";
 import { api } from "../lib/api";
 import { formatMoney } from "../lib/format";
 import { SEMART_COLORS, TABULAR_NUMS, SHADOWS } from "../lib/theme";
-import type { Product, PaymentMethod, Order, Address } from "../lib/types";
+import type { Product, PaymentMethod, Order, Address, DeliverySlot } from "../lib/types";
 
 export default function CheckoutScreen() {
   const router = useRouter();
@@ -65,6 +65,8 @@ export default function CheckoutScreen() {
   const [formLabel, setFormLabel] = useState("Home");
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
+  const [deliverySlots, setDeliverySlots] = useState<DeliverySlot[]>([]);
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [placing, setPlacing] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -87,12 +89,14 @@ export default function CheckoutScreen() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [prodsRes, serverTokens, cfg] = await Promise.all([
+        const [prodsRes, serverTokens, cfg, slotsRes] = await Promise.all([
           api.getProducts(),
           api.getTokenBalance(authToken),
           api.getConfig(),
+          api.getDeliverySlots(),
         ]);
         setProducts(prodsRes);
+        setDeliverySlots(slotsRes);
         syncStockLimits(prodsRes);
         if (typeof serverTokens === "number" && serverTokens > 0) {
           setTokenBalance(serverTokens);
@@ -309,6 +313,7 @@ export default function CheckoutScreen() {
           ...orderPayload,
           tokensToRedeem: tokensApplied,
           idempotencyKey: checkoutIdempotencyKey,
+          slotId: selectedSlotId,
         },
         authToken
       );
@@ -477,6 +482,64 @@ export default function CheckoutScreen() {
               ) : null}
             </View>
           )}
+        </View>
+
+        {/* Delivery Slot Card */}
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Clock size={18} color={SEMART_COLORS.orange} />
+            <Text style={styles.cardTitle}>Delivery Slot</Text>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            <TouchableOpacity
+              onPress={() => setSelectedSlotId(null)}
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: selectedSlotId === null ? SEMART_COLORS.orange : "#e2e8f0",
+                backgroundColor: selectedSlotId === null ? SEMART_COLORS.orangeSoftBg : "#fff",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "800",
+                  color: selectedSlotId === null ? SEMART_COLORS.orange : "#334155",
+                }}
+              >
+                ⚡ ASAP (10-15 min)
+              </Text>
+            </TouchableOpacity>
+            {deliverySlots.map((slot) => {
+              const active = selectedSlotId === slot.id;
+              return (
+                <TouchableOpacity
+                  key={slot.id}
+                  onPress={() => setSelectedSlotId(slot.id)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: active ? SEMART_COLORS.orange : "#e2e8f0",
+                    backgroundColor: active ? SEMART_COLORS.orangeSoftBg : "#fff",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "800",
+                      color: active ? SEMART_COLORS.orange : "#334155",
+                    }}
+                  >
+                    {slot.date} · {slot.startTime}-{slot.endTime}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {/* Payment Method Card */}

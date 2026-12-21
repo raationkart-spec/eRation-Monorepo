@@ -182,6 +182,40 @@ export interface Order {
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
+  deliverySlotId?: string | null;
+  deliverySlot?: {
+    id: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+  } | null;
+}
+
+export interface DeliverySlot {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  capacity: number;
+  bookedCount: number;
+  availableCount: number;
+  isActive: boolean;
+}
+
+export interface SavedListItem {
+  id: string;
+  listId: string;
+  productId: string;
+  qtyMilli: number;
+  product: Product | null;
+}
+
+export interface SavedList {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  items: SavedListItem[];
+  updatedAt: string;
 }
 
 export interface User {

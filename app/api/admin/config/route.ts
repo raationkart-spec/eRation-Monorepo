@@ -15,6 +15,7 @@ export async function PUT(request: NextRequest) {
       minOrderValue,
       storeName,
       isStoreOpen,
+      posLoyaltyEnabled,
       pincodesToAdd,
       pincodeToRemove,
     } = body;
@@ -27,6 +28,7 @@ export async function PUT(request: NextRequest) {
         ...(minOrderValue !== undefined && { minOrderValue: Number(minOrderValue) }),
         ...(storeName && { storeName }),
         ...(isStoreOpen !== undefined && { isStoreOpen: Boolean(isStoreOpen) }),
+        ...(posLoyaltyEnabled !== undefined && { posLoyaltyEnabled: Boolean(posLoyaltyEnabled) }),
       },
       create: {
         id: "default",
@@ -35,6 +37,7 @@ export async function PUT(request: NextRequest) {
         minOrderValue: Number(minOrderValue || 9900),
         storeName: storeName || "Semart",
         isStoreOpen: isStoreOpen !== undefined ? Boolean(isStoreOpen) : true,
+        posLoyaltyEnabled: posLoyaltyEnabled !== undefined ? Boolean(posLoyaltyEnabled) : false,
       },
     });
 

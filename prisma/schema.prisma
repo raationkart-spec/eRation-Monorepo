@@ -87,6 +87,7 @@ model User {
   stockAuditsCreated StockAudit[]         @relation("StockAuditCreatedBy")
   stockAuditsApplied StockAudit[]         @relation("StockAuditAppliedBy")
   stockAuditLines    StockAuditLine[]     @relation("StockAuditLineCountedBy")
+  shoppingLists      ShoppingList[]
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 }
@@ -187,6 +188,7 @@ model Product {
   bundleItems          BundleItem[]
   stockMovements       StockMovement[]
   stockAuditLines      StockAuditLine[]
+  shoppingListItems    ShoppingListItem[]
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -313,6 +315,8 @@ model Order {
   payments        Payment[]
   idempotency     IdempotencyKey?
   delivery        DeliveryAssignment?
+  deliverySlotId  String?
+  deliverySlot    DeliverySlot?        @relation(fields: [deliverySlotId], references: [id], onDelete: SetNull)
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
   deliveredAt     DateTime?
@@ -328,6 +332,7 @@ model Order {
   @@index([terminalId])
   @@index([cashierId])
   @@index([originalOrderId])
+  @@index([deliverySlotId])
 }
 
 model OrderItem {
@@ -403,6 +408,8 @@ model StoreConfig {
   posMaxDiscountPercent         Int          @default(20)
   shortChangeMaxWriteOff        Int          @default(500)
   posReturnWindowDays           Int          @default(7)
+  posLoyaltyEnabled             Boolean      @default(false)
+  deliverySlotTemplate          Json?
   updatedAt                     DateTime     @updatedAt
 }
 
@@ -989,4 +996,47 @@ model DeliveryAssignment {
 
   @@index([riderId, deliveredAt])
   @@index([depositShiftId])
+}
+
+model ShoppingList {
+  id        String             @id @default(cuid())
+  userId    String
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  isDefault Boolean            @default(false)
+  items     ShoppingListItem[]
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@index([userId])
+}
+
+model ShoppingListItem {
+  id        String       @id @default(cuid())
+  listId    String
+  list      ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  qtyMilli  Int
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([listId, productId])
+  @@index([productId])
+}
+
+model DeliverySlot {
+  id          String   @id @default(cuid())
+  date        DateTime @db.Date
+  startTime   String
+  endTime     String
+  capacity    Int      @default(10)
+  bookedCount Int      @default(0)
+  isActive    Boolean  @default(true)
+  orders      Order[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([date, startTime, endTime])
+  @@index([date, isActive])
 }
