@@ -27,6 +27,7 @@ vi.mock("@/lib/db", () => {
       create: vi.fn(),
       update: vi.fn(),
     },
+    user: { findUnique: vi.fn() },
     category: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
@@ -45,6 +46,12 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetRateLimit();
+    // assertAuthorizedRoles re-reads the user (role, isActive) from the DB: mirror whatever session the test mocks.
+    vi.mocked(db.user.findUnique).mockImplementation((async ({ where }: any) => {
+      const session: any = await (auth as any)();
+      const u = session?.user;
+      return u && u.id === where.id ? { ...u, isActive: true, permissions: [] } : null;
+    }) as any);
   });
 
   describe("POST /api/admin/inventory/import/preview", () => {
@@ -62,7 +69,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       const res = await previewHandler(req);
       expect(res.status).toBe(401);
       const data = await res.json();
-      expect(data.error).toContain("Unauthorized");
+      expect(data.error).toMatch(/Unauthorized|Authentication required/);
     });
 
     it("rejects non-admin requests with 403", async () => {
@@ -98,7 +105,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       const res = await commitHandler(req);
       expect(res.status).toBe(401);
       const data = await res.json();
-      expect(data.error).toContain("Unauthorized");
+      expect(data.error).toMatch(/Unauthorized|Authentication required/);
     });
 
     it("rejects non-admin requests with 403", async () => {
@@ -160,7 +167,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       });
       expect(res.status).toBe(401);
       const data = await res.json();
-      expect(data.error).toContain("Unauthorized");
+      expect(data.error).toMatch(/Unauthorized|Authentication required/);
     });
 
     it("rejects non-admin requests with 403", async () => {
@@ -222,7 +229,7 @@ describe("API Server-Side Authorization Gates & Workflows", () => {
       });
       expect(res.status).toBe(401);
       const data = await res.json();
-      expect(data.error).toContain("Unauthorized");
+      expect(data.error).toMatch(/Unauthorized|Authentication required/);
     });
 
     it("allows authenticated CUSTOMER read-only lookup with sanitized fields", async () => {

@@ -41,6 +41,7 @@ export async function POST(request: NextRequest) {
       expiresAt,
       usageLimit,
       isActive = true,
+      isPublic = false,
     } = body;
 
     if (!code || !discountType || !discountValue) {
@@ -58,6 +59,7 @@ export async function POST(request: NextRequest) {
         expiresAt: expiresAt ? new Date(expiresAt) : null,
         usageLimit: usageLimit != null ? Number(usageLimit) : null,
         isActive: Boolean(isActive),
+        isPublic: Boolean(isPublic),
       },
     });
 

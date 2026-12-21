@@ -36,6 +36,7 @@ import { useAuth, useCatalog } from "@/lib/store";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNewOrderAlerts } from "@/lib/useNewOrderAlerts";
 import { AdminDashboardSkeleton } from "@/components/skeletons";
+import StoreOpenToggle from "@/components/admin/StoreOpenToggle";
 
 const getNavForRole = (userRole?: string) => {
   if (userRole === "CASHIER") {
@@ -260,6 +261,7 @@ export default function AdminLayout({
           </div>
 
           <div className="flex items-center gap-3">
+            {role === "ADMIN" && <StoreOpenToggle />}
             <span className="rounded-full bg-slate-100 px-3 py-1 text-2xs font-extrabold text-slate-600">
               Desktop Console v2.0
             </span>

@@ -59,6 +59,7 @@ export default function AdminDiscountsPage() {
     minOrderValue: "",
     maxDiscount: "",
     usageLimit: "",
+    isPublic: false,
   });
 
   if (!hydrated || loading) return <div className="p-6">Loading discounts...</div>;
@@ -73,6 +74,7 @@ export default function AdminDiscountsPage() {
       minOrderValue: "0",
       maxDiscount: "",
       usageLimit: "",
+      isPublic: false,
     });
     setShowModal(true);
   };
@@ -102,6 +104,7 @@ export default function AdminDiscountsPage() {
         ? Math.round(parseFloat(form.maxDiscount) * 100)
         : null,
       usageLimit: form.usageLimit ? parseInt(form.usageLimit) : null,
+      isPublic: form.isPublic,
     };
 
     try {
@@ -410,6 +413,14 @@ export default function AdminDiscountsPage() {
                   </div>
                 )}
               </div>
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={form.isPublic}
+                  onChange={(e) => setForm({ ...form, isPublic: e.target.checked })}
+                />
+                Show this code publicly in the app (otherwise share it manually)
+              </label>
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">

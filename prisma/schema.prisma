@@ -435,6 +435,8 @@ model Coupon {
   usageLimit    Int?
   usedCount     Int          @default(0)
   isActive      Boolean      @default(true)
+  /// Listed on the public GET /api/coupons. Default false: codes stay private unless flagged.
+  isPublic      Boolean      @default(false)
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 }

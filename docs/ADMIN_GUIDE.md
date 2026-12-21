@@ -73,7 +73,7 @@ flowchart LR
 ### F. Store Configuration (`/admin/settings`)
 - **Delivery Fee Policies**: Update standard delivery fee (default: ₹39), free delivery threshold (default: ₹399), and platform fee (default: ₹2).
 - **Serviceable Pincodes**: Maintain delivery territory (default Siliguri pincodes: `734001`, `734003`, `734004`, `734005`, `734006`, `734008`).
-- **Store Status**: Toggle store open/closed.
+- **Store Status**: ADMIN-only switch in the header (with confirmation) to open/close the store for online orders. POS billing is unaffected.
 
 ---
 

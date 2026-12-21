@@ -1,3 +1,4 @@
+import { limitPublicCatalog } from "@/lib/publicRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -30,6 +31,8 @@ function parseLimit(raw: string | null): number {
 }
 
 export async function GET(request: NextRequest) {
+  const limited = await limitPublicCatalog();
+  if (limited) return limited;
   try {
     const { searchParams } = new URL(request.url);
     const idsParam = searchParams.get("ids")?.trim() || "";

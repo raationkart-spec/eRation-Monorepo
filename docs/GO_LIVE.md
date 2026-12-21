@@ -2,7 +2,7 @@
 
 A step-by-step checklist for the owner (and whoever helps with IT). Tick each box in order. Nothing here needs GST setup: the store's CA handles GST, the app only gives them clean Excel exports.
 
-Related docs: [RUNBOOK.md](./RUNBOOK.md) (backups, restore, incidents) · [DEPLOY_NOTES.md](./DEPLOY_NOTES.md) (migration details) · [POS_API.md](./POS_API.md) · [LOAD_TEST.md](./LOAD_TEST.md) · [SECURITY.md](./SECURITY.md) · [POS_CHEATSHEET.md](./POS_CHEATSHEET.md) (cashier keyboard sheet, may not exist yet; print it before training day).
+Related docs: [RUNBOOK.md](./RUNBOOK.md) (backups, restore, incidents) · [DEPLOY_NOTES.md](./DEPLOY_NOTES.md) (migration details) · [POS_API.md](./POS_API.md) · [LOAD_TEST.md](./LOAD_TEST.md) · [SECURITY.md](./SECURITY.md) · [POS_CHEATSHEET.md](./POS_CHEATSHEET.md) (cashier keyboard sheet; print it before training day).
 
 **Suggested calendar**
 
@@ -55,7 +55,7 @@ Pre-window (T-1 day):
 
 In the window, in this exact order:
 
-1. [ ] **Stop writes.** Close the store to online orders: `PUT /api/admin/config` with `{"isStoreOpen":false}` as admin (there is no toggle button yet; the admin header only displays the state). Online checkout then answers 503. Tell cashiers to close the POS app (terminals queue offline sales and sync after, per RUNBOOK). Confirm no open shift is mid-sale.
+1. [ ] **Stop writes.** Close the store to online orders: as an ADMIN, click the **Store open** switch in the admin header and confirm (it calls `PUT /api/admin/config {isStoreOpen:false}`; managers do not see the switch). The header then shows "Store Closed" and online checkout answers 503. Tell cashiers to close the POS app (terminals queue offline sales and sync after, per RUNBOOK). Confirm no open shift is mid-sale.
 2. [ ] **Snapshot.** Neon console → create branch `pre-cutover-YYYYMMDD-HHMM` from production main (this is your instant restore point; PITR also covers it). Note the timestamp.
 3. [ ] **Migrate the production database** (direct URL, not the pooled one):
    ```bash
@@ -71,7 +71,7 @@ In the window, in this exact order:
    - [ ] `npx tsx scripts/reconcile.ts` (with production `DIRECT_URL`) prints `No ledger drift found.` (or only the drift you accepted in 1A).
    - [ ] Admin → Products shows stock in whole units as before (e.g. 24, not 24000).
    - [ ] One POS sale + one return + shift report on a paired terminal; run reconcile again.
-6. [ ] **Reopen** the store: `PUT /api/admin/config` with `{"isStoreOpen":true}`. Watch Sentry and Vercel logs for 30 minutes.
+6. [ ] **Reopen** the store with the same header switch. Watch Sentry and Vercel logs for 30 minutes.
 
 ### 1C. Rollback
 
@@ -165,18 +165,12 @@ Uses the bulk party import (`POST /api/admin/parties/import`). Parties are creat
   - opening balance in **rupees**: `Opening Balance` / `Balance` / `Receivable Balance`; for what *you owe*: negative number, a `Payable Balance` column, or `Balance Type` = `To Pay`
   - optional: `Type` (Customer/Supplier/Both; defaults to Customer, or Supplier when you owe them), `Address`, `Credit Limit`
 - [ ] Sign convention: **positive = party owes you** (to collect). Negative / "To Pay" = you owe them.
-- [ ] Preview (nothing is saved), signed in as admin in the browser, from a terminal with the session cookie, or ask the developer:
-  ```bash
-  curl -s -X POST https://<domain>/api/admin/parties/import \
-    -H "Cookie: <admin session cookie>" \
-    -F mode=preview -F "file=@parties.xlsx" | jq '.summary, (.rows[] | select(.status!="new"))'
-  ```
-  `summary.toReceive` and `summary.toPay` (paise) must equal Vyapar's receivable/payable totals. Rows with `status: "error"` (bad phone, bad amount, duplicate phone in file) are skipped; fix the sheet and re-preview.
-- [ ] Commit: same command with `-F mode=commit`. Existing parties (same phone, or same name without phone) are skipped, so re-running is safe. Response: `{created, skipped, invalid, failures[]}`.
+- [ ] Sign in as admin or manager → **Parties** (`/admin/parties`) → **Import Excel** → choose the `.xlsx`. The page shows a preview (nothing is saved yet): counts of new / already-existing / error rows and the totals **To receive** and **To pay**, which must equal Vyapar's receivable/payable totals. Use the "Errors & duplicates" tab to see problem rows (bad phone, bad amount, duplicate phone in the file); they are skipped, so fix the sheet and choose the file again to re-preview.
+- [ ] Click **Import N parties** to commit. Existing parties (same phone, or same name without phone) are skipped, so re-running is safe. The result line shows created / skipped / invalid counts and any per-row failures.
 - [ ] Verify: Admin → Parties totals "To receive" / "To pay" match Vyapar; reconcile shows no `party` drift.
 - [ ] Customers with an app account are auto-linked by phone, so their khata appears under their account.
 
-Tip: the UI for party import is not wired into the Parties page yet; the endpoint is the supported path.
+The UI calls `POST /api/admin/parties/import` (`mode=preview`, then `mode=commit`); scripts can use the same endpoint.
 
 ---
 

@@ -1,3 +1,4 @@
+import { limitPublicCatalog } from "@/lib/publicRateLimit";
 import { publicProductOmit, withLegacyStockThreshold } from "@/lib/inventory/quantity";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
@@ -7,6 +8,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  const limited = await limitPublicCatalog();
+  if (limited) return limited;
   try {
     const { slug } = await params;
     const data = await cachedCatalogQuery(["api-product-slug", slug], async () => {

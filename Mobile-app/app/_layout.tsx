@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import * as Notifications from "expo-notifications";
 import { useAuthStore } from "../store/useAuthStore";
+import { useShopStore } from "../store/useShopStore";
 import { FloatingCartBar } from "../components/FloatingCartBar";
 import { OtaUpdateBanner } from "../components/OtaUpdateBanner";
 import { AnimatedSplash } from "../components/AnimatedSplash";
@@ -66,6 +67,12 @@ function RootLayout() {
   const router = useRouter();
   const [showSplash, setShowSplash] = useState(true);
   const lastNotificationResponse = Notifications.useLastNotificationResponse();
+  const authToken = useAuthStore((s) => s.authToken);
+
+  // Keep saved addresses in sync with the account whenever a session token is available.
+  useEffect(() => {
+    if (authToken) void useShopStore.getState().syncAddresses();
+  }, [authToken]);
 
   useEffect(() => {
     void ensureOrderNotificationChannel();
