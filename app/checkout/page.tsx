@@ -65,6 +65,7 @@ export default function CheckoutPage() {
   >([]);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [slotError, setSlotError] = useState<string>("");
+  const [checkoutError, setCheckoutError] = useState<string>("");
 
   const storeAddresses = (Array.isArray(addresses) ? addresses : [])
     .filter((a): a is Address => Boolean(a && typeof a === "object" && a.id && a.pincode));
@@ -184,6 +185,8 @@ export default function CheckoutPage() {
 
   const placeOrder = () => {
     const targetAddress = selected || seedAddress;
+    setCheckoutError("");
+    setSlotError("");
     setPlacing(true);
     const order: Order = {
       id: "ord_" + Date.now(),
@@ -270,12 +273,18 @@ export default function CheckoutPage() {
       .then(async (res) => {
         if (res.ok) {
           setSlotError("");
-          const data = await res.json();
-          const dbOrder = data.order;
+          setCheckoutError("");
+          const data = await res.json().catch(() => null);
+          const dbOrder = data?.order;
+          if (!dbOrder?.id) {
+            setCheckoutError(data?.error || "Server did not return an order ID. Please try again.");
+            setPlacing(false);
+            return;
+          }
           const formatted: Order = {
             id: dbOrder.id,
             orderNumber: dbOrder.orderNumber,
-            items: dbOrder.items.map((i: any) => ({
+            items: (dbOrder.items ?? []).map((i: any) => ({
               productId: i.productId || i.id,
               name: i.name,
               unit: i.unit,
@@ -317,26 +326,39 @@ export default function CheckoutPage() {
           router.replace(`/orders/${formatted.id}?placed=true&earned=${earned}`);
         } else {
           const errData = await res.json().catch(() => ({}));
-          if (res.status === 409) {
-            setSlotError(errData.error || "Selected delivery slot is full or unavailable.");
-            setPlacing(false);
+          if (res.status === 400 || res.status === 409) {
             setCheckoutIdempotencyKey(`web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
-            fetch("/api/delivery-slots")
-              .then((r) => (r.ok ? r.json() : null))
-              .then((d) => { if (Array.isArray(d?.slots)) setDeliverySlots(d.slots); })
-              .catch(() => {});
-            return;
           }
-          addOrder(order);
-          setAppliedCoupon(null);
-          clearCart();
-          router.replace(`/orders/${order.id}?placed=true`);
+          if (res.status === 409) {
+            if (typeof errData.productId === "string" && errData.productId) {
+              const outItem = lines.find((l) => l.product.id === errData.productId)?.product.name;
+              const serverMsg = typeof errData.error === "string" ? errData.error : "";
+              const stockMsg = outItem
+                ? serverMsg && serverMsg.toLowerCase().includes(outItem.toLowerCase())
+                  ? serverMsg
+                  : `Insufficient stock for ${outItem}.${serverMsg ? ` ${serverMsg}` : ""}`
+                : serverMsg || "Insufficient stock for one or more items in your cart.";
+              setCheckoutError(stockMsg);
+            } else if (typeof errData.error === "string" && /slot/i.test(errData.error)) {
+              setSlotError(errData.error);
+              setCheckoutError(errData.error);
+              fetch("/api/delivery-slots")
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => { if (Array.isArray(d?.slots)) setDeliverySlots(d.slots); })
+                .catch(() => {});
+            } else {
+              const msg = errData.error || "Could not place order. Please review your cart and try again.";
+              setCheckoutError(msg);
+            }
+          } else {
+            setCheckoutError(errData.error || "Failed to place order. Please try again.");
+          }
+          setPlacing(false);
         }
       })
       .catch(() => {
-        addOrder(order);
-        clearCart();
-        router.replace(`/orders/${order.id}?placed=true`);
+        setCheckoutError("Network error while placing your order. Your cart is safe — please try again.");
+        setPlacing(false);
       });
   };
 
@@ -637,7 +659,12 @@ export default function CheckoutPage() {
       </div>
 
       {/* Fixed Place Order Bar matching Stitch */}
-      <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-2xl border-t border-slate-200 bg-white/95 p-4 shadow-[0_-8px_20px_-6px_rgba(0,0,0,0.1)] backdrop-blur-lg rounded-t-2xl">
+      <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-2xl border-t border-slate-200 bg-white/95 p-4 shadow-[0_-8px_20px_-6px_rgba(0,0,0,0.1)] backdrop-blur-lg rounded-t-2xl space-y-2">
+        {checkoutError && (
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+            {checkoutError}
+          </p>
+        )}
         <button
           disabled={placing}
           onClick={placeOrder}

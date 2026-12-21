@@ -161,11 +161,16 @@ export async function recordRiderDeposit(riderId: string, amount: number, actorI
       throw new FulfilmentError(`Rider only owes ${(pending / 100).toFixed(2)}; cannot accept ${(amount / 100).toFixed(2)}`, 409, "OVER_DEPOSIT");
     }
 
-    let shift = shiftId
-      ? await tx.shift.findFirst({ where: { id: shiftId, status: "OPEN" }, select: { id: true } })
-      : await tx.shift.findFirst({ where: { status: "OPEN", cashierId: actorId }, orderBy: { openedAt: "desc" }, select: { id: true } });
-    if (!shift && !shiftId) shift = await tx.shift.findFirst({ where: { status: "OPEN" }, orderBy: { openedAt: "desc" }, select: { id: true } });
+    const actor = await tx.user.findUnique({ where: { id: actorId }, select: { role: true } });
+    const isAdminOrManager = actor?.role === "ADMIN" || actor?.role === "MANAGER";
+
+    const shift = shiftId
+      ? await tx.shift.findFirst({ where: { id: shiftId, status: "OPEN" }, select: { id: true, cashierId: true } })
+      : await tx.shift.findFirst({ where: { status: "OPEN", cashierId: actorId }, orderBy: { openedAt: "desc" }, select: { id: true, cashierId: true } });
     if (shiftId && !shift) throw new FulfilmentError("That shift is not open", 409);
+    if (shift && shift.cashierId !== actorId && !isAdminOrManager) {
+      throw new FulfilmentError("Cannot deposit into another cashier's shift", 403);
+    }
 
     const entry = await postCash(tx, {
       account: "CASH_DRAWER", direction: "IN", type: "RIDER_COD_DEPOSIT", amount, paidTo: rider.name ?? undefined,

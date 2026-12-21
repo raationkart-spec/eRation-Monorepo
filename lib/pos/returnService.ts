@@ -117,7 +117,7 @@ export async function voidSale(actor: PosActor, orderId: string, reason: string,
   let approvedById: string | undefined;
   if (!hasPermission(actor, "pos.void")) {
     if (!approval) requirePermission(actor, "pos.void");
-    else approvedById = (await verifyStaffPin(approval.approverId, approval.pin, true)).user.id;
+    else approvedById = (await verifyStaffPin(approval.approverId, approval.pin, { managerOnly: true, actorId: actor.id })).user.id;
   }
   return posTransaction(async tx => {
     const sale = await tx.order.findFirst({

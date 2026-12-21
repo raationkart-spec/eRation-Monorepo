@@ -881,6 +881,7 @@ model TerminalInvoiceBlock {
   fy         String
   start      Int
   end        Int
+  createdAt  DateTime @default(now())
 
   @@id([terminalId, prefix, fy, start])
 }

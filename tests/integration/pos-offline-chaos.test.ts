@@ -381,7 +381,7 @@ describe.skipIf(!safe)("POS offline chaos & reconciliation on PostgreSQL", () =>
           idempotencyKey: randomUUID(),
           isOffline: true,
           offlineInvoiceNumber: "CH/26-27/000063",
-          createdAtClient: new Date(Date.now() - 30_000).toISOString(),
+          createdAtClient: new Date().toISOString(),
           lines: [{ productId: prodUnit, qtyMilli: 1000 }],
           payments: [{ method: "CASH", amount: 5000, tenderedAmount: 5000 }],
         },

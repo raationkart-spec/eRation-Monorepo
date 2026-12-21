@@ -325,7 +325,10 @@ describe.skipIf(!safe)("POS server on PostgreSQL", () => {
   it("locks the PIN after 5 failures and resets it when an admin changes the PIN", async () => {
     state.user = admin;
     const set = () => setPin(post({ pin: "1234" }), routeId(cashier.id));
-    const verify = (pin: string) => verifyPin(post({ userId: cashier.id, pin }));
+    const verify = async (pin: string) => {
+      state.user = cashier;
+      return verifyPin(post({ userId: cashier.id, pin }));
+    };
     expect((await set()).status).toBe(200);
     for (let i = 0; i < 4; i++) expect((await verify("9999")).status).toBe(403);
     expect((await verify("9999")).status).toBe(423);
@@ -333,6 +336,7 @@ describe.skipIf(!safe)("POS server on PostgreSQL", () => {
     const locked = await db.user.findUniqueOrThrow({ where: { id: cashier.id } });
     expect(locked.posPinFailures).toBe(5);
     expect(locked.posPinLockedUntil?.getTime()).toBeGreaterThan(Date.now() + 14 * 60 * 1000);
+    state.user = admin;
     expect((await set()).status).toBe(200);
     expect(await (await verify("1234")).json()).toMatchObject({ verified: true, user: { id: cashier.id } });
   });

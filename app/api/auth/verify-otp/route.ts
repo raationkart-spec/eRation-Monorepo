@@ -40,12 +40,31 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const safeUserSelect = {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      image: true,
+      role: true,
+    } as const;
+
     // Upsert user in database
-    let user = await db.user.findUnique({
+    const existing = await db.user.findUnique({
       where: { email: cleanEmail },
+      select: { ...safeUserSelect, emailVerified: true },
     });
 
-    if (!user) {
+    let user: {
+      id: string;
+      name: string | null;
+      email: string | null;
+      phone: string | null;
+      image: string | null;
+      role: string;
+    };
+
+    if (!existing) {
       user = await db.user.create({
         data: {
           email: cleanEmail,
@@ -53,12 +72,16 @@ export async function POST(request: NextRequest) {
           role: "CUSTOMER",
           emailVerified: new Date(),
         },
+        select: safeUserSelect,
       });
-    } else if (!user.emailVerified) {
+    } else if (!existing.emailVerified) {
       user = await db.user.update({
-        where: { id: user.id },
+        where: { id: existing.id },
         data: { emailVerified: new Date() },
+        select: safeUserSelect,
       });
+    } else {
+      user = existing;
     }
 
     const token = signMobileToken({
@@ -71,7 +94,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       token,
-      user,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        image: user.image,
+        role: user.role,
+      },
     });
   } catch (error) {
     logger.error({ err: error }, "POST /api/auth/verify-otp error");

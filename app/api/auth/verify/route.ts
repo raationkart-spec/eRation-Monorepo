@@ -45,7 +45,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let user = await db.user.findUnique({ where: { email: cleanEmail } });
+    const safeUserSelect = {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      image: true,
+      role: true,
+    } as const;
+
+    let user = await db.user.findUnique({
+      where: { email: cleanEmail },
+      select: safeUserSelect,
+    });
 
     if (!user) {
       user = await db.user.create({
@@ -54,10 +66,21 @@ export async function POST(request: NextRequest) {
           name: cleanEmail.split("@")[0],
           role: "CUSTOMER",
         },
+        select: safeUserSelect,
       });
     }
 
-    return NextResponse.json({ success: true, user });
+    return NextResponse.json({
+      success: true,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        image: user.image,
+        role: user.role,
+      },
+    });
   } catch (error) {
     logger.error({ err: error }, "POST /api/auth/verify (alias) error");
     return NextResponse.json(

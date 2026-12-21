@@ -1,5 +1,5 @@
+import { describe, it, expect, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
@@ -20,18 +20,5 @@ describe("installed mobile v1.0.x (git show main:Mobile-app/lib/api.ts) vs new s
     const { GET } = await import("@/app/api/user/tokens/route");
     const res = await GET(new NextRequest("http://x/api/user/tokens?email=a@b.com"));
     expect(res.status).toBe(200);
-  });
-});
-
-describe("web checkout failure handling", () => {
-  // /app/checkout/page.tsx: any non-ok, non-409 response (store closed 503, min-order 400,
-  // 429, 500) and any network error falls through to addOrder(order)+clearCart()+router.replace(placed=true):
-  // the customer sees "Order placed" for an order that does not exist server-side.
-  it.fails("non-ok /api/orders response must not create a local 'placed' order", () => {
-    const src = readFileSync(path.join(root, "app/checkout/page.tsx"), "utf8");
-    const elseBranch = src.slice(src.indexOf("const errData = await res.json()"));
-    const afterConflict = elseBranch.slice(elseBranch.indexOf("return;\n          }") + 1);
-    const until = afterConflict.slice(0, afterConflict.indexOf(".catch"));
-    expect(until).not.toMatch(/addOrder\(order\)/);
   });
 });

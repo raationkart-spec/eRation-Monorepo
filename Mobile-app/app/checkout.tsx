@@ -319,8 +319,8 @@ export default function CheckoutScreen() {
         authToken
       );
 
-      if (!res.success) {
-        if (res.status === 400 || res.status === 409) {
+      if (!res.success || !res.orderId) {
+        if (res.status === 400 || res.status === 409 || !res.orderId) {
           setCheckoutIdempotencyKey(
             `mob_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
           );
@@ -331,9 +331,7 @@ export default function CheckoutScreen() {
         return;
       }
 
-      if (res.orderId) {
-        serverOrderId = res.orderId;
-      }
+      serverOrderId = res.orderId;
       if (res.orderNumber) {
         serverOrderNumber = res.orderNumber;
       }
