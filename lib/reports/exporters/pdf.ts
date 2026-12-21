@@ -4,7 +4,8 @@ import { formatCell } from "../format";
 import type { ExportMeta } from "./xlsx";
 
 // Core PDF fonts have no ₹ glyph, so PDFs print "Rs." instead.
-const pdfCell = (v: unknown, c: ReportColumn) => formatCell(v, c.type, c.uom).replace(/₹/g, "Rs.");
+const pdfCell = (v: unknown, c: ReportColumn, uom?: string | null) =>
+  formatCell(v, c.type, uom ?? c.uom).replace(/₹/g, "Rs.");
 
 /** A4 landscape table PDF with store header, repeated column headers and page numbers. */
 export function toPdf(
@@ -49,7 +50,7 @@ export function toPdf(
       doc.font(header || bold ? "Helvetica-Bold" : "Helvetica").fontSize(8.5);
       let x = left;
       columns.forEach((c, i) => {
-        const text = header ? c.label : pdfCell(r?.[c.key], c);
+        const text = header ? c.label : pdfCell(r?.[c.key], c, r?.[`${c.key}Uom`] as string | undefined);
         const align = c.align ?? (c.type === "text" || c.type === "date" ? "left" : "right");
         doc.text(text, x + padX, y + 4, { width: colW[i] - padX * 2, align, lineBreak: false, ellipsis: true });
         x += colW[i];

@@ -25,7 +25,7 @@ const safe =
         orderNumber: `${tag}-${n}`, channel, status, customerName: "T", customerPhone: "9", addressLine: "x",
         subtotal: opts.subtotal, discount: opts.discount ?? 0, deliveryFee: 0, total: opts.total,
         createdAt: new Date(at),
-        items: { create: [{ productId: prodId, name: "Test Rice", unit: "1 kg", emoji: "x", price: opts.subtotal, mrp: opts.subtotal, quantity: 1, subtotal: opts.subtotal }] },
+        items: { create: [{ productId: prodId, name: "Test Rice", unit: "1 kg", emoji: "x", price: opts.subtotal, mrp: opts.subtotal, quantity: 1, qtyMilli: 1000, subtotal: opts.subtotal }] },
         payments: { create: (opts.pay ?? []).map((p) => ({ ...p, status: "COLLECTED" as const, paidAt: new Date(at) })) },
       },
     });
@@ -77,7 +77,7 @@ const safe =
     expect(cats).toHaveLength(1);
     expect(cats[0]).toMatchObject({ category: "Rpt Cat", qty: 3, bills: 3, revenue: 35000, share: 100 });
     const items = await itemSales.run(prisma, params(itemSales));
-    expect(items[0]).toMatchObject({ item: "Test Rice", qty: 3, revenue: 35000 });
+    expect(items[0]).toMatchObject({ item: "Test Rice", qty: 3000, profit: null, revenue: 35000 });
     const heat = await hourlyHeatmap.run(prisma, params(hourlyHeatmap));
     // 04:30Z = 10:00 IST Mon (2025-03-10 is a Monday); 18:29:59Z = 23:59 IST Mon; 18:30Z = 00:00 IST Tue
     const cell = (dow: number, hour: number) => heat.find((r) => r.dow === dow && r.hour === hour);

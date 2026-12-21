@@ -4,8 +4,10 @@ import { channelFilter, ts } from "../sql";
 import { channelFilterDef, channelSchema, type ChannelParams } from "./common";
 
 /**
- * P4-2-lite: item-wise sales.
- * TODO(P1-1): add cost / gross profit / margin % columns once OrderItem.costAtSale exists.
+ * P4-2: item-wise sales and gross profit.
+ * Quantity is summed in milli-units (loose items show "1.250 kg").
+ * Cost uses OrderItem.costAtSale (paise per base unit, snapshot of avgCost at sale time);
+ * lines sold before cost tracking have no cost and are excluded from cost/profit.
  */
 export const itemSales: ReportDefinition<ChannelParams> = {
   id: "item-sales",
@@ -17,18 +19,41 @@ export const itemSales: ReportDefinition<ChannelParams> = {
   columns: [
     { key: "item", label: "Item", type: "text" },
     { key: "unit", label: "Unit", type: "text" },
-    { key: "qty", label: "Qty sold", type: "int", total: "sum" },
+    { key: "qty", label: "Qty sold", type: "qty" },
     { key: "bills", label: "Bills", type: "int" },
     { key: "revenue", label: "Revenue", type: "money", total: "sum" },
+    { key: "cost", label: "Cost", type: "money", total: "sum" },
+    { key: "profit", label: "Gross profit", type: "money", total: "sum" },
+    {
+      key: "margin",
+      label: "Margin",
+      type: "pct",
+      total: (rows) => {
+        const rev = rows.reduce((a, r) => a + (r.cost === null ? 0 : Number(r.costedRevenue) || 0), 0);
+        const prof = rows.reduce((a, r) => a + (Number(r.profit) || 0), 0);
+        return rev > 0 ? (prof / rev) * 100 : 0;
+      },
+    },
   ],
   async run(db, p) {
     return db.$queryRaw<any[]>(Prisma.sql`
       SELECT MAX(oi.name) AS item, MAX(oi.unit) AS unit,
-        COALESCE(SUM(oi.quantity), 0)::float8 AS qty,
+        COALESCE(SUM(oi."qtyMilli"), 0)::float8 AS qty,
+        LOWER(MAX(p.uom::text)) AS "qtyUom",
         COUNT(DISTINCT oi."orderId")::int AS bills,
-        COALESCE(SUM(oi.subtotal), 0)::float8 AS revenue
+        COALESCE(SUM(oi.subtotal), 0)::float8 AS revenue,
+        ROUND(SUM(oi."costAtSale"::numeric * oi."qtyMilli" / 1000))::float8 AS cost,
+        SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL)::float8 AS "costedRevenue",
+        (SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL)
+          - ROUND(SUM(oi."costAtSale"::numeric * oi."qtyMilli" / 1000)))::float8 AS profit,
+        CASE WHEN SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL) > 0 THEN
+          ((SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL)
+            - SUM(oi."costAtSale"::numeric * oi."qtyMilli" / 1000)) * 100.0
+            / SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL))::float8
+        END AS margin
       FROM "OrderItem" oi
       JOIN "Order" o ON o.id = oi."orderId"
+      LEFT JOIN "Product" p ON p.id = oi."productId"
       WHERE o."createdAt" >= ${ts(p.start)} AND o."createdAt" < ${ts(p.endExclusive)}
         AND o.status <> 'CANCELLED'
         ${channelFilter(p.channel)}

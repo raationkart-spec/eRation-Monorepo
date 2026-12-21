@@ -190,7 +190,7 @@ function DataTable({ data }: { data: ReportResult }) {
             <tr key={i} className="hover:bg-orange-50/40">
               {data.columns.map((c) => (
                 <td key={c.key} className={`whitespace-nowrap border-b border-slate-100 px-3 py-2 text-slate-800 ${cls(align(c))}`}>
-                  {formatCell(r[c.key], c.type, c.uom)}
+                  {formatCell(r[c.key], c.type, (r[`${c.key}Uom`] as string | undefined) ?? c.uom)}
                 </td>
               ))}
             </tr>

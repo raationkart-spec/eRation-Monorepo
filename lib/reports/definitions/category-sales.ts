@@ -14,7 +14,7 @@ export const categorySales: ReportDefinition<ChannelParams> = {
   columns: [
     { key: "category", label: "Category", type: "text" },
     { key: "items", label: "Distinct items", type: "int" },
-    { key: "qty", label: "Qty sold", type: "int", total: "sum" },
+    { key: "qty", label: "Units sold", type: "int", total: "sum" },
     { key: "bills", label: "Bills", type: "int" },
     { key: "revenue", label: "Revenue", type: "money", total: "sum" },
     { key: "share", label: "Share", type: "pct", total: "sum" },
