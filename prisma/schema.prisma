@@ -67,6 +67,7 @@ model User {
   orders        Order[]
   paymentsRecorded Payment[]
   stockMovements StockMovement[]
+  orderStatusHistory OrderStatusHistory[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -286,7 +287,11 @@ model OrderStatusHistory {
   order   Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
   status  OrderStatus
   note    String?
+  actorId String?
+  actor   User?       @relation(fields: [actorId], references: [id], onDelete: SetNull)
   at      DateTime    @default(now())
+
+  @@index([actorId])
 }
 
 model StoreConfig {
@@ -355,6 +360,7 @@ model InventoryImport {
   missingCodeCount Int
   status           ImportStatus @default(COMMITTED)
   summary          Json
+  rollbackRows     Json?
   createdAt        DateTime     @default(now())
 
   @@index([fileHash])

@@ -129,3 +129,18 @@ export interface ProductSnapshot {
   barcodeSymbology?: string | null;
   isActive?: boolean;
 }
+
+export type ImportRollbackRow = {
+  productId: string;
+  delta: number;
+  previous: {
+    name: string;
+    mrp: number;
+    price: number;
+    unit?: string;
+    itemCode: string | null;
+    barcode: string | null;
+    barcodeSymbology?: string | null;
+    isActive: boolean;
+  } | null;
+};

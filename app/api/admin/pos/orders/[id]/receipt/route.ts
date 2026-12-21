@@ -4,7 +4,7 @@ import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { formatReceipt } from "@/lib/pos/receiptFormatter";
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -21,6 +21,7 @@ export async function GET(
     // Lookup order by either cuid id or unique orderNumber
     const order = await db.order.findFirst({
       where: {
+        ...(authCheck.user?.role === "CASHIER" && { channel: "POS" }),
         OR: [{ id }, { orderNumber: id }],
       },
       include: {
@@ -49,10 +50,10 @@ export async function GET(
     });
 
     return NextResponse.json({ success: true, receipt });
-  } catch (error: any) {
+  } catch (error) {
     console.error("GET /api/admin/pos/orders/[id]/receipt error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to fetch receipt" },
+      { error: "Failed to fetch receipt" },
       { status: 500 }
     );
   }

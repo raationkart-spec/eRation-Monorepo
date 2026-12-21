@@ -110,3 +110,11 @@ export function sanitizeNotes(notes: unknown): string | null {
   }
   return trimmed.slice(0, POS_LIMITS.MAX_NOTES_LENGTH);
 }
+
+export function parseCashTendered(input: string): number | undefined {
+  const value = input.trim();
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value)) return undefined;
+
+  const paise = Math.round(Number(value) * 100);
+  return Number.isSafeInteger(paise) && paise <= 2_147_483_647 ? paise : undefined;
+}

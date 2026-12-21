@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { applyProductStockChange, recordStockMovements, type StockMovementEntry } from "@/lib/inventory/ledger";
 import { NextRequest, NextResponse } from "next/server";
 import { assertAuthorizedRoles } from "@/lib/authGuard";
 import { db } from "@/lib/db";
@@ -20,6 +22,8 @@ export async function POST(request: NextRequest) {
     // Process all products inside a database transaction
     const results = await db.$transaction(async (tx) => {
       const upserted = [];
+      const importId = randomUUID();
+      const movements: StockMovementEntry[] = [];
       for (const p of products) {
         const slug =
           p.slug ||
@@ -59,7 +63,6 @@ export async function POST(request: NextRequest) {
           unit: p.unit || "1 unit",
           mrp: Number(p.mrp),
           price: Number(p.price),
-          stockQty: Number(p.stockQty ?? 0), // Signed integer preserved
           lowStockThreshold: Number(p.lowStockThreshold ?? 5),
           emoji: p.emoji || "📦",
           imageUrl,
@@ -72,26 +75,25 @@ export async function POST(request: NextRequest) {
           ...(itemCode && { itemCode, barcode, barcodeSymbology }),
         };
 
-        if (existing) {
-          const res = await tx.product.update({
-            where: { id: existing.id },
-            data: dataPayload,
-          });
-          upserted.push(res);
-        } else {
-          const res = await tx.product.create({
-            data: {
-              ...dataPayload,
-              slug,
-            },
-          });
-          upserted.push(res);
-        }
+        const product = existing
+          ? await tx.product.update({ where: { id: existing.id }, data: dataPayload })
+          : await tx.product.create({ data: { ...dataPayload, slug } });
+        const stockQty = await applyProductStockChange(tx, product.id, {
+          target: Number(p.stockQty ?? 0),
+          type: "EXCEL_IMPORT",
+          referenceId: importId,
+          reason: "Bulk product upload",
+          actorId: authCheck.user?.id,
+        }, movements);
+        upserted.push({ ...product, stockQty });
       }
+
+      await recordStockMovements(tx, movements);
 
       // Record audit log entry
       await tx.inventoryImport.create({
         data: {
+          id: importId,
           fileHash: `bulk_api_${Date.now()}`,
           fileName: "bulk_api_upsert.json",
           fileSize: 0,

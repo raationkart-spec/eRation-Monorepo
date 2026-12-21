@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useEffect, useCallback } from "react";
 import { X, Banknote, QrCode, CreditCard, HelpCircle, Check, Loader2 } from "lucide-react";
+import { parseCashTendered } from "@/lib/pos/payload";
 import type { PaymentMethod } from "@/lib/types";
 
 interface PaymentModalProps {
@@ -34,38 +35,42 @@ export function PaymentModal({
   const [notes, setNotes] = useState<string>("");
 
   const subtotalRupees = subtotal / 100;
-  const tenderedRupees = parseFloat(tenderedInput) || subtotalRupees;
-  const changeDueRupees = Math.max(0, tenderedRupees - subtotalRupees);
-  const isShortage = method === "CASH" && tenderedRupees < subtotalRupees;
+  const tenderedPaise = parseCashTendered(tenderedInput);
+  const isShortage = method === "CASH" && tenderedPaise !== undefined && tenderedPaise < subtotal;
+  const requiresTendered = method === "CASH" && tenderedPaise === undefined;
+  const paymentInvalid = requiresTendered || isShortage;
+  const changeDue = Math.max(0, (tenderedPaise ?? 0) - subtotal);
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) {
       setMethod("CASH");
-      setTenderedInput(subtotalRupees.toString());
+      setTenderedInput("");
+      setCustomerName("");
+      setCustomerPhone("");
       setReference("");
       setNotes("");
     }
-  }, [isOpen, subtotalRupees]);
+  }, [isOpen]);
 
   const handleConfirm = useCallback(async () => {
-    if (isShortage || isProcessing) return;
+    if (paymentInvalid || isProcessing) return;
 
     await onConfirm({
       method,
       amount: subtotal,
-      tendered: method === "CASH" ? Math.round(tenderedRupees * 100) : subtotal,
+      tendered: method === "CASH" ? tenderedPaise : subtotal,
       reference: reference.trim() || undefined,
       customerName: customerName.trim() || undefined,
       customerPhone: customerPhone.trim() || undefined,
       notes: notes.trim() || undefined,
     });
   }, [
-    isShortage,
+    paymentInvalid,
     isProcessing,
     onConfirm,
     method,
     subtotal,
-    tenderedRupees,
+    tenderedPaise,
     reference,
     customerName,
     customerPhone,
@@ -79,20 +84,18 @@ export function PaymentModal({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !isProcessing) {
         onClose();
-      } else if (e.key === "Enter" && !isProcessing && !isShortage) {
+      } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !isProcessing && !paymentInvalid) {
         handleConfirm();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isProcessing, isShortage, onClose, handleConfirm]);
+  }, [isOpen, isProcessing, paymentInvalid, onClose, handleConfirm]);
 
   if (!isOpen) return null;
 
-  const QUICK_CASH_DENOMS = [subtotalRupees, 100, 200, 500, 1000].filter(
-    (d, i, arr) => d >= subtotalRupees && arr.indexOf(d) === i
-  );
+  const quickCashAmounts = [100, 200, 500, 1000].filter((amount) => amount > subtotalRupees);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fade-in">
@@ -174,7 +177,8 @@ export function PaymentModal({
                 </label>
                 <input
                   type="number"
-                  step="1"
+                  step="0.01"
+                  min="0"
                   autoFocus
                   value={tenderedInput}
                   onChange={(e) => setTenderedInput(e.target.value)}
@@ -185,7 +189,14 @@ export function PaymentModal({
 
               {/* Quick Cash Buttons */}
               <div className="flex flex-wrap gap-1.5">
-                {QUICK_CASH_DENOMS.map((amount) => (
+                <button
+                  type="button"
+                  onClick={() => setTenderedInput(subtotalRupees.toFixed(2))}
+                  className="min-h-10 px-2.5 text-xs font-bold bg-white text-slate-700 border border-slate-300 rounded-md hover:bg-amber-100"
+                >
+                  Exact
+                </button>
+                {quickCashAmounts.map((amount) => (
                   <button
                     key={amount}
                     type="button"
@@ -201,13 +212,15 @@ export function PaymentModal({
               <div className="flex items-center justify-between pt-2 border-t border-amber-200">
                 <span className="text-xs font-bold text-slate-600">Change Due:</span>
                 <span
-                  className={`text-lg font-black ${
+                  className={`text-lg font-black tabular-nums ${
                     isShortage ? "text-red-600" : "text-emerald-700"
                   }`}
                 >
-                  {isShortage
-                    ? `Short by ₹${(subtotalRupees - tenderedRupees).toFixed(2)}`
-                    : `₹${changeDueRupees.toFixed(2)}`}
+                  {tenderedPaise === undefined
+                    ? "—"
+                    : isShortage
+                      ? `Short by ₹${((subtotal - tenderedPaise) / 100).toFixed(2)}`
+                      : `₹${(changeDue / 100).toFixed(2)}`}
                 </span>
               </div>
             </div>
@@ -282,7 +295,7 @@ export function PaymentModal({
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={isProcessing || isShortage}
+            disabled={isProcessing || paymentInvalid}
             className="px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:from-slate-300 disabled:to-slate-300 text-white font-extrabold text-sm rounded-xl shadow-md flex items-center gap-2 transition"
           >
             {isProcessing ? (

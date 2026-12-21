@@ -46,10 +46,10 @@ export async function GET(request: NextRequest) {
     }));
 
     return NextResponse.json({ orders: formattedOrders });
-  } catch (error: any) {
+  } catch (error) {
     console.error("GET /api/admin/pos/orders/recent error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to fetch recent POS orders" },
+      { error: "Failed to fetch recent POS orders" },
       { status: 500 }
     );
   }

@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import type { ImportRollbackRow } from "./types";
 
 export type StockMovementType =
   | "SALE_ONLINE"
@@ -161,4 +162,126 @@ export async function adjustProductStockAtomic(
     },
     movement,
   };
+}
+
+type ProductStockChange = {
+  type: "MANUAL_ADJUSTMENT" | "EXCEL_IMPORT";
+  actorId?: string | null;
+  referenceId?: string;
+  reason: string;
+  target: number;
+};
+
+/**
+ * Records signed stock changes for catalog edits and imports. Metadata updates
+ * should share this transaction. The target uses the balance under the row lock.
+ */
+export async function applyProductStockChange(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  change: ProductStockChange,
+  movements?: StockMovementEntry[]
+): Promise<number> {
+  const [current] = await tx.$queryRaw<{ stockQty: number }[]>`
+    SELECT "stockQty" FROM "Product" WHERE "id" = ${productId} FOR UPDATE
+  `;
+  if (!current) throw new Error("Product not found");
+
+  const beforeQty = current.stockQty;
+  const delta = change.target - beforeQty;
+  const afterQty = beforeQty + delta;
+  const minDelta = change.type === "EXCEL_IMPORT" ? -2_147_483_647 : -2_147_483_648;
+  if (!Number.isInteger(delta) || delta < minDelta || delta > 2_147_483_647 ||
+      afterQty < -2_147_483_648 || afterQty > 2_147_483_647) {
+    throw new Error("Stock change exceeds the signed integer range");
+  }
+
+  if (delta !== 0) {
+    await tx.product.update({
+      where: { id: productId },
+      data: { stockQty: { increment: delta } },
+    });
+  }
+
+  if (delta !== 0 || change.type === "EXCEL_IMPORT") {
+    const { type, referenceId, actorId, reason } = change;
+    const movement = { productId, delta, beforeQty, afterQty, type, referenceId, actorId, reason };
+    if (movements) movements.push(movement);
+    else await recordStockMovements(tx, [movement]);
+  }
+
+  return afterQty;
+}
+
+/**
+ * Reverts a batch in one stock update, then writes the inverse audit entries.
+ * Rows are supplied in reverse import order, including repeated product IDs.
+ */
+export async function reverseImportStockBatch(
+  tx: Prisma.TransactionClient,
+  rows: ImportRollbackRow[],
+  referenceId: string,
+  actorId?: string | null
+): Promise<void> {
+  const changes = new Map<string, ImportRollbackRow>();
+  for (const row of rows) {
+    const later = changes.get(row.productId);
+    const previous = row.previous ?? (later?.previous && { ...later.previous, isActive: false }) ?? null;
+    changes.set(row.productId, {
+      productId: row.productId,
+      delta: (later?.delta ?? 0) - row.delta,
+      previous,
+    });
+  }
+
+  const updated = await tx.$queryRaw<{ id: string; beforeQty: number }[]>`
+    WITH changes AS MATERIALIZED (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify([...changes.values()])}::jsonb)
+        AS change("productId" text, delta bigint, previous jsonb)
+    ),
+    locked AS MATERIALIZED (
+      SELECT p.id FROM "Product" AS p
+      JOIN changes AS c ON p.id = c."productId"
+      ORDER BY p.id COLLATE "C"
+      FOR UPDATE OF p
+    )
+    UPDATE "Product" AS p
+    SET "stockQty" = p."stockQty" + c.delta,
+        "name" = COALESCE(c.previous->>'name', p."name"),
+        "mrp" = COALESCE((c.previous->>'mrp')::integer, p."mrp"),
+        "price" = COALESCE((c.previous->>'price')::integer, p."price"),
+        "unit" = COALESCE(c.previous->>'unit', p."unit"),
+        "itemCode" = CASE WHEN c.previous IS NULL THEN p."itemCode" ELSE c.previous->>'itemCode' END,
+        "barcode" = CASE WHEN c.previous IS NULL THEN p."barcode" ELSE c.previous->>'barcode' END,
+        "barcodeSymbology" = CASE WHEN c.previous ? 'barcodeSymbology'
+          THEN c.previous->>'barcodeSymbology' ELSE p."barcodeSymbology" END,
+        "isActive" = COALESCE((c.previous->>'isActive')::boolean, false),
+        "updatedAt" = CURRENT_TIMESTAMP
+    FROM changes AS c JOIN locked AS l ON l.id = c."productId"
+    WHERE p.id = l.id
+    RETURNING p.id, (p."stockQty" - c.delta)::integer AS "beforeQty"
+  `;
+  if (updated.length !== changes.size) throw new Error("An imported product no longer exists");
+
+  const stock = new Map(updated.map(({ id, beforeQty }) => [id, beforeQty]));
+  const movements: StockMovementEntry[] = [];
+  for (const row of rows) {
+    const beforeQty = stock.get(row.productId)!;
+    const delta = -row.delta;
+    const afterQty = beforeQty + delta;
+    stock.set(row.productId, afterQty);
+    if (delta === 0) continue;
+
+    movements.push({
+      productId: row.productId,
+      delta,
+      beforeQty,
+      afterQty,
+      type: "IMPORT_ROLLBACK",
+      referenceId,
+      actorId,
+      reason: "Inventory import rolled back",
+    });
+  }
+  await recordStockMovements(tx, movements);
 }

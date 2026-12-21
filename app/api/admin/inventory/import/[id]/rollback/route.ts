@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import type { ProductSnapshot } from "@/lib/inventory/types";
+import { readLegacyRollbackRows, rollbackImportStock } from "@/lib/inventory/importRollback";
+import type { ImportRollbackRow } from "@/lib/inventory/types";
 
-export const maxDuration = 30;
+export const maxDuration = 300;
 
 export async function POST(
   request: NextRequest,
@@ -13,7 +14,7 @@ export async function POST(
     const session = await auth();
     const allowTestHeaders = process.env.NODE_ENV === "test";
     const role =
-      (session?.user as any)?.role ||
+      session?.user?.role ||
       (allowTestHeaders ? request.headers.get("x-user-role") : null);
     const isAuth = Boolean(
       session?.user ||
@@ -44,63 +45,43 @@ export async function POST(
       );
     }
 
-    const summary = importRecord.summary as any;
-    const snapshots = (summary?.snapshots || []) as ProductSnapshot[];
-
-    if (!Array.isArray(snapshots) || snapshots.length === 0) {
+    const rows = (importRecord.rollbackRows as ImportRollbackRow[] | null) ??
+      readLegacyRollbackRows(
+        importRecord.summary,
+        importRecord.createdCount + importRecord.updatedCount
+      );
+    if (!rows) {
       return NextResponse.json(
-        { error: "No rollback snapshot data available for this import" },
-        { status: 400 }
+        { error: "Complete rollback data is unavailable for this import" },
+        { status: 409 }
       );
     }
 
-    let revertedCount = 0;
-
-    await db.$transaction(async (tx) => {
-      for (const snap of snapshots) {
-        const targetId = snap.productId || snap.id;
-        if (!targetId) continue;
-
-        if (snap.action === "UPDATED") {
-          await tx.product.update({
-            where: { id: targetId },
-            data: {
-              ...(snap.previousName && { name: snap.previousName }),
-              mrp: snap.previousMrp ?? snap.mrp ?? 0,
-              price: snap.previousPrice ?? snap.price ?? 0,
-              stockQty: snap.previousStockQty ?? snap.stockQty ?? 0,
-              itemCode: snap.previousItemCode ?? snap.itemCode ?? null,
-              barcode: snap.previousBarcode ?? snap.barcode ?? null,
-              isActive: snap.previousIsActive ?? snap.isActive ?? true,
-            },
-          });
-          revertedCount++;
-        } else if (snap.action === "CREATED") {
-          // Soft deactivate newly created items to prevent broken foreign keys
-          await tx.product.update({
-            where: { id: targetId },
-            data: { isActive: false },
-          });
-          revertedCount++;
-        }
-      }
-
-      await tx.inventoryImport.update({
-        where: { id },
+    const rolledBack = await db.$transaction(async (tx) => {
+      const claim = await tx.inventoryImport.updateMany({
+        where: { id, status: "COMMITTED" },
         data: { status: "ROLLED_BACK" },
       });
-    }, { timeout: 30000 });
+      if (claim.count === 0) return false;
+
+      await rollbackImportStock(tx, rows, id, session?.user?.id);
+      return true;
+    }, { timeout: 270_000, maxWait: 5_000 });
+
+    if (!rolledBack) {
+      return NextResponse.json({ error: "Import is no longer eligible for rollback" }, { status: 409 });
+    }
 
     return NextResponse.json({
       success: true,
-      message: `Successfully rolled back ${revertedCount} products to pre-import state`,
-      revertedCount,
+      message: `Successfully rolled back ${rows.length} imported rows`,
+      revertedCount: rows.length,
       importId: id,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("POST /api/admin/inventory/import/[id]/rollback error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to rollback inventory import" },
+      { error: "Failed to rollback inventory import" },
       { status: 500 }
     );
   }
