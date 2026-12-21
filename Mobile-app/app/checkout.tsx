@@ -88,7 +88,7 @@ export default function CheckoutScreen() {
       try {
         const [prodsRes, serverTokens, cfg] = await Promise.all([
           api.getProducts(),
-          api.getTokenBalance(user?.email || undefined, user?.phone || undefined),
+          api.getTokenBalance(authToken),
           api.getConfig(),
         ]);
         setProducts(prodsRes);

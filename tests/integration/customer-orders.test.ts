@@ -82,7 +82,7 @@ describe("Customer Orders /api/orders Error Sanitization & Invariants", () => {
       method: "POST",
       body: JSON.stringify({
         items: [],
-        address: { line: "123 Hill Cart Road", pincode: "734001" },
+        address: { line1: "123 Hill Cart Road", pincode: "734001" },
         customerName: "Suman",
         customerPhone: "9876543210",
       }),
@@ -128,7 +128,7 @@ describe("Customer Orders /api/orders Error Sanitization & Invariants", () => {
       method: "POST",
       body: JSON.stringify({
         items: [{ productId: "prod_banana", quantity: 1 }],
-        address: { line: "123 Hill Cart Road", pincode: "734001" },
+        address: { line1: "123 Hill Cart Road", pincode: "734001" },
         customerName: "Suman",
         customerPhone: "9876543210",
       }),
@@ -182,7 +182,7 @@ describe("Customer Orders /api/orders Error Sanitization & Invariants", () => {
       method: "POST",
       body: JSON.stringify({
         items,
-        address: { line: "123 Hill Cart Road", pincode: "734001" },
+        address: { line1: "123 Hill Cart Road", pincode: "734001" },
         customerName: "Suman",
         customerPhone: "9876543210",
       }),
@@ -201,7 +201,7 @@ describe("Customer Orders /api/orders Error Sanitization & Invariants", () => {
       method: "POST",
       body: JSON.stringify({
         items: [{ productId: "prod_banana", quantity: 10001 }],
-        address: { line: "123 Hill Cart Road", pincode: "734001" },
+        address: { line1: "123 Hill Cart Road", pincode: "734001" },
         customerName: "Suman",
         customerPhone: "9876543210",
       }),

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { verifyMobileToken } from "@/lib/auth/mobileToken";
+import { canAccessOrder, readOrderAccessToken, resolveRequester } from "@/lib/orders/access";
 
 export async function GET(
   request: NextRequest,
@@ -9,10 +8,14 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const session = await auth();
-    const mobileAuth = verifyMobileToken(request.headers.get("authorization"));
+    const requester = await resolveRequester(request);
+    const providedToken = readOrderAccessToken(request);
 
-    const order = await db.order.findUnique({
+    if (!requester && !providedToken) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
+    const found = await db.order.findUnique({
       where: { id },
       include: {
         items: true,
@@ -28,27 +31,11 @@ export async function GET(
       },
     });
 
-    if (!order) {
+    // Same response for "missing" and "not yours" so order ids can't be probed.
+    if (!found || !canAccessOrder(found, requester, providedToken)) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
-
-    const role = (session?.user as any)?.role || mobileAuth?.role;
-    const isStaff = role === "ADMIN" || role === "MANAGER";
-    const authenticatedUserId = session?.user?.id || mobileAuth?.sub || null;
-
-    const { searchParams } = new URL(request.url);
-    const emailParam = searchParams.get("email");
-    const phoneParam = searchParams.get("phone");
-
-    const isOwner =
-      !order.userId ||
-      (authenticatedUserId && order.userId === authenticatedUserId) ||
-      (emailParam && order.user?.email?.toLowerCase() === emailParam.trim().toLowerCase()) ||
-      (phoneParam && order.customerPhone?.includes(phoneParam.trim().slice(-10)));
-
-    if (!isStaff && !isOwner) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
+    const { accessToken: _accessToken, ...order } = found;
 
     const parts = order.addressLine ? order.addressLine.split(", ") : [];
     const formattedOrder = {

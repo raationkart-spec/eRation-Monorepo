@@ -25,6 +25,7 @@ export default function OrdersScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
+  const authToken = useAuthStore((s) => s.authToken);
   const orders = useShopStore((s) => s.orders);
   const addOrder = useShopStore((s) => s.addOrder);
   const [filter, setFilter] = useState<"ALL" | "ACTIVE" | "DELIVERED" | "CANCELLED">("ALL");
@@ -59,9 +60,9 @@ export default function OrdersScreen() {
   // Sync with server on load
   React.useEffect(() => {
     async function syncOrders() {
-      if (!user?.email && !user?.phone) return;
+      if (!authToken) return;
       try {
-        const serverOrders = await api.getOrders(user?.email, user?.phone);
+        const serverOrders = await api.getOrders(authToken);
         if (Array.isArray(serverOrders) && serverOrders.length > 0) {
           serverOrders.forEach((so) => {
             if (so.items && so.items.length > 0) {
@@ -74,7 +75,7 @@ export default function OrdersScreen() {
       }
     }
     syncOrders();
-  }, [user?.email, user?.phone]);
+  }, [authToken]);
 
   // Filter out any broken 0-item ghost orders from previous sessions
   const validOrders = orders.filter((o) => o.items && o.items.length > 0);

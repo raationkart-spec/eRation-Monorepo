@@ -270,31 +270,6 @@ export const api = {
   },
 
   /**
-   * Sync authenticated user with backend database
-   */
-  async syncSupabaseUser(user: {
-    id?: string;
-    email: string;
-    name?: string;
-    image?: string;
-  }): Promise<{ success: boolean; user?: any; error?: string }> {
-    try {
-      const res = await fetchWithTimeout(`${API_BASE_URL}/api/auth/supabase-sync`, {
-        method: "POST",
-        body: JSON.stringify(user),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return { success: true, user: data.user };
-      }
-      const errData = await res.json().catch(() => ({}));
-      return { success: false, error: errData.error || "Failed to sync user" };
-    } catch (e: any) {
-      return { success: false, error: e.message || "Network error syncing user" };
-    }
-  },
-
-  /**
    * Create an order
    */
   async createOrder(
@@ -350,15 +325,14 @@ export const api = {
   },
 
   /**
-   * Fetch user's token balance — supports email and/or phone for mobile (Truecaller + Email/Google)
+   * Fetch user's token balance (requires the signed mobile Bearer JWT)
    */
-  async getTokenBalance(email?: string | null, phone?: string | null): Promise<number> {
+  async getTokenBalance(authToken?: string | null): Promise<number> {
+    if (!authToken) return 0;
     try {
-      const params = new URLSearchParams();
-      if (email) params.append("email", email);
-      if (phone) params.append("phone", phone);
-      const queryStr = params.toString() ? `?${params.toString()}` : "";
-      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/tokens${queryStr}`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/user/tokens`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       if (res.ok) {
         const data = await res.json();
         return data.tokenBalance ?? 0;
@@ -370,15 +344,14 @@ export const api = {
   },
 
   /**
-   * Fetch orders for user (supports mobile email/phone filtering)
+   * Fetch the signed-in user's orders (requires the signed mobile Bearer JWT)
    */
-  async getOrders(email?: string, phone?: string): Promise<Order[]> {
+  async getOrders(authToken?: string | null): Promise<Order[]> {
+    if (!authToken) return [];
     try {
-      const params = new URLSearchParams();
-      if (email) params.append("email", email);
-      if (phone) params.append("phone", phone);
-      const queryStr = params.toString() ? `?${params.toString()}` : "";
-      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders${queryStr}`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.orders)) {
@@ -392,15 +365,14 @@ export const api = {
   },
 
   /**
-   * Check order status by ID
+   * Check order status by ID (requires the signed mobile Bearer JWT)
    */
-  async getOrder(orderId: string, email?: string, phone?: string): Promise<Order | null> {
+  async getOrder(orderId: string, authToken?: string | null): Promise<Order | null> {
+    if (!authToken) return null;
     try {
-      const params = new URLSearchParams();
-      if (email) params.append("email", email);
-      if (phone) params.append("phone", phone);
-      const queryStr = params.toString() ? `?${params.toString()}` : "";
-      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders/${orderId}${queryStr}`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       if (res.ok) {
         const data = await res.json();
         return data.order || data;
