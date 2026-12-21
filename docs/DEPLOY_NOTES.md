@@ -36,3 +36,7 @@ Rollback applies the inverse of the import's stored delta. Existing rollback row
 `20261223000000_purchases_item_master` is additive: two `StockMovementType` values (`OPENING`, `PURCHASE_RETURN`), `Product.rackLocation` and `Product.preferredSupplierId` (FK to `Party`, `SET NULL`), plus purchase posting columns on `Purchase`, `PurchaseItem` and `PurchaseReturn`. No data rewrite and no long locks. `ALTER TYPE ... ADD VALUE` cannot be used in the same transaction, which this migration respects.
 
 Opening stock (`/admin/inventory/opening`) is a one-time action per item: it sets stock to the entered quantity and `avgCost`/`costPrice` to the entered cost and writes an `OPENING` movement. Run it on go-live day before the first purchase.
+
+## Purchase orders / fulfilment / rider migration
+
+`20261224000000_po_fulfilment_rider` is additive: `Role` gets `RIDER` (`ALTER TYPE ... ADD VALUE`, not used inside the migration), `OrderItem.pickedQtyMilli` (default 0), `Purchase.purchaseOrderId`, and the `PurchaseOrder`, `PurchaseOrderItem` and `DeliveryAssignment` tables. No data rewrite or long locks. Create rider accounts under Admin → Staff with role RIDER; riders see the Rider screen in the mobile app after signing in again. The SSE route uses `maxDuration = 60` (Vercel Pro or Fluid compute); on a 10 s plan EventSource reconnects automatically.

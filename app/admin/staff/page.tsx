@@ -9,7 +9,7 @@ interface StaffMember {
   id: string;
   name: string | null;
   email: string | null;
-  role: "ADMIN" | "MANAGER" | "CASHIER";
+  role: "ADMIN" | "MANAGER" | "CASHIER" | "RIDER";
   isActive: boolean;
   createdAt: string;
 }
@@ -30,7 +30,7 @@ export default function StaffManagementPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"CASHIER" | "MANAGER" | "ADMIN">("CASHIER");
+  const [role, setRole] = useState<"CASHIER" | "MANAGER" | "ADMIN" | "RIDER">("CASHIER");
   const [newPassword, setNewPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -320,6 +320,7 @@ export default function StaffManagementPage() {
                 >
                   <option value="CASHIER">CASHIER (POS Counter Terminal)</option>
                   <option value="MANAGER">MANAGER (POS + Catalog/Orders)</option>
+                  <option value="RIDER">RIDER (Delivery, mobile app)</option>
                   <option value="ADMIN">ADMIN (Full Permissions)</option>
                 </select>
               </div>

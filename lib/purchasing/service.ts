@@ -4,6 +4,7 @@ import { postEntry } from "@/lib/accounts/partyLedger";
 import { postCash } from "@/lib/accounts/cashbook";
 import { nextNumber } from "@/lib/docs/series";
 import { recordStockMovements, type StockMovementEntry } from "@/lib/inventory/ledger";
+import { syncPurchaseOrderReceipt } from "./poReceipt";
 import { divRound, lineAmounts, netUnitRate, weightedAvgCost } from "./cost";
 
 export class PurchaseError extends Error {
@@ -225,6 +226,7 @@ export async function postPurchase(id: string, options: PostOptions = {}) {
     const posted = await tx.purchase.update({
       where: { id }, data: { docNumber, paid: payNow, payNow, payAccount: payNow > 0 ? payAccount : null }, include: { items: true },
     });
+    if (purchase.purchaseOrderId) await syncPurchaseOrderReceipt(tx, purchase.purchaseOrderId);
     return { purchase: posted, alreadyPosted: false };
   }, { maxWait: 15_000, timeout: 30_000 });
 }
@@ -296,6 +298,7 @@ export async function cancelPurchase(id: string, actorId?: string | null) {
         note: `${reason}: payment refunded`, ref: { type: "PURCHASE_CANCEL", id }, actorId,
       });
     }
+    if (purchase.purchaseOrderId) await syncPurchaseOrderReceipt(tx, purchase.purchaseOrderId);
     return { purchase: await tx.purchase.findUniqueOrThrow({ where: { id }, include: { items: true } }), alreadyCancelled: false };
   }, { maxWait: 15_000, timeout: 30_000 });
 }

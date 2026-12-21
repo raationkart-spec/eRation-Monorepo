@@ -51,6 +51,10 @@ export async function PATCH(
         if (count === 0) return { error: "Order status changed concurrently", status: 409 };
       }
 
+      if (status === "OUT_FOR_DELIVERY") {
+        await tx.deliveryAssignment.updateMany({ where: { orderId: id, pickedUpAt: null }, data: { pickedUpAt: new Date() } });
+      }
+
       const isDelivered = status === "DELIVERED";
       const isCancelled = status === "CANCELLED";
       const deliveredAt = isDelivered ? new Date() : undefined;

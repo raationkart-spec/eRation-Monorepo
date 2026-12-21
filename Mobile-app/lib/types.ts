@@ -11,7 +11,7 @@ export type OrderStatus =
 
 export type PaymentStatus = "PENDING" | "COLLECTED" | "FAILED" | "REFUNDED";
 export type PaymentMethod = "COD" | "RAZORPAY" | "UPI";
-export type Role = "CUSTOMER" | "ADMIN" | "MANAGER" | "CASHIER";
+export type Role = "CUSTOMER" | "ADMIN" | "MANAGER" | "CASHIER" | "RIDER";
 export type ProductUom = "PCS" | "KG" | "G" | "L" | "ML" | "PACK" | "BOX" | "DOZEN";
 
 export interface Category {
