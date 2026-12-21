@@ -31,6 +31,7 @@ declare global {
       getVersion?: () => Promise<string>;
       getUpdateStatus?: () => Promise<{ status: string; version?: string | null; error?: string | null }>;
       installUpdateNow?: () => Promise<{ success: boolean; error?: string }>;
+      openCustomerDisplay?: () => Promise<{ success: boolean; alreadyOpen?: boolean; hasSecondary?: boolean; error?: string }>;
     };
   }
 }

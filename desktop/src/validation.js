@@ -7,6 +7,34 @@ const ALLOWED_PAPER_WIDTHS = ["58mm", "80mm"];
 const ALLOWED_PRINT_MODES = ["escpos", "gdi", "html"];
 const THERMAL_PRINTER_RE = /retsol|rtp|pos|thermal|epson|tvs|bixolon|star|xprinter/i;
 const WHITELISTED_SETTING_KEYS = ["printerName", "paperWidth", "terminalId", "printMode"];
+const CUSTOMER_DISPLAY_ROUTE = "/pos/display";
+
+/**
+ * Resolves the customer-facing display URL on the same origin as the POS target URL.
+ */
+function getCustomerDisplayUrl(targetUrl) {
+  const parsed = new URL(targetUrl);
+  return `${parsed.origin}${CUSTOMER_DISPLAY_ROUTE}`;
+}
+
+/**
+ * Navigation lock helper: enforces same-origin navigation and optionally restricts to /pos/display.
+ */
+function isAllowedNavigationUrl(navigationUrl, targetUrl, options = {}) {
+  try {
+    const parsedNav = new URL(navigationUrl);
+    const parsedTarget = new URL(targetUrl);
+    if (parsedNav.origin !== parsedTarget.origin) {
+      return false;
+    }
+    if (options.allowDisplayOnly) {
+      return parsedNav.pathname === CUSTOMER_DISPLAY_ROUTE;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const DEFAULT_SETTINGS = {
   printerName: "",
@@ -225,7 +253,10 @@ module.exports = {
   ALLOWED_PRINT_MODES,
   THERMAL_PRINTER_RE,
   WHITELISTED_SETTING_KEYS,
+  CUSTOMER_DISPLAY_ROUTE,
   DEFAULT_SETTINGS,
+  getCustomerDisplayUrl,
+  isAllowedNavigationUrl,
   resolvePrintMode,
   sanitizeSettings,
   safeFormatCurrency,

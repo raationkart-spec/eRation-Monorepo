@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, screen } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -50,12 +50,14 @@ function getTargetUrl() {
 const {
   ALLOWED_PAPER_WIDTHS,
   DEFAULT_SETTINGS,
+  isAllowedNavigationUrl,
   resolvePrintMode,
   sanitizeSettings,
   safeFormatCurrency,
   safeFormatQuantity,
   sanitizeReceiptData,
 } = require("./validation");
+const { createDisplayWindowManager } = require("./displayWindow");
 const { SerializedPrintQueue } = require("./printQueue");
 const { createDesktopUpdater } = require("./updater");
 const { buildReceiptModel } = require("./receipt/receiptModel");
@@ -226,15 +228,9 @@ function createMainWindow() {
 
   // Security: Prevent navigation away from allowed QuickCart origin
   mainWindow.webContents.on("will-navigate", (event, navigationUrl) => {
-    try {
-      const parsedNav = new URL(navigationUrl);
-      const target = new URL(url);
-      if (parsedNav.origin !== target.origin) {
-        event.preventDefault();
-        console.warn("Blocked unauthorized navigation to:", navigationUrl);
-      }
-    } catch {
+    if (!isAllowedNavigationUrl(navigationUrl, url)) {
       event.preventDefault();
+      console.warn("Blocked unauthorized navigation to:", navigationUrl);
     }
   });
 
@@ -251,6 +247,7 @@ function createMainWindow() {
 
   mainWindow.on("closed", () => {
     mainWindow = null;
+    displayWindowManager.closeCustomerDisplay();
     if (reusablePrintWindow && !reusablePrintWindow.isDestroyed()) {
       reusablePrintWindow.close();
       reusablePrintWindow = null;
@@ -799,6 +796,20 @@ ipcMain.handle("pos:get-update-status", (event) => {
     throw new Error("Unauthorized IPC sender origin");
   }
   return desktopUpdater ? desktopUpdater.getStatus() : { status: "idle", version: null, error: null };
+});
+
+const displayWindowManager = createDisplayWindowManager({
+  BrowserWindow,
+  screen,
+  getTargetUrl,
+  preloadPath: path.join(__dirname, "preload.js"),
+});
+
+ipcMain.handle("pos:open-customer-display", (event) => {
+  if (!isSenderAuthorized(event)) {
+    throw new Error("Unauthorized IPC sender origin");
+  }
+  return displayWindowManager.openCustomerDisplay();
 });
 
 ipcMain.handle("pos:install-update-now", (event) => {
