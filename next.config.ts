@@ -40,6 +40,14 @@ const securityHeaders = [
   },
 ];
 
+// Public, non-personalised catalog reads: let the Vercel CDN absorb app/browse traffic (P6-1 load test:
+// the catalog payloads are the largest responses and compete with POS sales for CPU on a busy instance).
+// 15 s fresh + 60 s stale-while-revalidate; checkout re-validates price and stock server-side.
+const publicCatalogCache = "public, s-maxage=15, stale-while-revalidate=60";
+const PUBLIC_CATALOG_SOURCES = [
+  "/api/products", "/api/products/:slug", "/api/categories", "/api/banners", "/api/bundles", "/api/flash-deals",
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // pdfkit reads its bundled font metrics from disk; keep it out of the server bundle.
@@ -67,6 +75,10 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+      ...PUBLIC_CATALOG_SOURCES.map((source) => ({
+        source,
+        headers: [{ key: "Cache-Control", value: publicCatalogCache }],
+      })),
     ];
   },
 };

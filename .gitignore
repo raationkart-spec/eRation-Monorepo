@@ -53,3 +53,5 @@ desktop/node_modules/
 # Playwright
 /test-results/
 /playwright-report/
+tests/load/seed.json
+tests/load/last-run.json

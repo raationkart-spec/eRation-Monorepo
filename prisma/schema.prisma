@@ -262,6 +262,8 @@ model Address {
   orders    Order[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }
 
 model Order {
@@ -360,6 +362,7 @@ model OrderItem {
   @@index([orderId])
   @@index([productId])
   @@index([batchId])
+  @@index([originalLineId])
 }
 
 model OrderStatusHistory {
@@ -373,6 +376,7 @@ model OrderStatusHistory {
   at      DateTime    @default(now())
 
   @@index([actorId])
+  @@index([orderId, at])
 }
 
 model StoreConfig {
