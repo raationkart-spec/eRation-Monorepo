@@ -14,6 +14,8 @@ const ADMIN_GUARDS = [
   "posEndpoint(",           // lib/pos/operations: wraps assertAuthorizedRoles
   "handleSale(",            // lib/pos/saleRoute: wraps posEndpoint
   "authorizeStockAuditStaff(", // lib/stock-audit/auth: session or mobile bearer, DB role ADMIN/MANAGER
+  "authenticatePosClient(", // lib/pos/terminals: hashed terminal token OR assertAuthorizedRoles(staff)
+  "authenticateTerminal(",  // lib/pos/terminals: hashed terminal token bound to the terminal id
 ];
 
 /** Admin routes that authorise through a different, reviewed mechanism. */
@@ -27,6 +29,7 @@ const ADMIN_EXCEPTIONS: Record<string, RegExp> = {
 /** Non-admin routes and how they are protected. Anything not listed here must use an ADMIN guard. */
 const OTHER_GUARDS = ["resolveRequester(", "requireRider(", "verifyMobileToken(", "auth()", "CRON_SECRET"];
 const PUBLIC_ROUTES = new Set([
+  "delivery-slots/route.ts", // GET only: next 3 days of available slots (no PII)
   "auth/[...nextauth]/route.ts", // NextAuth handlers
   "auth/send-otp/route.ts", "auth/otp/route.ts", "auth/verify-otp/route.ts", "auth/verify/route.ts",
   "auth/google-native/route.ts", "auth/truecaller/route.ts", // credential exchange, IP + identity rate limited

@@ -30,7 +30,7 @@ export async function GET() {
     });
 
     // Force-update gate (P5-6): set MIN_APP_VERSION in Vercel to block older installs.
-    const minAppVersion = process.env.MIN_APP_VERSION?.trim() || null;
+    const minAppVersion = process.env.MIN_APP_VERSION?.trim() || "0.0.0";
     const latestAppVersion = process.env.LATEST_APP_VERSION?.trim() || minAppVersion;
 
     return NextResponse.json(
