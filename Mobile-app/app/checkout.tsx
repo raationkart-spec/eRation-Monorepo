@@ -248,7 +248,10 @@ export default function CheckoutScreen() {
           imageUrl: product.imageUrl,
           price,
           mrp: product.mrp,
-          quantity: item.quantity,
+          // Loose items (kg/L) are sent as integer milli-units; packed items as whole units.
+          ...(product.isLoose
+            ? { qtyMilli: Math.round(item.quantity * 1000) }
+            : { quantity: Math.round(item.quantity) }),
           subtotal: Math.round(price * item.quantity),
         };
       });
