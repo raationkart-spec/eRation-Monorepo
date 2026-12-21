@@ -324,8 +324,11 @@ model EmailOtp {
   id        String   @id @default(cuid())
   email     String
   otp       String
+  attempts  Int      @default(0)
   expiresAt DateTime
   createdAt DateTime @default(now())
+
+  @@index([email])
 }
 
 enum ImportStatus {

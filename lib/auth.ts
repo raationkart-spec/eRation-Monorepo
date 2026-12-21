@@ -5,6 +5,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import { db } from "./db";
 import { rateLimit } from "./rateLimit";
 import { getBootstrapAdminCredentials } from "./auth/bootstrap";
+import { verifyEmailOtp } from "./auth/otp";
 import { syncSessionUser } from "./auth/session";
 import type { Role } from "@prisma/client";
 
@@ -53,22 +54,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         if (!rateLimit(`login-otp:${cleanEmail}`, 10, 15 * 60 * 1000)) return null;
 
-        // Check DB for matching OTP or demo OTP (123456, dev-only)
-        const validRecord = await db.emailOtp.findFirst({
-          where: {
-            email: cleanEmail,
-            otp,
-            expiresAt: { gt: new Date() },
-          },
-        });
-
-        const isDemoOtp = process.env.NODE_ENV !== "production" && otp === "123456";
-
-        if (!validRecord && !isDemoOtp) return null;
-
-        if (validRecord) {
-          await db.emailOtp.delete({ where: { id: validRecord.id } });
-        }
+        const isValid = await verifyEmailOtp(cleanEmail, otp);
+        if (!isValid) return null;
 
         let user = await db.user.findUnique({ where: { email: cleanEmail } });
 

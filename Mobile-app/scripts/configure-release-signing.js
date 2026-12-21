@@ -13,9 +13,16 @@ let content = fs.readFileSync(gradlePath, 'utf8');
 console.log('Configuring Android release signing in build.gradle...');
 
 // 1. Add release signingConfig (check specifically for release.keystore, not debug's keyAlias)
-const storePassword = process.env.ANDROID_KEYSTORE_PASSWORD || 'quickcart123';
-const keyAlias = process.env.ANDROID_KEY_ALIAS || 'quickcart';
+const storePassword = process.env.ANDROID_KEYSTORE_PASSWORD;
+const keyAlias = process.env.ANDROID_KEY_ALIAS;
 const keyPassword = process.env.ANDROID_KEY_PASSWORD || storePassword;
+
+if (!storePassword) {
+  throw new Error('Missing required environment variable: ANDROID_KEYSTORE_PASSWORD');
+}
+if (!keyAlias) {
+  throw new Error('Missing required environment variable: ANDROID_KEY_ALIAS');
+}
 
 if (!content.includes("storeFile file('release.keystore')")) {
   if (!content.includes('signingConfigs {')) {

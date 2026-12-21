@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { signMobileToken } from "@/lib/auth/mobileToken";
 import { rateLimit } from "@/lib/rateLimit";
+import { verifyEmailOtp } from "@/lib/auth/otp";
 
 export async function POST(request: NextRequest) {
   try {
@@ -26,28 +27,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check valid OTP in DB (or accept demo OTP 123456 if testing)
-    const validRecord = await db.emailOtp.findFirst({
-      where: {
-        email: cleanEmail,
-        otp,
-        expiresAt: { gt: new Date() },
-      },
-    });
-
-    const isDemoOtp = process.env.NODE_ENV !== "production" && otp === "123456";
-    const isTestAccount = cleanEmail === "test@google.com" && otp === "123456";
-
-    if (!validRecord && !isDemoOtp && !isTestAccount) {
+    const isValid = await verifyEmailOtp(cleanEmail, otp);
+    if (!isValid) {
       return NextResponse.json(
         { error: "Invalid or expired OTP. Please try again." },
         { status: 400 }
       );
-    }
-
-    // Preserve OTP for test account so it can be reused infinitely
-    if (validRecord && !isTestAccount) {
-      await db.emailOtp.delete({ where: { id: validRecord.id } });
     }
 
     // Upsert user in database
