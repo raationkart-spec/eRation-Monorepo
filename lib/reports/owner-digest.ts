@@ -60,7 +60,7 @@ export async function buildOwnerDigest(
         COALESCE(SUM(
           CASE WHEN oi."costAtSale" IS NOT NULL THEN
             (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
-            * (oi.subtotal - ROUND(oi."costAtSale"::numeric * oi."qtyMilli" / 1000))
+            * (COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount") - ROUND(oi."costAtSale"::numeric * oi."qtyMilli" / 1000))
           ELSE 0 END
         ), 0)::float8 AS profit,
         (COUNT(*) FILTER (WHERE oi."costAtSale" IS NULL))::int AS uncosted
@@ -87,20 +87,19 @@ export async function buildOwnerDigest(
     db.$queryRaw<{ category: string; amount: number }[]>(Prisma.sql`
       SELECT
         COALESCE(NULLIF(TRIM(c.category), ''), 'misc') AS category,
-        COALESCE(SUM(c.amount), 0)::float8 AS amount
+        COALESCE(SUM(CASE WHEN c.direction = 'OUT' THEN c.amount ELSE -c.amount END), 0)::float8 AS amount
       FROM "CashbookEntry" c
       WHERE c."storeId" = 'main'
-        AND c.direction = 'OUT'
         AND c.type = 'PETTY_PAYOUT'
         AND c."createdAt" >= ${ts(start)} AND c."createdAt" < ${ts(endExclusive)}
       GROUP BY 1
+      HAVING COALESCE(SUM(CASE WHEN c.direction = 'OUT' THEN c.amount ELSE -c.amount END), 0) <> 0
       ORDER BY amount DESC, category ASC
     `),
     db.$queryRaw<{ total: number }[]>(Prisma.sql`
-      SELECT COALESCE(SUM(c.amount), 0)::float8 AS total
+      SELECT COALESCE(SUM(CASE WHEN c.direction = 'OUT' THEN c.amount ELSE -c.amount END), 0)::float8 AS total
       FROM "CashbookEntry" c
       WHERE c."storeId" = 'main'
-        AND c.direction = 'OUT'
         AND c.type = 'EXPENSE'
         AND c."createdAt" >= ${ts(start)} AND c."createdAt" < ${ts(endExclusive)}
     `),

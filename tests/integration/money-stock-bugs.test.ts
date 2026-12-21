@@ -18,6 +18,8 @@ import { salesSummary } from "@/lib/reports/definitions/sales-summary";
 import { categorySales } from "@/lib/reports/definitions/category-sales";
 import { hourlyHeatmap } from "@/lib/reports/definitions/hourly-heatmap";
 import { monthlyPnl } from "@/lib/reports/definitions/monthly-pnl";
+import { dayBook } from "@/lib/reports/definitions/day-book";
+import { buildShiftReport } from "@/lib/pos/shifts";
 import { parseReportParams } from "@/lib/reports/run";
 
 const { state } = vi.hoisted(() => ({
@@ -220,7 +222,7 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
     await db.$disconnect();
   });
 
-  it.fails("BUG 1: Concurrent online orders double-spend loyalty tokens without row lock", async () => {
+  it("BUG 1: Concurrent online orders double-spend loyalty tokens without row lock", async () => {
     // Customer has exactly 100 tokens (₹25 discount).
     await db.user.update({ where: { id: customerId }, data: { tokenBalance: 100 } });
     state.authUser = { id: customerId, name: "Review Customer", role: "CUSTOMER" };
@@ -264,7 +266,7 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
     expect(userAfter.tokenBalance).toBeGreaterThanOrEqual(0);
   });
 
-  it.fails("BUG 2: postPurchaseReturn allows >100% return when purchaseItemId is repeated in items[]", async () => {
+  it("BUG 2: postPurchaseReturn allows >100% return when purchaseItemId is repeated in items[]", async () => {
     const draft = await createDraft({
       supplierId,
       billNo: `${tag}-B1`,
@@ -289,7 +291,7 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
     ).rejects.toThrow(/exceeds/i);
   });
 
-  it.fails("BUG 3: Concurrent cancelPurchase and postPurchaseReturn both succeed and double-debit supplier", async () => {
+  it("BUG 3: Concurrent cancelPurchase and postPurchaseReturn both succeed and double-debit supplier", async () => {
     const draft = await createDraft({
       supplierId,
       billNo: `${tag}-B2`,
@@ -321,7 +323,7 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
     expect(afterParty.balance - beforeParty.balance).toBe(10000);
   });
 
-  it.fails("BUG 4: item-sales, sales-summary, category-sales, hourly-heatmap add SALE_RETURN as positive sales", async () => {
+  it("BUG 4: item-sales, sales-summary, category-sales, hourly-heatmap add SALE_RETURN as positive sales", async () => {
     state.authUser = { id: adminId, name: "Review Admin", role: "ADMIN" };
     const saleStart = new Date();
 
@@ -351,13 +353,13 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
     expect(retRes.status).toBe(201);
 
     const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(saleStart);
-    const params = parseReportParams({ from: todayIst, to: todayIst });
+    const params = parseReportParams(itemSales, { from: todayIst, to: todayIst, channel: "POS" });
 
     const [itemRows, summaryRows, catRows, heatRows] = await Promise.all([
-      itemSales.run(db, { ...params, channel: "POS" }),
-      salesSummary.run(db, { ...params, channel: "POS" }),
-      categorySales.run(db, { ...params, channel: "POS" }),
-      hourlyHeatmap.run(db, { ...params, channel: "POS" }),
+      itemSales.run(db, params),
+      salesSummary.run(db, params),
+      categorySales.run(db, params),
+      hourlyHeatmap.run(db, params),
     ]);
 
     const item = itemRows.find((r: any) => r.item === "Review Rice 1kg");
@@ -370,7 +372,7 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
     expect(heatTotal).toBe(0);
   });
 
-  it.fails("BUG 5: monthly-pnl double-subtracts billDiscount from netSales", async () => {
+  it("BUG 5: monthly-pnl double-subtracts billDiscount from netSales", async () => {
     state.authUser = { id: adminId, name: "Review Admin", role: "ADMIN" };
     const saleStart = new Date();
 
@@ -388,7 +390,7 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
 
     const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(saleStart);
     const monthStr = todayIst.slice(0, 7);
-    const params = parseReportParams({ from: todayIst, to: todayIst });
+    const params = parseReportParams(monthlyPnl, { from: todayIst, to: todayIst });
 
     const pnlRows = await monthlyPnl.run(db, params);
     const row = pnlRows.find((r: any) => r.month === monthStr);
@@ -408,7 +410,7 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
     expect(row?.netSales).toBe(expected.net);
   });
 
-  it.fails("BUG 6: Admin marking COD order DELIVERED via status route omits CashbookEntry and DeliveryAssignment tally", async () => {
+  it("BUG 6: Admin marking COD order DELIVERED via status route omits CashbookEntry and DeliveryAssignment tally", async () => {
     state.authUser = { id: customerId, name: "Review Customer", role: "CUSTOMER" };
     const orderRes = await createOnlineOrder(
       jsonReq("/api/orders", "POST", {
@@ -455,7 +457,7 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
     expect(cashEntries.length > 0 || assignment.codCollected === 10000).toBe(true);
   });
 
-  it.fails("BUG 7: Guest online Idempotency-Key is global and leaks order + accessToken to another caller", async () => {
+  it("BUG 7: Guest online Idempotency-Key is global and leaks order + accessToken to another caller", async () => {
     state.authUser = null; // Guest
     const payload = {
       items: [{ productId: prodId, qtyMilli: 1000 }],
@@ -486,5 +488,129 @@ function jsonReq(path: string, method: string, body: object, headers: Record<str
     // Should NOT replay Guest One's order (and accessToken) to customerId!
     const body2 = await res2.json();
     expect(body2.order?.id).not.toBe(body1.order.id);
+    expect(body2.order?.accessToken).toBeNull();
+  });
+
+  it("BUG 6b: Admin marking counter-pickup COD order DELIVERED posts CashbookEntry to open shift", async () => {
+    state.authUser = { id: customerId, name: "Review Customer", role: "CUSTOMER" };
+    const orderRes = await createOnlineOrder(
+      jsonReq("/api/orders", "POST", {
+        items: [{ productId: prodId, qtyMilli: 1000 }], // ₹100 COD
+        customerName: "Review Customer",
+        customerPhone: "9876543210",
+        address: {
+          line1: "123 Main St",
+          city: "Siliguri",
+          state: "WB",
+          pincode: "734001",
+        },
+        paymentMethod: "COD",
+      }, { "Idempotency-Key": `${tag}-cod-pickup` }),
+    );
+    expect(orderRes.status).toBe(201);
+    const { order } = await orderRes.json();
+
+    state.authUser = { id: adminId, name: "Review Admin", role: "ADMIN" };
+    for (const nextStatus of ["CONFIRMED", "PACKED", "OUT_FOR_DELIVERY", "DELIVERED"]) {
+      const r = await updateAdminOrderStatus(
+        jsonReq(`/api/admin/orders/${order.id}/status`, "PATCH", { status: nextStatus }),
+        { params: Promise.resolve({ id: order.id }) },
+      );
+      expect(r.status).toBe(200);
+    }
+
+    const cashEntries = await db.cashbookEntry.findMany({ where: { refId: order.id } });
+    expect(cashEntries.length).toBe(1);
+    expect(cashEntries[0].account).toBe("CASH_DRAWER");
+    expect(cashEntries[0].direction).toBe("IN");
+    expect(cashEntries[0].amount).toBe(10000);
+    expect(cashEntries[0].shiftId).toBe(shiftId);
+  });
+
+  it("PLAUSIBLE 1: day-book and monthly-pnl net reversed PETTY_PAYOUT (direction IN) instead of treating it as outflow", async () => {
+    const now = new Date();
+    const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now);
+    const monthStr = todayIst.slice(0, 7);
+    const pnlParams = parseReportParams(monthlyPnl, { from: todayIst, to: todayIst });
+    const beforePnl = (await monthlyPnl.run(db, pnlParams)).find((r: any) => r.month === monthStr)?.expenses ?? 0;
+
+    const orig = await db.cashbookEntry.create({
+      data: {
+        storeId: "main",
+        account: "CASH_DRAWER",
+        direction: "OUT",
+        type: "PETTY_PAYOUT",
+        amount: 4500,
+        category: "tea",
+        note: `${tag}-petty`,
+        actorId: adminId,
+      },
+    });
+    await db.cashbookEntry.create({
+      data: {
+        storeId: "main",
+        account: "CASH_DRAWER",
+        direction: "IN",
+        type: "PETTY_PAYOUT",
+        amount: 4500,
+        category: "tea",
+        note: `${tag}-petty-reversal`,
+        reversalOfId: orig.id,
+        actorId: adminId,
+      },
+    });
+
+    const afterPnl = (await monthlyPnl.run(db, pnlParams)).find((r: any) => r.month === monthStr)?.expenses ?? 0;
+    expect(afterPnl).toBe(beforePnl);
+
+    const dbParams = parseReportParams(dayBook, { from: todayIst, to: todayIst, voucherType: "PETTY_PAYOUT" });
+    const dbRows = await dayBook.run(db, dbParams);
+    const revRow = dbRows.find((r: any) => r.note === `${tag}-petty-reversal`);
+    expect(revRow).toBeDefined();
+    expect(revRow!.inAmount).toBe(4500);
+    expect(revRow!.outAmount).toBe(0);
+  });
+
+  it("PLAUSIBLE 2: item-sales uses net-after-discounts instead of gross subtotal for revenue and margin", async () => {
+    state.authUser = { id: adminId, name: "Review Admin", role: "ADMIN" };
+    const saleStart = new Date();
+    const res = await createPosSale(
+      jsonReq("/api/admin/pos/sales", "POST", {
+        terminalId: termId,
+        shiftId,
+        lines: [{ productId: prodId2, qtyMilli: 1000 }], // ₹100 item, cost ₹60
+        billDiscount: { type: "FLAT", amount: 2000 }, // ₹20 discount -> net ₹80
+        payments: [{ method: "CASH", amount: 8000, tenderedAmount: 8000 }],
+      }, { "Idempotency-Key": `${tag}-pos-item-net` }),
+    );
+    expect(res.status).toBe(201);
+
+    const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(saleStart);
+    const params = parseReportParams(itemSales, { from: todayIst, to: todayIst, channel: "POS" });
+    const rows = await itemSales.run(db, params);
+    const dal = rows.find((r: any) => r.item === "Review Dal 1kg");
+    // Revenue should be net ₹80 (8000), not gross ₹100 (10000); profit = 8000 - 6000 = 2000
+    expect(dal?.revenue).toBe(8000);
+    expect(dal?.profit).toBe(2000);
+    expect(dal?.margin).toBeCloseTo(25, 2);
+  });
+
+  it("PLAUSIBLE 3: X/Z shift report itemizes CASH_IN, BANK_DEPOSIT, OWNER_WITHDRAWAL and EXPENSE", async () => {
+    const shift = await db.shift.findUniqueOrThrow({ where: { id: shiftId } });
+    await db.cashbookEntry.createMany({
+      data: [
+        { storeId: "main", shiftId, terminalId: termId, account: "CASH_DRAWER", direction: "IN", type: "CASH_IN", amount: 10000, actorId: adminId },
+        { storeId: "main", shiftId, terminalId: termId, account: "CASH_DRAWER", direction: "OUT", type: "BANK_DEPOSIT", amount: 5000, actorId: adminId },
+        { storeId: "main", shiftId, terminalId: termId, account: "BANK", direction: "IN", type: "BANK_DEPOSIT", amount: 5000, actorId: adminId },
+        { storeId: "main", shiftId, terminalId: termId, account: "CASH_DRAWER", direction: "OUT", type: "OWNER_WITHDRAWAL", amount: 3000, actorId: adminId },
+        { storeId: "main", shiftId, terminalId: termId, account: "CASH_DRAWER", direction: "OUT", type: "EXPENSE", amount: 2000, actorId: adminId },
+      ],
+    });
+
+    const report = await db.$transaction((tx) => buildShiftReport(tx as any, shift, "X"));
+    expect(report.cashIn).toBe(10000);
+    expect(report.bankDeposits).toBe(5000);
+    expect(report.ownerWithdrawals).toBe(3000);
+    expect(report.expenses).toBe(2000);
   });
 });

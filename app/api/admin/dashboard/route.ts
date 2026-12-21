@@ -70,12 +70,12 @@ export async function GET() {
           COALESCE(SUM(
             CASE WHEN oi."costAtSale" IS NOT NULL THEN
               (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END)
-              * (oi.subtotal - ROUND(oi."costAtSale"::numeric * oi."qtyMilli" / 1000))
+              * (COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount") - ROUND(oi."costAtSale"::numeric * oi."qtyMilli" / 1000))
             ELSE 0 END
           ), 0)::float8 AS profit,
           COALESCE(SUM(
             CASE WHEN oi."costAtSale" IS NOT NULL THEN
-              (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END) * oi.subtotal
+              (CASE WHEN o.type = 'SALE' THEN 1 ELSE -1 END) * COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")
             ELSE 0 END
           ), 0)::float8 AS "costedRevenue",
           (COUNT(*) FILTER (WHERE oi."costAtSale" IS NULL))::int AS "uncostedLines"
@@ -103,9 +103,9 @@ export async function GET() {
           MAX(oi.unit) AS unit,
           COALESCE(SUM(oi."qtyMilli"), 0)::float8 AS "qtyMilli",
           LOWER(COALESCE(MAX(p.uom::text), 'pcs')) AS uom,
-          COALESCE(SUM(oi.subtotal), 0)::float8 AS revenue,
+          COALESCE(SUM(COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")), 0)::float8 AS revenue,
           CASE WHEN COUNT(*) FILTER (WHERE oi."costAtSale" IS NOT NULL) > 0 THEN
-            (SUM(oi.subtotal) FILTER (WHERE oi."costAtSale" IS NOT NULL)
+            (SUM(COALESCE(oi."netAtSale", oi.subtotal - oi.discount - oi."billDiscount")) FILTER (WHERE oi."costAtSale" IS NOT NULL)
               - ROUND(SUM(oi."costAtSale"::numeric * oi."qtyMilli" / 1000)))::float8
           ELSE NULL END AS profit
         FROM "OrderItem" oi

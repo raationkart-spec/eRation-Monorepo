@@ -34,6 +34,15 @@ class OrderGuardError extends Error {
   }
 }
 
+function sanitizeIdempotentReplay(response: any) {
+  if (!response || typeof response !== "object" || !response.order) return response;
+  if ("accessToken" in response.order) {
+    const { accessToken: _t, ...orderWithoutToken } = response.order;
+    return { ...response, order: orderWithoutToken };
+  }
+  return response;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const requester = await resolveRequester(request);
@@ -158,12 +167,17 @@ export async function POST(request: NextRequest) {
     const requester = await resolveRequester(request);
     const resolvedUserId: string | null = requester?.id ?? null;
     const guestAccessToken = resolvedUserId ? null : generateOrderAccessToken();
+    const scopedIdempotencyKey = validatedIdempotencyKey
+      ? resolvedUserId
+        ? `online:user:${resolvedUserId}:${validatedIdempotencyKey}`
+        : `online:guest:${validatedIdempotencyKey}`
+      : null;
 
     const [dbPincodes, config, existingKey] = await Promise.all([
       db.serviceablePincode.findMany({ select: { pincode: true } }),
       db.storeConfig.findUnique({ where: { id: "default" } }),
-      validatedIdempotencyKey
-        ? db.idempotencyKey?.findUnique?.({ where: { key: validatedIdempotencyKey } }) ?? Promise.resolve(null)
+      scopedIdempotencyKey
+        ? db.idempotencyKey?.findUnique?.({ where: { key: scopedIdempotencyKey } }) ?? Promise.resolve(null)
         : Promise.resolve(null),
     ]);
 
@@ -201,7 +215,8 @@ export async function POST(request: NextRequest) {
         );
       }
       if (existingKey.response) {
-        return NextResponse.json(existingKey.response, {
+        const replayPayload = sanitizeIdempotentReplay(existingKey.response);
+        return NextResponse.json(replayPayload, {
           status: existingKey.statusCode || 200,
           headers: { "X-Idempotent-Replay": "true" },
         });
@@ -213,10 +228,10 @@ export async function POST(request: NextRequest) {
       return await db.$transaction(
         async (tx) => {
           // Reserve idempotency key inside transaction (concurrent duplicates hit P2002 race handler)
-          if (validatedIdempotencyKey && requestHash && typeof (tx as any).idempotencyKey?.create === "function") {
+          if (scopedIdempotencyKey && requestHash && typeof (tx as any).idempotencyKey?.create === "function") {
             await tx.idempotencyKey.create({
               data: {
-                key: validatedIdempotencyKey,
+                key: scopedIdempotencyKey,
                 channel: customerChannel,
                 requestHash,
                 statusCode: 201,
@@ -316,11 +331,10 @@ export async function POST(request: NextRequest) {
           let tokenDiscount = 0;
           let actualTokensRedeemed = 0;
           if (tokensToRedeem >= 100 && resolvedUserId) {
-            const dbUser = await tx.user.findUnique({
-              where: { id: resolvedUserId },
-              select: { tokenBalance: true },
-            });
-            const userTokens = dbUser?.tokenBalance ?? 0;
+            const [lockedUser] = await tx.$queryRaw<{ tokenBalance: number }[]>`
+              SELECT "tokenBalance" FROM "User" WHERE "id" = ${resolvedUserId} FOR UPDATE
+            `;
+            const userTokens = lockedUser?.tokenBalance ?? 0;
             // Redeem only whole 100-token blocks, capped to what user actually has
             const redeemableBlocks = Math.floor(Math.min(tokensToRedeem, userTokens) / 100);
             actualTokensRedeemed = redeemableBlocks * 100;
@@ -403,15 +417,26 @@ export async function POST(request: NextRequest) {
                 };
               })
             ),
-            netTokenDelta !== 0 && resolvedUserId
-              ? tx.user.update({
-                  where: { id: resolvedUserId },
-                  data: { tokenBalance: { increment: netTokenDelta } },
-                })
-              : Promise.resolve(),
-            validatedIdempotencyKey && typeof (tx as any).idempotencyKey?.update === "function"
+            actualTokensRedeemed > 0 && resolvedUserId
+              ? tx.user
+                  .updateMany({
+                    where: { id: resolvedUserId, tokenBalance: { gte: actualTokensRedeemed } },
+                    data: { tokenBalance: { increment: netTokenDelta } },
+                  })
+                  .then((res) => {
+                    if (res.count === 0) {
+                      throw new OrderGuardError("Insufficient loyalty token balance", 409);
+                    }
+                  })
+              : tokensEarned > 0 && resolvedUserId
+                ? tx.user.update({
+                    where: { id: resolvedUserId },
+                    data: { tokenBalance: { increment: tokensEarned } },
+                  })
+                : Promise.resolve(),
+            scopedIdempotencyKey && typeof (tx as any).idempotencyKey?.update === "function"
               ? tx.idempotencyKey.update({
-                  where: { key: validatedIdempotencyKey },
+                  where: { key: scopedIdempotencyKey },
                   data: {
                     orderId: newOrder.id,
                     response: responsePayload as any,
@@ -436,10 +461,10 @@ export async function POST(request: NextRequest) {
       txResult = await runWithTransactionRetry(executeOrderTransaction);
     } catch (txErr: any) {
       // Handle concurrent P2002 race on the same Idempotency-Key
-      if (validatedIdempotencyKey && requestHash && txErr?.code === "P2002") {
+      if (scopedIdempotencyKey && requestHash && txErr?.code === "P2002") {
         for (let attempt = 0; attempt < 10; attempt++) {
           const raceExisting = await db.idempotencyKey?.findUnique?.({
-            where: { key: validatedIdempotencyKey },
+            where: { key: scopedIdempotencyKey },
           });
           if (raceExisting) {
             if (raceExisting.requestHash && raceExisting.requestHash !== requestHash) {
@@ -449,7 +474,8 @@ export async function POST(request: NextRequest) {
               );
             }
             if (raceExisting.response) {
-              return NextResponse.json(raceExisting.response, {
+              const replayPayload = sanitizeIdempotentReplay(raceExisting.response);
+              return NextResponse.json(replayPayload, {
                 status: raceExisting.statusCode || 200,
                 headers: { "X-Idempotent-Replay": "true" },
               });

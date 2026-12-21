@@ -133,16 +133,21 @@ export const dayBook: ReportDefinition<DayBookParams> = {
 
         UNION ALL
 
-        -- Expenses and petty payouts
+        -- Expenses and petty payouts (respect direction so reversals show as In)
         SELECT
           c."createdAt" AS ts,
           c.type::text AS kind,
-          CASE WHEN c.type = 'EXPENSE' THEN 'Expense' ELSE 'Petty Payout' END AS "voucherType",
+          CASE
+            WHEN c.type = 'EXPENSE' AND c.direction = 'IN' THEN 'Expense Reversal'
+            WHEN c.type = 'EXPENSE' THEN 'Expense'
+            WHEN c.direction = 'IN' THEN 'Petty Payout Reversal'
+            ELSE 'Petty Payout'
+          END AS "voucherType",
           COALESCE(c."refId", c.id) AS "voucherNo",
           COALESCE(c."paidTo", c.category, '') AS party,
           c.account::text AS mode,
-          0::float8 AS "inAmount",
-          c.amount::float8 AS "outAmount",
+          CASE WHEN c.direction = 'IN' THEN c.amount ELSE 0 END::float8 AS "inAmount",
+          CASE WHEN c.direction = 'OUT' THEN c.amount ELSE 0 END::float8 AS "outAmount",
           COALESCE(c.note, c.category, '') AS note
         FROM "CashbookEntry" c
         WHERE c."createdAt" >= ${ts(p.start)} AND c."createdAt" < ${ts(p.endExclusive)}

@@ -25,8 +25,8 @@ export const hourlyHeatmap: ReportDefinition<ChannelParams> = {
     const rows = await db.$queryRaw<any[]>(Prisma.sql`
       SELECT EXTRACT(DOW FROM ${istCol('o."createdAt"')})::int AS dow,
         EXTRACT(HOUR FROM ${istCol('o."createdAt"')})::int AS hour,
-        COUNT(*)::int AS bills,
-        COALESCE(SUM(o.total), 0)::float8 AS sales
+        (COUNT(*) FILTER (WHERE o.type = 'SALE'))::int AS bills,
+        COALESCE(SUM(CASE WHEN o.type = 'SALE' THEN o.total ELSE -o.total END), 0)::float8 AS sales
       FROM "Order" o
       WHERE o."createdAt" >= ${ts(p.start)} AND o."createdAt" < ${ts(p.endExclusive)}
         AND o.status <> 'CANCELLED'

@@ -98,11 +98,14 @@ describe("admin order status route", () => {
     const tx = {
       order: {
         findUnique: vi.fn().mockResolvedValue({
-          status: "OUT_FOR_DELIVERY", paymentMethod: "COD", total: 2_450,
+          status: "OUT_FOR_DELIVERY", paymentMethod: "COD", total: 2_450, orderNumber: "QC-1",
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ status: "DELIVERED" }),
       },
+      deliveryAssignment: { findUnique: vi.fn().mockResolvedValue(null) },
+      shift: { findFirst: vi.fn().mockResolvedValue(null) },
+      cashbookEntry: { create: vi.fn().mockResolvedValue({ id: "cb-1" }) },
       payment: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn() },
     };
     transaction.mockImplementation((run) => run(tx));
