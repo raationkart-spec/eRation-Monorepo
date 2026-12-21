@@ -1,5 +1,7 @@
 # Load test (P6-1)
 
+> **Latest result (re-run on the integration code with the paginated, cached catalog): all SLOs met in a single process, zero drift.** See "Results, second run" below. The first-run tables are kept for history.
+
 Goal from `INDUSTRY_READY_PLAN.md` Phase 6: prove the system handles the store's peak, with **zero stock or ledger drift** afterwards.
 
 ## Scenarios
@@ -7,7 +9,7 @@ Goal from `INDUSTRY_READY_PLAN.md` Phase 6: prove the system handles the store's
 | Name | Plan | Implementation |
 |---|---|---|
 | `pos_peak` | 300 POS bills per hour across 2 terminals, using the real `POST /api/admin/pos/sales` with open shifts, 1 to 8 lines per bill, about 4% loose (weighed) items, 40% split tender (cash + UPI) | open-model arrivals, bills spread over 2 terminals / 2 cashiers, fresh idempotency key per bill |
-| `app_browse` | 50 concurrent app users browsing and searching | 50 looping users, 1 to 3 s think time: config, categories, category pages, search, trending |
+| `app_browse` | 50 concurrent app users browsing and searching | 50 looping users, 1 to 3 s think time: config, categories, category pages (`limit=40`, as the shop and app call it), search (`limit=40`), trending. Each user sends its own `x-forwarded-for` because the public catalog routes are limited to 120/min per IP. `--legacy=1` replays the old unpaginated calls |
 | `online_burst` | 20 online COD orders in 5 minutes | `POST /api/orders` guest orders, 1 to 3 items, pincode 734001 |
 
 ## SLOs
@@ -102,6 +104,33 @@ All numbers are ms, `pos_sale` = `POST /api/admin/pos/sales` (split tender, loos
 **Verdict against the SLOs.** POS sale p95 < 400 ms: **met** whenever the POS has a process to itself and at 20x plan with browse traffic. Catalog p95 < 200 ms: **met** in isolation (108 ms), **not met** when the same process is also serving POS sales (207 to 386 ms). The remaining gap is the unbounded catalog response (O1 in `SECURITY.md` 8.3), which is in the storefront files owned by another workstream. Re-run on a Neon staging branch before go-live.
 
 
+## Results, second run (integration code: paginated + cached catalog, public rate limiter)
+
+Setup as before: `next build && NODE_ENV=production next start -p 3200`, single process, throwaway database `quickcart_load2` (10,000 products, 2 terminals), local PostgreSQL on the same laptop (load average about 4 to 5 from other tooling). Before sending load the server was verified to use the throwaway DB: `/api/config` returned the seed's `minOrderValue: 0` and `pg_stat_activity` showed connections only to `quickcart_load2`. Runs are all three scenarios at once.
+
+| Run | Scenario | n | errors | p50 | p95 | p99 | max | SLO |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| 1. Plan rates (300 s: 300 bills/h, 50 users, 20 orders/5 min) | `pos_sale` | 25 | 0 | 40 | **67** | 934 | 934 | PASS (< 400) |
+| | `catalog` | 6,061 | 0 | 3 | **5** | 9 | 619 | PASS (< 200) |
+| | `search` | 1,439 | 0 | 3 | **101** | 243 | 1,069 | PASS (< 200) |
+| | `online_order` | 20 | 0 | 24 | 93 | 831 | 831 | PASS (< 1500) |
+| 2. POS at 20x (120 s) | `pos_sale` | 200 | 0 | 34 | **49** | 92 | 723 | PASS |
+| | `catalog` / `search` | 2,428 / 581 | 0 | 3 / 3 | **5 / 127** | 604 / 398 | | PASS |
+| 3. POS at 60x (120 s, 300 bills/min) | `pos_sale` | 600 | 0 | 32 | **70** | 232 | 413 | PASS |
+| | `catalog` / `search` | 2,446 / 589 | 0 | 3 / 3 | **11 / 105** | 140 / 230 | | PASS |
+| 4. Legacy unpaginated calls, POS at 20x (90 s, `--legacy=1`) | `pos_sale` | 150 | 0 | 38 | 185 | 990 | 1,426 | PASS |
+| | `catalog` / `search` | 1,766 / 473 | 0 | 5 / 6 | 55 / **205** | 625 / 637 | | search marginal FAIL |
+
+Compared with the first run (same laptop, same method): at plan rates the combined catalog p95 went from 207 ms to **5 ms** and POS sale p95 from 1,097 ms to **67 ms**; at POS 60x the catalog p95 went from 386 ms to **11 ms** and POS sale p95 from 2,308 ms to **70 ms**. The earlier failures were the unbounded 770 KB to 6 MB catalog responses keeping the single event loop busy; pages of 40 products, the server-side query cache (`cachedCatalogQuery`, 60 s) and the `s-maxage` headers remove that. Note that in this single-process run there is no CDN, so the speed-up comes from the server cache and small payloads alone.
+
+No catalog route needed profiling or further fixes: the SLO holds. The only soft spot is run 4: callers that still omit `limit` get up to 500 products per response (the legacy cap, still about 60 KB per 40 rows times 12), and search p95 reached 205 ms next to 20x POS traffic. Every first-party client (shop, mobile app, POS labels/stock audit pickers) now sends `limit`; keep it that way.
+
+The public catalog limiter (120/min per IP) is invisible to this test because each simulated user has its own IP. Behind a shared NAT (a store Wi-Fi with 50 shoppers) 50 users make about 25 requests/min each at the planned think time, which fits per-user but not per-NAT; if that matters, raise `PUBLIC_CATALOG_LIMIT` in `lib/publicRateLimit.ts`.
+
+**Correctness: zero drift.** `npx tsx scripts/reconcile.ts` after all four runs: `No ledger drift found.` The database held 1,017 orders (POS bills plus online) and 4,576 stock movements, 0 sale errors.
+
+Still to do before go-live: repeat on a Neon staging branch (network latency per query) and with k6 on a separate machine.
+
 ## Findings and fixes
 
 | # | Finding | Action |
@@ -109,6 +138,6 @@ All numbers are ms, `pos_sale` = `POST /api/admin/pos/sales` (split tender, loos
 | L1 | **Missing indexes.** `OrderItem.originalLineId` (used by return processing and by `reconcile.ts` to sum returned quantities), `OrderStatusHistory.orderId` (read on every order detail / admin order list) and `Address.userId` had no index and showed up as sequential scans in `pg_stat_user_tables` after the run | Fixed: migration `20261225000000_load_test_indexes` plus the matching `@@index` in `schema.prisma`; `prisma migrate diff` is clean. Additive, no data change |
 | L2 | **`GET /api/admin/products` ignores search and always returns the whole catalog**: 8.7 MB and 0.8 s at 10k SKUs (and `/api/admin/products/export` 7 MB, 1.3 s) | Fixed (backwards compatible): optional `q`, `limit` (max 500) and `cursor`. Admin screens that call it without params still get the full list, so migrating them to paging is a follow-up |
 | L3 | **Public catalog endpoints are uncached**, so every one of 50 app users hits the database and re-serialises ~770 KB per category page | Mitigated: `Cache-Control: public, s-maxage=15, stale-while-revalidate=60` on `/api/products`, `/api/products/[slug]`, `/api/categories`, `/api/banners`, `/api/bundles`, `/api/flash-deals` in `next.config.ts` (Vercel CDN absorbs repeats; checkout re-validates price and stock). Not measurable on a local `next start` because there is no CDN in front of it |
-| L4 | **`GET /api/products` is unbounded** (6 MB for 10k SKUs; 770 KB per category) and is the reason the catalog SLO fails under combined load | **Not fixed here** (storefront/catalog area, owned by another workstream). Needs `limit`/`cursor` and slimmer list fields; tracked as O1 in `SECURITY.md` 8.3 |
+| L4 | **`GET /api/products` is unbounded** (6 MB for 10k SKUs; 770 KB per category) and is the reason the catalog SLO fails under combined load | **Fixed** by the catalog workstream (cursor pagination, legacy no-param calls capped at 500, server cache, CDN headers); verified by the second run above |
 | L5 | Not a bottleneck: `DocumentSeries` invoice counter, stock row locks, the idempotency insert and the cashbook posting all held up at 300 bills/min across 2 shifts with p99 under 50 ms and no errors (run A) | none |
 | L6 | `pos-checkout` is limited to 180 sales/min per cashier (`429` above that). Far above the plan's 5/min per counter, but a bulk replay from one terminal after a long outage (offline queue sync) could hit it | Watch after the first offline day; raise if the queue sync reports `429` |

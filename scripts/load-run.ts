@@ -19,6 +19,9 @@ const DURATION_S = Number(flag("duration", "120"));
 const ONLINE_SPEED = Number(flag("online-speed", "1")); // per-IP limiter is 20/min; keep 1 unless testing 429s
 const SCENARIOS = flag("scenarios", "pos_peak,app_browse,online_burst").split(",");
 const BROWSE_VUS = Number(flag("browse-vus", "50"));
+// Current clients page the catalog (limit=40). --legacy=1 replays the old unpaginated calls (capped at 500 by the server).
+const LEGACY = flag("legacy", "0") === "1";
+const PAGE = LEGACY ? "" : "&limit=40";
 
 type Product = { id: string; price: number; isLoose: boolean; qtyStepMilli: number };
 const seed = JSON.parse(readFileSync(resolve(process.cwd(), "tests/load/seed.json"), "utf8")) as {
@@ -87,13 +90,15 @@ const onlineOrder = () => {
     }),
   });
 };
-const browseOnce = () => {
+// Each virtual user gets its own client IP (x-forwarded-for) like real shoppers; the public catalog limiter is per IP.
+const browseOnce = (vu: number) => {
+  const h = { headers: { "x-forwarded-for": `10.1.${Math.floor(vu / 250)}.${(vu % 250) + 1}` } };
   const r = Math.random();
-  if (r < 0.15) return call("catalog", "/api/config");
-  if (r < 0.3) return call("catalog", "/api/categories");
-  if (r < 0.7) return call("catalog", `/api/products?category=${pick(seed.categories)}`);
-  if (r < 0.9) return call("search", `/api/products?search=${pick(seed.searchTerms)}`);
-  return call("catalog", "/api/products/trending");
+  if (r < 0.15) return call("catalog", "/api/config", h);
+  if (r < 0.3) return call("catalog", "/api/categories", h);
+  if (r < 0.7) return call("catalog", `/api/products?category=${pick(seed.categories)}${PAGE}`, h);
+  if (r < 0.9) return call("search", `/api/products?search=${pick(seed.searchTerms)}${PAGE}`, h);
+  return call("catalog", "/api/products/trending", h);
 };
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -106,8 +111,8 @@ async function arrivals(perHour: number, fn: () => Promise<void>, until: number)
   }
   await Promise.all(inflight);
 }
-async function browseUser(until: number) {
-  while (Date.now() < until) { await browseOnce(); await sleep(1000 + Math.random() * 2000); }
+async function browseUser(until: number, vu: number) {
+  while (Date.now() < until) { await browseOnce(vu); await sleep(1000 + Math.random() * 2000); }
 }
 
 const pct = (xs: number[], p: number) => xs.length ? xs[Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)] : NaN;
@@ -118,7 +123,7 @@ async function main() {
   const jobs: Promise<unknown>[] = [];
   if (SCENARIOS.includes("pos_peak")) jobs.push(arrivals(300 * SPEED, posSale, until));
   if (SCENARIOS.includes("online_burst")) jobs.push(arrivals(20 * 12 * ONLINE_SPEED, onlineOrder, until)); // 20 per 5 min
-  if (SCENARIOS.includes("app_browse")) for (let i = 0; i < BROWSE_VUS; i++) jobs.push(browseUser(until));
+  if (SCENARIOS.includes("app_browse")) for (let i = 0; i < BROWSE_VUS; i++) jobs.push(browseUser(until, i));
   await Promise.all(jobs);
 
   const slo: Record<string, number> = { pos_sale: 400, catalog: 200, search: 200, online_order: 1500 };
