@@ -20,6 +20,7 @@ import {
   Users,
   Boxes,
   BarChart3,
+  FileBarChart,
 } from "lucide-react";
 import clsx from "clsx";
 import { useSession, signOut } from "next-auth/react";
@@ -46,7 +47,8 @@ const getNavForRole = (userRole?: string) => {
     { href: "/admin/bundles", label: "Bundles", icon: UtensilsCrossed },
     { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
     { href: "/admin/banners", label: "Banners", icon: ImageIcon },
-    { href: "/admin/reports", label: "Daily Reports", icon: BarChart3 },
+    { href: "/admin/reports", label: "Daily Reports", icon: BarChart3, exact: true },
+    { href: "/admin/reports/v2", label: "Reports", icon: FileBarChart },
   ];
 
   if (userRole === "ADMIN") {
