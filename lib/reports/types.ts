@@ -33,8 +33,9 @@ export interface BaseReportParams {
 export interface ReportFilterDef {
   key: string;
   label: string;
-  type: "select";
-  options: { value: string; label: string }[];
+  type: "select" | "text";
+  options?: { value: string; label: string }[];
+  placeholder?: string;
 }
 
 export type ReportGroup = "Sales" | "Stock" | "Money" | "Parties";
@@ -48,8 +49,8 @@ export interface ReportDefinition<P = Record<string, unknown>> {
   paramsSchema: ZodType<P>;
   filters?: ReportFilterDef[];
   columns: ReportColumn[];
-  /** 'heatmap' renders dow x hour grid in the viewer instead of a table. */
-  viewer?: "table" | "heatmap";
+  /** 'heatmap' renders dow x hour grid; 'statement' renders grouped sections and subtotals. */
+  viewer?: "table" | "heatmap" | "statement";
   /** Permission hook for later (e.g. "reports.cashbook"); checked by the API when a permission system exists. */
   requiredPermission?: string;
   /** Roles allowed (default ADMIN, MANAGER). */

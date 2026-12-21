@@ -4,9 +4,31 @@ import { itemSales } from "./definitions/item-sales";
 import { categorySales } from "./definitions/category-sales";
 import { paymentModes } from "./definitions/payment-modes";
 import { hourlyHeatmap } from "./definitions/hourly-heatmap";
+import { cashBook } from "./definitions/cash-book";
+import { cashflowStatement } from "./definitions/cashflow-statement";
+import { dayBook } from "./definitions/day-book";
+import { stockSummary } from "./definitions/stock-summary";
+import { stockLedger } from "./definitions/stock-ledger";
+import { partyAgeing } from "./definitions/party-ageing";
+import { expensePetty } from "./definitions/expense-petty";
+import { monthlyPnl } from "./definitions/monthly-pnl";
 
 // To add a report: create a definition under ./definitions and list it here.
-const all: ReportDefinition<any>[] = [salesSummary, itemSales, categorySales, paymentModes, hourlyHeatmap];
+const all: ReportDefinition<any>[] = [
+  salesSummary,
+  dayBook,
+  itemSales,
+  categorySales,
+  hourlyHeatmap,
+  cashBook,
+  cashflowStatement,
+  expensePetty,
+  monthlyPnl,
+  paymentModes,
+  stockSummary,
+  stockLedger,
+  partyAgeing,
+];
 
 export const REPORTS: Record<string, ReportDefinition<any>> = Object.fromEntries(all.map((r) => [r.id, r]));
 
